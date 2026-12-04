@@ -9,10 +9,11 @@ on:
   # Python y Debian) y la despliega, también con tu aprobación.
   workflow_dispatch:
 
-# En un PR, un push más nuevo cancela la ejecución en curso. En main no: cada merge publica
-# y despliega, y cortar eso a medias no ayuda; el siguiente espera su turno.
+# En un PR, un push más nuevo cancela la ejecución en curso. En main cada ejecución va en su
+# propio grupo: un despliegue que espera tu aprobación no detiene el CI del siguiente merge.
+# Los despliegues se ordenan aparte, en el grupo deploy-production del job deploy.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Mínimo privilegio: los jobs solo leen el repositorio; publish pide además escribir en
@@ -128,7 +129,8 @@ jobs:
     # aprobación de quien lo administra antes de correr.
     environment: production
     permissions: {}
-    # Nunca dos despliegues a la vez, y uno empezado no se cancela a medias.
+    # Nunca dos despliegues a la vez, y uno empezado no se cancela a medias. Si llegan varios
+    # merges mientras uno espera, solo queda el más nuevo, que ya incluye a los anteriores.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
