@@ -66,8 +66,9 @@ previous="$(docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/null || tr
 target="$REPO@$digest"
 
 echo "→ Desplegando $target"
-run "$target"
-if wait_healthy; then
+# Dentro del if, un error de compose no corta el script (set -e no aplica en condiciones):
+# compose puede fallar después de quitar el contenedor viejo, y aun así hay que volver.
+if run "$target" && wait_healthy; then
     echo "✓ Sano: $target"
     # Solo las imágenes sin etiqueta ni contenedor; las de GHCR se pueden volver a bajar.
     docker image prune --force >/dev/null
@@ -78,8 +79,7 @@ echo "✗ No quedó sano ($(health)). Últimas líneas del log:" >&2
 docker logs --tail 30 "$CONTAINER" >&2 2>&1 || true
 if [ -n "$previous" ] && [ "$previous" != "$target" ]; then
     echo "→ Volviendo a $previous" >&2
-    run "$previous"
-    if wait_healthy; then
+    if run "$previous" && wait_healthy; then
         echo "✓ De vuelta en la versión anterior." >&2
     else
         echo "✗ La versión anterior tampoco quedó sana: revisa el servidor." >&2

@@ -95,6 +95,8 @@ case "$*" in
         [ "$(cat "$state/current")" = "${STUB_UNHEALTHY:-}" ] && echo unhealthy || echo healthy ;;
     "compose up -d --quiet-pull")
         echo "up $IMAGE" >> "$state/calls"
+        # Como compose cuando falla a medias: ya quitó el contenedor viejo y no creó el nuevo.
+        if [ "$IMAGE" = "${STUB_BROKEN:-}" ]; then rm -f "$state/current"; exit 1; fi
         echo "$IMAGE" > "$state/current" ;;
     "image prune --force") echo "prune" >> "$state/calls" ;;
     logs*) echo "líneas del log" ;;
@@ -121,6 +123,7 @@ def deploy(
     *args: str,
     running: str | None = PREVIOUS,
     unhealthy: str = "",
+    broken: str = "",
     forced: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """Corre deploy.sh; devuelve el resultado y las llamadas a docker que cambian algo."""
@@ -130,6 +133,7 @@ def deploy(
         "PATH": f"{server.parent / 'bin'}:{PATH}",
         "STUB_DIR": str(server),
         "STUB_UNHEALTHY": unhealthy,
+        "STUB_BROKEN": broken,
         # Rápido en las pruebas: una sola revisión de salud, a un segundo.
         "DEPLOY_HEALTH_TIMEOUT": "1",
         "DEPLOY_HEALTH_INTERVAL": "1",
@@ -183,6 +187,15 @@ def test_an_unhealthy_image_rolls_back_to_the_previous_one(server: Path) -> None
     assert calls == [f"up {REPO}@{DIGEST}", f"up {PREVIOUS}"]
     assert "Volviendo a" in result.stderr and "versión anterior" in result.stderr
     # El contenedor queda con la imagen de antes.
+    assert (server / "current").read_text().strip() == PREVIOUS
+
+
+def test_a_compose_failure_rolls_back_too(server: Path) -> None:
+    # compose puede fallar después de quitar el contenedor viejo: sin vuelta atrás, el
+    # sitio quedaría caído.
+    result, calls = deploy(server, DIGEST, broken=f"{REPO}@{DIGEST}")
+    assert result.returncode == 1
+    assert calls == [f"up {REPO}@{DIGEST}", f"up {PREVIOUS}"]
     assert (server / "current").read_text().strip() == PREVIOUS
 
 
