@@ -91,7 +91,7 @@ FAKE_DOCKER = """#!/bin/sh
 state="$STUB_DIR"
 case "$*" in
     "inspect -f {{.Config.Image}} cic-dashboard") cat "$state/current" 2>/dev/null || exit 1 ;;
-    "inspect -f {{.State.Health.Status}} cic-dashboard")
+    "inspect -f {{if .State.Health}}"*" cic-dashboard")
         [ "$(cat "$state/current")" = "${STUB_UNHEALTHY:-}" ] && echo unhealthy || echo healthy ;;
     "compose up -d --quiet-pull")
         echo "up $IMAGE" >> "$state/calls"

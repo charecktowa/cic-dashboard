@@ -39,8 +39,10 @@ if command -v flock >/dev/null 2>&1; then
     flock -n 9 || { echo "Ya hay un despliegue en curso." >&2; exit 3; }
 fi
 
+# Un contenedor que se creó pero nunca arrancó no tiene salud: entonces, su estado (created).
 health() {
-    docker inspect -f '{{.State.Health.Status}}' "$CONTAINER" 2>/dev/null || echo "sin contenedor"
+    docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+        "$CONTAINER" 2>/dev/null || echo "sin contenedor"
 }
 
 wait_healthy() {
