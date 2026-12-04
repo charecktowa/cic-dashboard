@@ -423,8 +423,8 @@ with st.form("finder"):
     if index_version() is not None and is_configured():
         st.caption(
             "Tu idea pasa por un modelo de lenguaje (Qwen, en Alibaba Cloud) para buscar y, si "
-            "lo pides, resumir con IA. No se guarda ni se usa para entrenar modelos. Evita datos "
-            "personales o confidenciales."
+            "lo pides, resumir con IA. No se guarda ni se retiene información para entrenar "
+            "modelos. Evita datos personales o confidenciales."
         )
     submitted = st.form_submit_button("Buscar afinidades", type="primary", icon=":material/search:")
 

@@ -86,7 +86,37 @@ top_work = load("openalex_works").sort("cited_by_count", descending=True).row(0,
 pairs_people = load("person_pairs").filter(pl.col("person") < pl.col("other"))
 top_duo = pairs_people.sort("theses", descending=True).row(0, named=True)
 # `rising` va del cambio más negativo al más positivo: el primero es el que más cayó.
-top_falling = rising.row(0, named=True)["term"]
+top_falling = rising.row(0, named=True)
+
+
+def trend(term: str, label: str) -> str | None:
+    """Cómo cambió un término entre las dos ventanas, como "deep learning subió (12 → 27)".
+
+    El verbo sale de los números, así que sigue siendo cierto con otra instantánea.
+    """
+    row = rising.filter(pl.col("term") == term)
+    if row.is_empty():
+        return None
+    before, now = row["before"][0], row["recent"][0]
+    if before == 0:
+        verb = "apareció"
+    elif now == before:
+        verb = "se mantuvo"
+    else:
+        verb = "subió" if now > before else "bajó"
+    return f"{label} {verb} ({before} → {now})"
+
+
+# El contraste con lo que reemplaza a las redes neuronales a secas. "large language" es el
+# par de palabras que se cuenta: los títulos de LLM que lo escriben completo.
+contrast = [
+    text
+    for text in (
+        trend("deep learning", "**deep learning**"),
+        trend("large language", "**large language** (los LLM)"),
+    )
+    if text
+]
 
 facts = [
     (
@@ -133,7 +163,11 @@ facts = [
     ),
     (
         ":material/trending_down:",
-        f"El tema que más cayó en los títulos de los últimos 4 años es **{top_falling}**.",
+        "El tema que más cayó en proporción de los títulos de los últimos 4 años es "
+        f"**{top_falling['term']}** "
+        f"({top_falling['before']} → {top_falling['recent']} títulos)"
+        + (", mientras " + " y ".join(contrast) if contrast else "")
+        + ".",
     ),
 ]
 for row in range(0, len(facts), 3):
