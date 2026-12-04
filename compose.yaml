@@ -3,7 +3,7 @@ name: cic-dashboard
 services:
   dashboard:
     # La imagen la construye y publica CI desde main; el VPS no construye nada.
-    # deploy/deploy.sh fija IMAGE a un digest; sin IMAGE, la última publicada.
+    # deploy.sh fija IMAGE a un digest; sin IMAGE, la última publicada.
     image: ${IMAGE:-ghcr.io/charecktowa/cic-dashboard:latest}
     container_name: cic-dashboard
     restart: unless-stopped
