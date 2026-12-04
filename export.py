@@ -38,10 +38,11 @@ MIN_TERM_TITLES = 3
 # Quien no tiene laboratorio en el CIC entra si participó en al menos estas tesis.
 MIN_EXTERNAL_THESES = 3
 TOP_COLLABORATORS = 10
-# Tablas de data/ que escriben otros scripts después de exportar: openalex.py y
-# build_title_index.py. Una exportación nueva no las borra; el índice de títulos, además,
-# guarda los vectores que build_title_index.py reutiliza para no volver a pagarlos.
-OTHER_WRITERS = ("openalex_", "title_embeddings")
+# Tablas de data/ que escriben otros scripts después de exportar: openalex.py,
+# build_title_index.py y snii.py. Una exportación nueva no las borra; el índice de títulos,
+# además, guarda los vectores que build_title_index.py reutiliza para no volver a pagarlos, y
+# snii.parquet sale de un padrón que se descarga a mano.
+OTHER_WRITERS = ("openalex_", "title_embeddings", "snii")
 
 PG: dict[str, Any] = {
     "host": os.environ.get("POSTGRES_HOST", "localhost"),
