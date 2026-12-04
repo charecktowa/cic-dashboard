@@ -167,9 +167,10 @@ así que el CSV se descarga a mano; el nombre del archivo dice el corte (`2s_202
 uv run python snii.py ~/Downloads/s191_snii_2s_2025.csv
 ```
 
-El padrón no distingue al CIC de otros centros del IPN, así que el vínculo es por nombre, sin
-acentos y dentro del IPN. Solo se asigna un registro si es el único posible; el script lista
-a quien tiene varios para revisarlo a mano. Quien no aparece no queda en la tabla: el tablero
+El padrón no distingue al CIC de otros centros del IPN, así que el vínculo es por nombre
+completo, sin acentos y dentro del IPN. No se asigna nada si el padrón solo tiene un nombre
+más largo, si hay varios registros con el mismo nombre o si dos personas reclaman el mismo;
+el script lista esos casos para revisarlos a mano. Quien no aparece no queda en la tabla: el tablero
 muestra el nivel de quien está y nunca dice que alguien no está. Tampoco publica los montos
 del estímulo. Sin `snii.parquet`, el perfil y los laboratorios simplemente no muestran el
 nivel.
