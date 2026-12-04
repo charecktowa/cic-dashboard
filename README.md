@@ -187,26 +187,25 @@ por términos.
 
 ## 3. Desplegar en el VPS
 
-### Desplegar con `scripts/deploy.sh`
+### Despliegue continuo
 
-El despliegue es manual: lo corres tú, desde tu máquina y en `main`. El script se niega a
-seguir si estás en otra rama, si hay cambios sin commit o si tu `main` no es igual al de
-GitHub, así que lo que llega al servidor es exactamente un commit revisado:
+Cada merge a `main` publica la imagen en GHCR y la despliega **cuando tú lo apruebas** en
+GitHub; el VPS no construye nada. Si la imagen nueva no queda sana, el servidor vuelve solo a
+la anterior. La configuración inicial (una llave restringida, la huella del servidor y el
+environment `production`) y el día a día están en [`deploy/README.md`](deploy/README.md).
+
+Lo que no pasa por GitHub lo copias tú con `deploy/sync.sh`, que se niega a correr fuera de
+un `main` limpio y al día:
 
 ```bash
-scripts/deploy.sh --dry-run   # revisa y muestra qué copiaría, sin cambiar nada
-scripts/deploy.sh             # código y datos; guarda la imagen como :prev y reconstruye
-scripts/deploy.sh --rollback  # si algo sale mal, vuelve a la imagen anterior
+deploy/sync.sh             # data/; la app relee las tablas sin reiniciar
+deploy/sync.sh --config    # compose.yaml y deploy.sh, cuando cambian
+deploy/sync.sh --dry-run   # muestra qué copiaría, sin cambiar nada
 ```
 
-Copia solo los archivos que git conoce (`git ls-files`): tu `.env` local, que lleva la
-contraseña de Postgres y la llave de OpenAlex, nunca viaja, ni las cachés de mypy, pytest y
-ruff. Después espera a que el contenedor esté sano. El destino es `vps:~/cic-dashboard`;
-cámbialo con `DEPLOY_HOST` y `DEPLOY_DIR`. Un archivo que borres del repositorio no se borra
-en el servidor, pero tampoco entra en la imagen: el `Dockerfile` copia una lista explícita.
-
 Para habilitar la búsqueda semántica, crea en el VPS un `.env` con `DASHSCOPE_API_KEY` y
-`PROXY_NETWORK`; Compose entrega la clave solo al proceso servidor.
+`PROXY_NETWORK`; Compose entrega la clave solo al proceso servidor. Tu `.env` local, con la
+contraseña de Postgres y la llave de OpenAlex, nunca se copia.
 
 ### Conectar con Nginx Proxy Manager
 
@@ -219,7 +218,7 @@ docker network ls
 
 Si no es `npm_default`, añade `PROXY_NETWORK` al `.env` del VPS. Conserva ahí también
 `DASHSCOPE_API_KEY`; no copies las credenciales de Postgres ni OpenAlex desde tu máquina.
-Después, levanta el servicio con `scripts/deploy.sh`.
+Después, el despliegue continuo levanta el servicio (ver `deploy/README.md`).
 
 En Nginx Proxy Manager, crea un **Proxy Host**:
 
@@ -288,12 +287,9 @@ En Nginx Proxy Manager, crea un **Proxy Host**:
    Si tu usuario del VPS no es el uid 1000 (`id -u`), después necesitarás `sudo` para
    actualizar `data/`.
 
-6. **Parches.** Reconstruye la imagen de vez en cuando para recibir las correcciones de
-   Streamlit y de Python:
-
-   ```bash
-   docker compose build --pull && docker compose up -d
-   ```
+6. **Parches.** De vez en cuando, en *Actions* → *CI* → *Run workflow* sobre `main`:
+   reconstruye la imagen con la base más reciente de Python y Debian y la despliega con tu
+   aprobación. Las de Streamlit y demás paquetes llegan al actualizar `uv.lock` en un PR.
 
 ### ¿Por qué los datos no están cifrados?
 
@@ -306,7 +302,7 @@ del servidor, como los respaldos.
 
 ```bash
 uv run --env-file .env --group export python export.py
-scripts/deploy.sh --data
+deploy/sync.sh
 ```
 
 No hace falta reiniciar ni reconstruir nada: la app vuelve a leer cada tabla en cuanto
