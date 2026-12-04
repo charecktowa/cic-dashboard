@@ -41,7 +41,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 [[ "$(git branch --show-current)" == "main" ]] ||
     fail "Estás en '$(git branch --show-current)'. Sincroniza desde main: git switch main"
-[[ -z "$(git status --porcelain --untracked-files=no)" ]] ||
+# En una asignación aparte: dentro de [[ ]], un git status que falla pasaría por limpio.
+changes="$(git status --porcelain --untracked-files=no)"
+[[ -z "$changes" ]] ||
     fail "Hay cambios sin commit. Guárdalos en un commit (y un PR) o descártalos."
 git fetch --quiet origin main
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] ||
