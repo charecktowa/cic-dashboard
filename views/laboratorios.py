@@ -100,8 +100,9 @@ explain(
 - **Personas investigadoras**: quienes tienen ese laboratorio como adscripción principal en
   el sitio del CIC.
 - **Productos por persona investigadora** ayuda a comparar laboratorios grandes con chicos.
-- **SNII**, en la pestaña *Personas*: cuántas tienen un nivel vigente en el padrón del Sistema
-  Nacional de Investigadoras e Investigadores que publica SECIHTI. El vínculo es por nombre,
+- **SNII**, en la pestaña *Personas*: cuántas tienen un nivel registrado en el padrón del
+  Sistema Nacional de Investigadoras e Investigadores que publica SECIHTI, aunque su vigencia
+  esté por actualizar (el padrón tarda en reflejar las renovaciones). El vínculo es por nombre,
   así que alguien con su nombre escrito de otra forma en el padrón puede no contarse.
 """
 )
