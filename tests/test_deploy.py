@@ -217,12 +217,17 @@ def test_without_a_previous_container_a_failure_just_fails(server: Path) -> None
 @pytest.mark.skipif(shutil.which("flock") is None, reason="flock solo está en Linux")
 def test_a_second_deploy_waits_for_no_one(server: Path) -> None:
     # Con el candado tomado, un segundo despliegue se niega en lugar de pisar al primero.
-    lock = server / ".deploy.lock"
+    lock, ready = server / ".deploy.lock", server / "ready"
     holder = subprocess.Popen(  # nosec B603 B607
-        ["flock", str(lock), "sleep", "5"], env={"PATH": os.environ["PATH"]}
+        ["flock", str(lock), "sh", "-c", 'touch "$0"; sleep 30', str(ready)],
+        env={"PATH": os.environ["PATH"]},
     )
     try:
-        time.sleep(0.5)  # Que el otro proceso alcance a tomar el candado.
+        # Hasta que el otro proceso avise que ya tiene el candado, por lento que sea el runner.
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline, "el otro proceso nunca tomó el candado"
+            time.sleep(0.05)
         result, calls = deploy(server, DIGEST)
     finally:
         holder.kill()
