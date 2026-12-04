@@ -2,11 +2,12 @@ name: cic-dashboard
 
 services:
   dashboard:
-    build: .
-    image: cic-dashboard:latest
+    # La imagen la construye y publica CI desde main; el VPS no construye nada.
+    # deploy.sh fija IMAGE a un digest; sin IMAGE, la última publicada.
+    image: ${IMAGE:-ghcr.io/charecktowa/cic-dashboard:latest}
     container_name: cic-dashboard
     restart: unless-stopped
-    # La instantánea se monta en solo lectura: actualizarla es copiar data/ y reiniciar.
+    # La instantánea se monta en solo lectura: actualizarla es copiar data/, sin reiniciar.
     volumes:
       - ./data:/app/data:ro
     # Sin puertos publicados: Nginx Proxy Manager llega por la red compartida.
@@ -17,6 +18,9 @@ services:
       - /tmp
     environment:
       HOME: /tmp
+      # Los logs con la hora del centro de México (UTC−6, sin horario de verano desde 2022).
+      # Una regla POSIX y no "America/Mexico_City": no depende de la base de zonas horarias.
+      TZ: CST6
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
     cap_drop:
       - ALL

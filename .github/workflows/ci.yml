@@ -5,13 +5,19 @@ on:
   push:
     branches: [main]
   pull_request:
+  # "Run workflow" en Actions: reconstruye main con la imagen base más reciente (parches de
+  # Python y Debian) y la despliega, también con tu aprobación.
+  workflow_dispatch:
 
-# Un push más nuevo a la misma ref cancela la ejecución en curso.
+# En un PR, un push más nuevo cancela la ejecución en curso. En main cada ejecución va en su
+# propio grupo: un despliegue que espera tu aprobación no detiene el CI del siguiente merge.
+# Los despliegues se ordenan aparte, en el grupo deploy-production del job deploy.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Mínimo privilegio: estos jobs solo leen el repositorio.
+# Mínimo privilegio: los jobs solo leen el repositorio; publish pide además escribir en
+# GHCR, y deploy no pide nada.
 permissions:
   contents: read
 
@@ -69,3 +75,88 @@ jobs:
 
       - name: Build image
         run: docker build -t cic-dashboard:ci .
+
+  # Solo main, y solo si pasó todo lo anterior: un PR nunca publica ni despliega.
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [quality, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # Publicar la imagen en ghcr.io; ningún otro job lo tiene.
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      IMAGE: ghcr.io/charecktowa/cic-dashboard
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Sin acciones de terceros: solo la CLI de docker que ya trae el runner.
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      # source liga la imagen al repositorio; revision, al commit de main.
+      - name: Build and push
+        id: push
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$GITHUB_SHA" --tag "$IMAGE:latest" .
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+
+      # El token de docker login queda en el disco del runner; se borra al terminar.
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+  # Se despliega el digest recién publicado, no una etiqueta que pudiera moverse.
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Los secretos del VPS solo existen en este environment: solo acepta main y espera la
+    # aprobación de quien lo administra antes de correr.
+    environment: production
+    permissions: {}
+    # Nunca dos despliegues a la vez, y uno empezado no se cancela a medias. Si llegan varios
+    # merges mientras uno espera, solo queda el más nuevo, que ya incluye a los anteriores.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      # La llave solo puede correr deploy.sh (authorized_keys lo fuerza), y ese script solo
+      # acepta un digest. La huella del servidor viene de un secreto: una desconocida corta
+      # la conexión. Si la imagen nueva no queda sana, deploy.sh vuelve a la anterior y este
+      # paso falla.
+      - name: Deploy over SSH
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$DIGEST"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

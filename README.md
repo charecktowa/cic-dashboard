@@ -124,7 +124,8 @@ docker logs --since 24h cic-dashboard 2>&1 | grep " cic\."
 ```
 
 Si aparece seguido `tope alcanzado: hora` o `día`, los topes se quedan cortos. `compose.yaml`
-rota los logs: 3 archivos de 10 MB como máximo.
+rota los logs (3 archivos de 10 MB como máximo) y los fecha en la hora del centro de México
+(UTC−6).
 
 ## 1b. Métricas y publicaciones de OpenAlex (opcional)
 
@@ -186,17 +187,25 @@ por términos.
 
 ## 3. Desplegar en el VPS
 
-### Copiar el proyecto y los datos
+### Despliegue continuo
+
+Cada merge a `main` publica la imagen en GHCR y la despliega **cuando tú lo apruebas** en
+GitHub; el VPS no construye nada. Si la imagen nueva no queda sana, el servidor vuelve solo a
+la anterior. La configuración inicial (una llave restringida, la huella del servidor y el
+environment `production`) y el día a día están en [`deploy/README.md`](deploy/README.md).
+
+Lo que no pasa por GitHub lo copias tú con `deploy/sync.sh`, que se niega a correr fuera de
+un `main` limpio y al día:
 
 ```bash
-rsync -av --exclude .venv --exclude .git --exclude __pycache__ --exclude '.*_cache' \
-    --exclude .claude --exclude .env ./ vps:~/cic-dashboard/
+deploy/sync.sh             # data/; la app relee las tablas sin reiniciar
+deploy/sync.sh --config    # compose.yaml y deploy.sh, cuando cambian
+deploy/sync.sh --dry-run   # muestra qué copiaría, sin cambiar nada
 ```
 
-Tu `.env` local no se copia: lleva la contraseña de Postgres y la llave de OpenAlex, que el
-VPS no necesita. Para habilitar la búsqueda semántica, crea en el VPS un `.env` con
-`DASHSCOPE_API_KEY` y `PROXY_NETWORK`; Compose entrega la clave solo al proceso servidor.
-Las cachés de mypy, pytest y ruff (más de 150 MB) tampoco se copian.
+Para habilitar la búsqueda semántica, crea en el VPS un `.env` con `DASHSCOPE_API_KEY` y
+`PROXY_NETWORK`; Compose entrega la clave solo al proceso servidor. Tu `.env` local, con la
+contraseña de Postgres y la llave de OpenAlex, nunca se copia.
 
 ### Conectar con Nginx Proxy Manager
 
@@ -209,11 +218,7 @@ docker network ls
 
 Si no es `npm_default`, añade `PROXY_NETWORK` al `.env` del VPS. Conserva ahí también
 `DASHSCOPE_API_KEY`; no copies las credenciales de Postgres ni OpenAlex desde tu máquina.
-Después, levanta el servicio:
-
-```bash
-docker compose up -d --build
-```
+Después, el despliegue continuo levanta el servicio (ver `deploy/README.md`).
 
 En Nginx Proxy Manager, crea un **Proxy Host**:
 
@@ -282,12 +287,9 @@ En Nginx Proxy Manager, crea un **Proxy Host**:
    Si tu usuario del VPS no es el uid 1000 (`id -u`), después necesitarás `sudo` para
    actualizar `data/`.
 
-6. **Parches.** Reconstruye la imagen de vez en cuando para recibir las correcciones de
-   Streamlit y de Python:
-
-   ```bash
-   docker compose build --pull && docker compose up -d
-   ```
+6. **Parches.** De vez en cuando, en *Actions* → *CI* → *Run workflow* sobre `main`:
+   reconstruye la imagen con la base más reciente de Python y Debian y la despliega con tu
+   aprobación. Las de Streamlit y demás paquetes llegan al actualizar `uv.lock` en un PR.
 
 ### ¿Por qué los datos no están cifrados?
 
@@ -300,7 +302,7 @@ del servidor, como los respaldos.
 
 ```bash
 uv run --env-file .env --group export python export.py
-rsync -av --delay-updates data/ vps:~/cic-dashboard/data/
+deploy/sync.sh
 ```
 
 No hace falta reiniciar ni reconstruir nada: la app vuelve a leer cada tabla en cuanto
