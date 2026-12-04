@@ -65,7 +65,9 @@ line="restrict,command=\"$REMOTE_HOME/cic-dashboard/deploy.sh\" $(cat ~/.ssh/cic
 ssh vps "umask 077; printf '%s\n' '$line' >> ~/.ssh/authorized_keys"
 ```
 
-Comprueba que **no** abre una terminal: debe responder `Se esperaba sha256:…` y nada más.
+Comprueba que **no** abre una terminal: en lugar de listar `/`, corre el comando forzado. Como
+`deploy.sh` llega al VPS hasta el paso 6, por ahora responde `deploy.sh: No such file or
+directory`; después, `Se esperaba sha256:…`. Si ves la lista de archivos, detente.
 
 ```bash
 ssh -i ~/.ssh/cic_deploy -o IdentitiesOnly=yes -p "$PORT" "$DEPLOY_USER@$HOST" 'ls -la /'
