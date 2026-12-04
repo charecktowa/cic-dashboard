@@ -130,13 +130,18 @@ def test_profile_shows_the_snii_level_and_term(
         f"from advisor import render_profile\nrender_profile({person!r})", default_timeout=60
     ).run()
     assert not app.exception, app.exception
-    # st.badge llega como markdown (":primary-badge[...]").
-    badges = " ".join(m.value for m in app.markdown if "-badge[" in m.value)
+    # st.badge llega como markdown: ":primary-badge[:material/workspace_premium: SNII · …]".
+    badges = [
+        m.value.removeprefix(":primary-badge[:material/workspace_premium: ").removesuffix("]")
+        for m in app.markdown
+        if "-badge[" in m.value
+    ]
     captions = " ".join(c.value for c in app.caption)
     if badge is None:
-        assert "SNII" not in badges
+        assert not any("SNII" in b for b in badges)
         assert "padrón del SNII" not in captions
     else:
+        # Igual, no "contiene": "SNII · Nivel I" está dentro de "SNII · Nivel II".
         assert badge in badges
         assert f"{term} · según el padrón del SNII del 2.º semestre de 2025" in captions
 
