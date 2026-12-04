@@ -124,7 +124,8 @@ docker logs --since 24h cic-dashboard 2>&1 | grep " cic\."
 ```
 
 Si aparece seguido `tope alcanzado: hora` o `día`, los topes se quedan cortos. `compose.yaml`
-rota los logs: 3 archivos de 10 MB como máximo.
+rota los logs (3 archivos de 10 MB como máximo) y los fecha en la hora del centro de México
+(UTC−6).
 
 ## 1b. Métricas y publicaciones de OpenAlex (opcional)
 

@@ -17,6 +17,9 @@ services:
       - /tmp
     environment:
       HOME: /tmp
+      # Los logs con la hora del centro de México (UTC−6, sin horario de verano desde 2022).
+      # Una regla POSIX y no "America/Mexico_City": no depende de la base de zonas horarias.
+      TZ: CST6
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
     cap_drop:
       - ALL
