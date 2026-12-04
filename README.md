@@ -187,17 +187,26 @@ por términos.
 
 ## 3. Desplegar en el VPS
 
-### Copiar el proyecto y los datos
+### Desplegar con `scripts/deploy.sh`
+
+El despliegue es manual: lo corres tú, desde tu máquina y en `main`. El script se niega a
+seguir si estás en otra rama, si hay cambios sin commit o si tu `main` no es igual al de
+GitHub, así que lo que llega al servidor es exactamente un commit revisado:
 
 ```bash
-rsync -av --exclude .venv --exclude .git --exclude __pycache__ --exclude '.*_cache' \
-    --exclude .claude --exclude .env ./ vps:~/cic-dashboard/
+scripts/deploy.sh --dry-run   # revisa y muestra qué copiaría, sin cambiar nada
+scripts/deploy.sh             # código y datos; guarda la imagen como :prev y reconstruye
+scripts/deploy.sh --rollback  # si algo sale mal, vuelve a la imagen anterior
 ```
 
-Tu `.env` local no se copia: lleva la contraseña de Postgres y la llave de OpenAlex, que el
-VPS no necesita. Para habilitar la búsqueda semántica, crea en el VPS un `.env` con
-`DASHSCOPE_API_KEY` y `PROXY_NETWORK`; Compose entrega la clave solo al proceso servidor.
-Las cachés de mypy, pytest y ruff (más de 150 MB) tampoco se copian.
+Copia solo los archivos que git conoce (`git ls-files`): tu `.env` local, que lleva la
+contraseña de Postgres y la llave de OpenAlex, nunca viaja, ni las cachés de mypy, pytest y
+ruff. Después espera a que el contenedor esté sano. El destino es `vps:~/cic-dashboard`;
+cámbialo con `DEPLOY_HOST` y `DEPLOY_DIR`. Un archivo que borres del repositorio no se borra
+en el servidor, pero tampoco entra en la imagen: el `Dockerfile` copia una lista explícita.
+
+Para habilitar la búsqueda semántica, crea en el VPS un `.env` con `DASHSCOPE_API_KEY` y
+`PROXY_NETWORK`; Compose entrega la clave solo al proceso servidor.
 
 ### Conectar con Nginx Proxy Manager
 
@@ -210,11 +219,7 @@ docker network ls
 
 Si no es `npm_default`, añade `PROXY_NETWORK` al `.env` del VPS. Conserva ahí también
 `DASHSCOPE_API_KEY`; no copies las credenciales de Postgres ni OpenAlex desde tu máquina.
-Después, levanta el servicio:
-
-```bash
-docker compose up -d --build
-```
+Después, levanta el servicio con `scripts/deploy.sh`.
 
 En Nginx Proxy Manager, crea un **Proxy Host**:
 
@@ -301,7 +306,7 @@ del servidor, como los respaldos.
 
 ```bash
 uv run --env-file .env --group export python export.py
-rsync -av --delay-updates data/ vps:~/cic-dashboard/data/
+scripts/deploy.sh --data
 ```
 
 No hace falta reiniciar ni reconstruir nada: la app vuelve a leer cada tabla en cuanto
