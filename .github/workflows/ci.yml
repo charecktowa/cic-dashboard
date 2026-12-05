@@ -129,12 +129,24 @@ jobs:
     # aprobación de quien lo administra antes de correr.
     environment: production
     permissions: {}
-    # Nunca dos despliegues a la vez, y uno empezado no se cancela a medias. Si llegan varios
-    # merges mientras uno espera, solo queda el más nuevo, que ya incluye a los anteriores.
+    # Nunca dos despliegues a la vez, y uno empezado no se cancela a medias.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
     steps:
+      # Las ejecuciones de main corren en paralelo y la fila no respeta el orden de los
+      # commits: sin esto, un merge viejo podría desplegarse encima de uno nuevo. Solo en el
+      # primer intento; volver a correr este job a propósito sigue sirviendo para volver atrás.
+      # git ls-remote no necesita token: el repositorio es público.
+      - name: Deploy only the newest main
+        if: github.run_attempt == 1
+        run: |
+          head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)"
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main ya va en ${head:0:7}; se despliega esa ejecución, no esta (${GITHUB_SHA:0:7})."
+            exit 1
+          fi
+
       # La llave solo puede correr deploy.sh (authorized_keys lo fuerza), y ese script solo
       # acepta un digest. La huella del servidor viene de un secreto: una desconocida corta
       # la conexión. Si la imagen nueva no queda sana, deploy.sh vuelve a la anterior y este
