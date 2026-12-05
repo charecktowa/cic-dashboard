@@ -871,7 +871,13 @@ def test_finder_colors_each_person_by_the_lab_on_their_card(semantic_finder: lis
     assert not app.exception, app.exception
     keys = [str(b.key) for b in app.button]
     cards = [key.removeprefix("open-") for key in keys if key.startswith("open-")]
-    people_chart = chart_specs(app)[1]
+    # La gráfica con alguna barra de las tarjetas, sin depender de su posición en la página;
+    # basta una, para que la aserción de abajo note si se pierde otra.
+    people_chart = next(
+        spec
+        for spec in chart_specs(app)
+        if any(isinstance(t.get("y"), list) and set(t["y"]) & set(cards) for t in spec["data"])
+    )
     # Cada traza es un color de la leyenda; su nombre, el laboratorio de esas barras.
     bars = {person: trace["name"] for trace in people_chart["data"] for person in trace["y"]}
     # Ninguna barra se pierde, ni la de alguien sin laboratorio en el CIC.
