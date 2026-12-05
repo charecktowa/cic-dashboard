@@ -709,6 +709,8 @@ def test_distinctive_terms_label_their_lift_on_a_fixed_scale(where: str) -> None
     axis = spec["layout"]["coloraxis"]
     assert (axis["cmin"], axis["cmax"]) == (0, math.log10(common.LIFT_MAX))
     assert axis["showscale"] is False
+    # El eje deja espacio a la derecha de la barra más larga: si no, su "×N" se corta.
+    assert spec["layout"]["xaxis"]["range"][1] >= 1.1 * max(numbers(trace["x"]))
 
 
 @pytest.mark.usefixtures("tables")
