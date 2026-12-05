@@ -106,6 +106,19 @@ def label_homonyms(people: pl.DataFrame) -> pl.DataFrame:
     return people.with_columns(person=pl.Series(labels, dtype=pl.String))
 
 
+def active_people(people: pl.DataFrame, *links: pl.DataFrame) -> pl.DataFrame:
+    """Quien tiene laboratorio o aparece en alguna tesis, producto o proyecto.
+
+    Un perfil sin nada de eso no sale en el tablero, pero sí le quitaría su nombre a un
+    homónimo: el sitio del CIC llegó a publicar dos páginas con la misma persona, y sin
+    este filtro el asesor real pasaba a llamarse "Nombre (3)".
+    """
+    linked = pl.concat([link.select("person_id") for link in links]).unique()
+    return people.filter(
+        pl.col("lab").is_not_null() | pl.col("person_id").is_in(linked["person_id"].implode())
+    )
+
+
 def load() -> dict[str, pl.DataFrame]:
     """Tablas a nivel de registro. Se quedan en memoria y nunca se escriben."""
     # Algunos nombres repiten el prefijo ("Laboratorio Laboratorio de ...").
@@ -115,6 +128,7 @@ def load() -> dict[str, pl.DataFrame]:
     )
     lab_name = labs.select("lab_id", "lab")
 
+    # Sin numerar a los homónimos: build() lo hace con las personas que sí aparecen.
     people = query(
         """
         SELECT p.id AS person_id, p.display_name AS person,
@@ -124,7 +138,6 @@ def load() -> dict[str, pl.DataFrame]:
         GROUP BY p.id, p.display_name
         """
     ).join(lab_name, on="lab_id", how="left")
-    people = label_homonyms(people)
 
     theses = query(
         """
@@ -706,14 +719,21 @@ def build(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
     outputs = d["outputs"].filter(known)
     projects = d["projects"].filter(known)
     kept, kept_projects = outputs.select("product_id"), projects.select("project_id")
+    output_authors = d["output_authors"].join(kept, on="product_id", how="semi")
+    project_members = d["project_members"].join(kept_projects, on="project_id", how="semi")
+    # Los homónimos se numeran ya sin lo futuro y sin perfiles vacíos (ver active_people).
+    people = label_homonyms(
+        active_people(d["people"], d["participations"], output_authors, project_members)
+    )
     d = {
         **d,
+        "people": people,
         "outputs": outputs,
         "output_labs": d["output_labs"].join(kept, on="product_id", how="semi"),
-        "output_authors": d["output_authors"].join(kept, on="product_id", how="semi"),
+        "output_authors": output_authors,
         "projects": projects,
         "project_labs": d["project_labs"].join(kept_projects, on="project_id", how="semi"),
-        "project_members": d["project_members"].join(kept_projects, on="project_id", how="semi"),
+        "project_members": project_members,
     }
     profiles = people_profiles(d)
     docs = documents(d)
