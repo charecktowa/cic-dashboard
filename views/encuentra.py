@@ -572,8 +572,11 @@ with right:
             labels=chart_labels,
             category_orders={"person": people.head(5)["person"].to_list()},
         )
+        # La leyenda va arriba: abajo se encimaba con el título del eje, y una "y" negativa
+        # no sirve para toda altura, porque es fracción de una gráfica que crece por persona.
         fig.update_layout(
-            height=45 * top_people.height + 100, legend={"orientation": "h", "y": -0.2}
+            height=45 * top_people.height + 100,
+            legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"},
         )
         fig.update_xaxes(range=[0, 105])
         show(fig)
