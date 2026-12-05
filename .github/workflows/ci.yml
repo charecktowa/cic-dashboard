@@ -135,11 +135,10 @@ jobs:
       cancel-in-progress: false
     steps:
       # Las ejecuciones de main corren en paralelo y la fila no respeta el orden de los
-      # commits: sin esto, un merge viejo podría desplegarse encima de uno nuevo. Solo en el
-      # primer intento; volver a correr este job a propósito sigue sirviendo para volver atrás.
-      # git ls-remote no necesita token: el repositorio es público.
+      # commits: sin esto, un merge viejo (o el reintento de uno) podría desplegarse encima de
+      # uno nuevo. Siempre, sin excepciones: volver atrás se hace a mano con tu llave (ver
+      # deploy/README.md). git ls-remote no necesita token: el repositorio es público.
       - name: Deploy only the newest main
-        if: github.run_attempt == 1
         run: |
           head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)"
           if [ "$head" != "$GITHUB_SHA" ]; then

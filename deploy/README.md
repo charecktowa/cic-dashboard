@@ -141,9 +141,17 @@ Antes de aprobarlo:
   La app relee las tablas sin reiniciar.
 - **Si cambia `compose.yaml` o `deploy/deploy.sh`:** después de fusionar,
   `deploy/sync.sh --config`.
-- **Volver a una versión anterior:** en *Actions*, abre la ejecución de ese commit y vuelve a
-  correr su job `deploy` (usa el digest de entonces). O, con tu llave:
-  `ssh vps '~/cic-dashboard/deploy.sh sha256:<digest>'`.
+- **Volver a una versión anterior:** con tu llave, no desde *Actions*. GitHub solo despliega
+  la punta de `main`, aunque vuelvas a correr una ejecución vieja; regresar es una decisión
+  tuya. Toma el digest del log de aquel despliegue (`→ Desplegando …@sha256:…`) y córrelo:
+
+  ```bash
+  ssh vps '~/cic-dashboard/deploy.sh sha256:<digest>'
+  ```
+
+  Si solo sabes el commit: cada imagen lleva en GHCR su commit completo como etiqueta, así
+  que `docker buildx imagetools inspect ghcr.io/charecktowa/cic-dashboard:$(git rev-parse
+  <commit>)` te da su digest.
 - **Revocar la llave:** borra su línea (`github-actions-deploy@cic-dashboard`) de
   `~/.ssh/authorized_keys` en el VPS y el secreto `DEPLOY_SSH_KEY` en GitHub.
 
