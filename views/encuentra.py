@@ -522,6 +522,9 @@ else:
     st.stop()
 
 chart_labels = {**LABELS, "matched": "Obra más afín" if semantic else LABELS["matched"]}
+# Una sola lectura para la gráfica y las tarjetas: load() relee la tabla si su archivo
+# cambia, y con dos lecturas un cambio a media página las haría decir laboratorios distintos.
+profiles = load("people")
 left, right = st.columns(2, gap="large")
 with left:
     st.subheader("Laboratorios afines")
@@ -548,7 +551,7 @@ with right:
     # El color es el laboratorio de adscripción, el de la tarjeta de abajo y el del resto de
     # la app. recommend() trae el de la obra más afín, que en una tesis codirigida puede ser
     # otro. Sin laboratorio, una etiqueta: Plotly Express omite las barras con color nulo.
-    home = dict(load("people").select("person", "lab").iter_rows())
+    home = dict(profiles.select("person", "lab").iter_rows())
     top_people = (
         people.head(5)
         .with_columns(
@@ -586,7 +589,7 @@ people_rows = list(people.head(5).iter_rows(named=True))
 for start in range(0, len(people_rows), 2):
     columns = st.columns(2, gap="large")
     for column, row in zip(columns, people_rows[start : start + 2], strict=False):
-        profile = load("people").filter(pl.col("person") == row["person"]).row(0, named=True)
+        profile = profiles.filter(pl.col("person") == row["person"]).row(0, named=True)
         with column.container(border=True, height="stretch"):
             st.markdown(f"**{row['person']}**")
             st.caption(profile["lab"] or NO_LAB)
