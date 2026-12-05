@@ -836,6 +836,27 @@ def test_finder_uses_semantic_search_within_the_limits(semantic_finder: list[str
 
 
 @pytest.mark.usefixtures("tables")
+def test_finder_colors_each_person_by_the_lab_on_their_card(semantic_finder: list[str]) -> None:
+    import streamlit as st
+
+    import common
+
+    st.cache_data.clear()
+    app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
+    assert not app.exception, app.exception
+    keys = [str(b.key) for b in app.button]
+    cards = [key.removeprefix("open-") for key in keys if key.startswith("open-")]
+    people_chart = chart_specs(app)[1]
+    # Cada traza es un color de la leyenda; su nombre, el laboratorio de esas barras.
+    bars = {person: trace["name"] for trace in people_chart["data"] for person in trace["y"]}
+    # Ninguna barra se pierde, ni la de alguien sin laboratorio en el CIC.
+    assert sorted(bars) == sorted(cards)
+    # El de su tarjeta (su laboratorio de adscripción), no el de la obra más afín.
+    home = dict(common.load("people").select("person", "lab").iter_rows())
+    assert bars == {person: home[person] or "Sin laboratorio en el CIC" for person in cards}
+
+
+@pytest.mark.usefixtures("tables")
 def test_each_search_leaves_one_log_line_without_the_idea(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

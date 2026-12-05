@@ -73,6 +73,7 @@ def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, 
 
 
 INDEX_PATH = DATA / "title_embeddings.parquet"
+NO_LAB = "Sin laboratorio en el CIC"
 # Una línea por búsqueda y por ayuda con IA, sin la idea: cuántas hay y cómo se resolvieron.
 log = logging.getLogger("cic.encuentra")
 
@@ -544,7 +545,19 @@ with left:
         show(fig)
 with right:
     st.subheader("Personas afines")
-    top_people = people.head(5).sort("affinity")
+    # El color es el laboratorio de adscripción, el de la tarjeta de abajo y el del resto de
+    # la app. recommend() trae el de la obra más afín, que en una tesis codirigida puede ser
+    # otro. Sin laboratorio, una etiqueta: Plotly Express omite las barras con color nulo.
+    home = dict(load("people").select("person", "lab").iter_rows())
+    top_people = (
+        people.head(5)
+        .with_columns(
+            lab=pl.col("person")
+            .replace_strict(home, default=None, return_dtype=pl.String)
+            .fill_null(NO_LAB)
+        )
+        .sort("affinity")
+    )
     if top_people.is_empty():
         st.info("No hay asesores con títulos relacionados.")
     else:
@@ -573,7 +586,7 @@ for start in range(0, len(people_rows), 2):
         profile = load("people").filter(pl.col("person") == row["person"]).row(0, named=True)
         with column.container(border=True, height="stretch"):
             st.markdown(f"**{row['person']}**")
-            st.caption(profile["lab"] or "Sin laboratorio en el CIC")
+            st.caption(profile["lab"] or NO_LAB)
             st.markdown(
                 f"{profile['director_1']} tesis como Director 1 · "
                 f"{profile['outputs']} productos · {profile['projects_led']} proyectos liderados"
