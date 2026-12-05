@@ -154,6 +154,37 @@ def test_active_people_keeps_authors_and_project_members() -> None:
     assert export.active_people(people, authors, members)["person_id"].to_list() == [1, 2]
 
 
+@pytest.mark.parametrize(
+    ("source", "key", "link"),
+    [("outputs", "product_id", "output_authors"), ("projects", "project_id", "project_members")],
+)
+def test_a_future_only_namesake_does_not_rename_anyone(
+    catalog: dict[str, pl.DataFrame],
+    tables: dict[str, pl.DataFrame],
+    source: str,
+    key: str,
+    link: str,
+) -> None:
+    # Un homónimo sin laboratorio cuya única actividad es de un año futuro: build() la
+    # descarta, así que tampoco debe ponerle sufijo a "Persona 1".
+    future = catalog[source].filter(pl.col("year") > datetime.date.today().year)[key][0]
+    # El catálogo inventado numera a sus personas de 1 a height.
+    namesake = catalog["people"].height + 1
+    people = pl.concat(
+        [
+            catalog["people"],
+            pl.DataFrame({"person_id": [namesake], "person": ["Persona 1"]}),
+        ],
+        how="diagonal_relaxed",
+    )
+    links = pl.concat(
+        [catalog[link], pl.DataFrame({key: [future], "person_id": [namesake]})],
+        how="diagonal_relaxed",
+    )
+    built = export.build({**catalog, "people": people, link: links})
+    assert_frame_equal(built["people"], tables["people"], check_row_order=False)
+
+
 def snapshot_files(out: Path) -> dict[str, pl.DataFrame]:
     return {path.stem: pl.read_parquet(path) for path in sorted(out.glob("*.parquet"))}
 
