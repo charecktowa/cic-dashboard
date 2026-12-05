@@ -39,15 +39,14 @@ st.markdown(
 
 st.subheader("Productos por año")
 first_year = int(number(outputs["year"].min()))
-left, middle, right = st.columns([2, 2, 1])
+left, right = st.columns(2)
 years = left.slider(
     "Años", first_year, CURRENT_YEAR, (max(first_year, CURRENT_YEAR - 20), CURRENT_YEAR)
 )
 kinds = sorted(outputs["kind"].unique())
-picked_kinds = middle.multiselect("Tipo", kinds, default=kinds)
-split = right.segmented_control(
-    "Separar por", ["Tipo", "Laboratorio"], default="Tipo", required=True
-)
+picked_kinds = right.multiselect("Tipo", kinds, default=kinds)
+# En su propio renglón: en una columna angosta, "Laboratorio" quedaba cortado.
+split = st.segmented_control("Separar por", ["Tipo", "Laboratorio"], default="Tipo", required=True)
 
 scoped = outputs.filter(pl.col("year").is_between(*years) & pl.col("kind").is_in(picked_kinds))
 if split == "Tipo":

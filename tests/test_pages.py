@@ -107,6 +107,29 @@ render_profile({person!r})
     assert "Mi tesis doctoral" not in " ".join(m.value for m in app.markdown)
 
 
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("person", ["Persona 1", "Persona 5", "Externa 0"])
+def test_profile_levels_keep_one_order_with_the_legend_above(person: str) -> None:
+    import common
+
+    script = f"""
+from advisor import render_profile
+render_profile({person!r})
+"""
+    app = AppTest.from_string(script, default_timeout=60).run()
+    assert not app.exception, app.exception
+    levels = sorted(common.load("advisor_roles")["level"].unique())
+    chart = next(
+        spec
+        for spec in chart_specs(app)
+        if spec["data"] and set(spec["data"][0].get("x") or []) <= set(levels)
+    )
+    # El mismo orden para todas las personas, sin importar cuál nivel aparece primero.
+    assert chart["layout"]["xaxis"]["categoryarray"] == levels
+    # Arriba de la gráfica: abajo se encimaba con el título «Nivel».
+    assert chart["layout"]["legend"]["y"] >= 1
+
+
 # El mismo año que usa conftest.py para los datos falsos.
 YEAR = datetime.date.today().year
 
@@ -686,6 +709,8 @@ def test_distinctive_terms_label_their_lift_on_a_fixed_scale(where: str) -> None
     axis = spec["layout"]["coloraxis"]
     assert (axis["cmin"], axis["cmax"]) == (0, math.log10(common.LIFT_MAX))
     assert axis["showscale"] is False
+    # El eje deja espacio a la derecha de la barra más larga: si no, su "×N" se corta.
+    assert spec["layout"]["xaxis"]["range"][1] >= 1.1 * max(numbers(trace["x"]))
 
 
 @pytest.mark.usefixtures("tables")
@@ -833,6 +858,33 @@ def test_finder_uses_semantic_search_within_the_limits(semantic_finder: list[str
     assert not app.exception, app.exception
     assert any("(Qwen, en Alibaba Cloud)" in c.value for c in app.caption)
     assert semantic_finder
+
+
+@pytest.mark.usefixtures("tables")
+def test_finder_colors_each_person_by_the_lab_on_their_card(semantic_finder: list[str]) -> None:
+    import streamlit as st
+
+    import common
+
+    st.cache_data.clear()
+    app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
+    assert not app.exception, app.exception
+    keys = [str(b.key) for b in app.button]
+    cards = [key.removeprefix("open-") for key in keys if key.startswith("open-")]
+    # La gráfica con alguna barra de las tarjetas, sin depender de su posición en la página;
+    # basta una, para que la aserción de abajo note si se pierde otra.
+    people_chart = next(
+        spec
+        for spec in chart_specs(app)
+        if any(isinstance(t.get("y"), list) and set(t["y"]) & set(cards) for t in spec["data"])
+    )
+    # Cada traza es un color de la leyenda; su nombre, el laboratorio de esas barras.
+    bars = {person: trace["name"] for trace in people_chart["data"] for person in trace["y"]}
+    # Ninguna barra se pierde, ni la de alguien sin laboratorio en el CIC.
+    assert sorted(bars) == sorted(cards)
+    # El de su tarjeta (su laboratorio de adscripción), no el de la obra más afín.
+    home = dict(common.load("people").select("person", "lab").iter_rows())
+    assert bars == {person: home[person] or "Sin laboratorio en el CIC" for person in cards}
 
 
 @pytest.mark.usefixtures("tables")

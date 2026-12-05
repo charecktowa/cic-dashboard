@@ -322,6 +322,8 @@ def show_terms(terms: pl.DataFrame, x: str, height: int) -> None:
         labels=LABELS,
     )
     fig.update_traces(texttemplate="×%{text:.1f}", textposition="outside", cliponaxis=False)
+    # Un 15 % más de eje: la etiqueta de la barra más larga cabe aun en una columna angosta.
+    fig.update_xaxes(range=[0, terms.select(pl.col(x).max() * 1.15).item()])
     fig.update_layout(height=height, coloraxis_showscale=False)
     show(fig)
 

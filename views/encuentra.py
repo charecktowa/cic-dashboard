@@ -73,6 +73,7 @@ def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, 
 
 
 INDEX_PATH = DATA / "title_embeddings.parquet"
+NO_LAB = "Sin laboratorio en el CIC"
 # Una línea por búsqueda y por ayuda con IA, sin la idea: cuántas hay y cómo se resolvieron.
 log = logging.getLogger("cic.encuentra")
 
@@ -521,6 +522,9 @@ else:
     st.stop()
 
 chart_labels = {**LABELS, "matched": "Obra más afín" if semantic else LABELS["matched"]}
+# Una sola lectura para la gráfica y las tarjetas: load() relee la tabla si su archivo
+# cambia, y con dos lecturas un cambio a media página las haría decir laboratorios distintos.
+profiles = load("people")
 left, right = st.columns(2, gap="large")
 with left:
     st.subheader("Laboratorios afines")
@@ -544,7 +548,19 @@ with left:
         show(fig)
 with right:
     st.subheader("Personas afines")
-    top_people = people.head(5).sort("affinity")
+    # El color es el laboratorio de adscripción, el de la tarjeta de abajo y el del resto de
+    # la app. recommend() trae el de la obra más afín, que en una tesis codirigida puede ser
+    # otro. Sin laboratorio, una etiqueta: Plotly Express omite las barras con color nulo.
+    home = dict(profiles.select("person", "lab").iter_rows())
+    top_people = (
+        people.head(5)
+        .with_columns(
+            lab=pl.col("person")
+            .replace_strict(home, default=None, return_dtype=pl.String)
+            .fill_null(NO_LAB)
+        )
+        .sort("affinity")
+    )
     if top_people.is_empty():
         st.info("No hay asesores con títulos relacionados.")
     else:
@@ -559,8 +575,11 @@ with right:
             labels=chart_labels,
             category_orders={"person": people.head(5)["person"].to_list()},
         )
+        # La leyenda va arriba: abajo se encimaba con el título del eje, y una "y" negativa
+        # no sirve para toda altura, porque es fracción de una gráfica que crece por persona.
         fig.update_layout(
-            height=45 * top_people.height + 100, legend={"orientation": "h", "y": -0.2}
+            height=45 * top_people.height + 100,
+            legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"},
         )
         fig.update_xaxes(range=[0, 105])
         show(fig)
@@ -570,10 +589,10 @@ people_rows = list(people.head(5).iter_rows(named=True))
 for start in range(0, len(people_rows), 2):
     columns = st.columns(2, gap="large")
     for column, row in zip(columns, people_rows[start : start + 2], strict=False):
-        profile = load("people").filter(pl.col("person") == row["person"]).row(0, named=True)
+        profile = profiles.filter(pl.col("person") == row["person"]).row(0, named=True)
         with column.container(border=True, height="stretch"):
             st.markdown(f"**{row['person']}**")
-            st.caption(profile["lab"] or "Sin laboratorio en el CIC")
+            st.caption(profile["lab"] or NO_LAB)
             st.markdown(
                 f"{profile['director_1']} tesis como Director 1 · "
                 f"{profile['outputs']} productos · {profile['projects_led']} proyectos liderados"
