@@ -107,6 +107,29 @@ render_profile({person!r})
     assert "Mi tesis doctoral" not in " ".join(m.value for m in app.markdown)
 
 
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("person", ["Persona 1", "Persona 5", "Externa 0"])
+def test_profile_levels_keep_one_order_with_the_legend_above(person: str) -> None:
+    import common
+
+    script = f"""
+from advisor import render_profile
+render_profile({person!r})
+"""
+    app = AppTest.from_string(script, default_timeout=60).run()
+    assert not app.exception, app.exception
+    levels = sorted(common.load("advisor_roles")["level"].unique())
+    chart = next(
+        spec
+        for spec in chart_specs(app)
+        if spec["data"] and set(spec["data"][0].get("x") or []) <= set(levels)
+    )
+    # El mismo orden para todas las personas, sin importar cuál nivel aparece primero.
+    assert chart["layout"]["xaxis"]["categoryarray"] == levels
+    # Arriba de la gráfica: abajo se encimaba con el título «Nivel».
+    assert chart["layout"]["legend"]["y"] >= 1
+
+
 # El mismo año que usa conftest.py para los datos falsos.
 YEAR = datetime.date.today().year
 
