@@ -125,6 +125,35 @@ def test_homonym_labels_never_take_an_existing_name() -> None:
     assert len(set(labels.values())) == 4
 
 
+def test_an_empty_duplicate_profile_does_not_rename_the_advisor() -> None:
+    # Diciembre de 2026: el CIC publicó dos páginas con el mismo asesor externo, ambas
+    # vacías. Solo cuenta quien aparece en algo, así que su nombre no lleva sufijo.
+    people = pl.DataFrame(
+        {
+            "person_id": [1, 2, 3, 4],
+            "person": ["Ana López", "Ana López", "Ana López", "Luis Pérez"],
+            "lab": [None, None, None, "Robótica"],
+        }
+    )
+    committee = pl.DataFrame({"thesis_id": [10], "person_id": [3]})
+    empty = pl.DataFrame({"person_id": []}, schema={"person_id": pl.Int64})
+    active = export.active_people(people, committee, empty)
+    assert dict(export.label_homonyms(active).select("person_id", "person").iter_rows()) == {
+        3: "Ana López",
+        4: "Luis Pérez",
+    }
+
+
+def test_active_people_keeps_authors_and_project_members() -> None:
+    people = pl.DataFrame(
+        {"person_id": [1, 2, 3], "person": ["A", "B", "C"], "lab": [None, None, None]},
+        schema_overrides={"lab": pl.String},
+    )
+    authors = pl.DataFrame({"product_id": [5], "person_id": [1]})
+    members = pl.DataFrame({"project_id": [6], "person_id": [2], "role": ["Colaborador"]})
+    assert export.active_people(people, authors, members)["person_id"].to_list() == [1, 2]
+
+
 def snapshot_files(out: Path) -> dict[str, pl.DataFrame]:
     return {path.stem: pl.read_parquet(path) for path in sorted(out.glob("*.parquet"))}
 

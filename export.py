@@ -106,6 +106,19 @@ def label_homonyms(people: pl.DataFrame) -> pl.DataFrame:
     return people.with_columns(person=pl.Series(labels, dtype=pl.String))
 
 
+def active_people(people: pl.DataFrame, *links: pl.DataFrame) -> pl.DataFrame:
+    """Quien tiene laboratorio o aparece en alguna tesis, producto o proyecto.
+
+    Un perfil sin nada de eso no sale en el tablero, pero sí le quitaría su nombre a un
+    homónimo: el sitio del CIC llegó a publicar dos páginas con la misma persona, y sin
+    este filtro el asesor real pasaba a llamarse "Nombre (3)".
+    """
+    linked = pl.concat([link.select("person_id") for link in links]).unique()
+    return people.filter(
+        pl.col("lab").is_not_null() | pl.col("person_id").is_in(linked["person_id"].implode())
+    )
+
+
 def load() -> dict[str, pl.DataFrame]:
     """Tablas a nivel de registro. Se quedan en memoria y nunca se escriben."""
     # Algunos nombres repiten el prefijo ("Laboratorio Laboratorio de ...").
@@ -114,17 +127,6 @@ def load() -> dict[str, pl.DataFrame]:
         lab=short_lab
     )
     lab_name = labs.select("lab_id", "lab")
-
-    people = query(
-        """
-        SELECT p.id AS person_id, p.display_name AS person,
-               (array_agg(pa.laboratory_id ORDER BY pa.is_primary DESC))[1] AS lab_id
-        FROM catalog.person p
-        LEFT JOIN catalog.person_affiliation pa ON pa.person_id = p.id
-        GROUP BY p.id, p.display_name
-        """
-    ).join(lab_name, on="lab_id", how="left")
-    people = label_homonyms(people)
 
     theses = query(
         """
@@ -176,6 +178,18 @@ def load() -> dict[str, pl.DataFrame]:
         "SELECT project_id, laboratory_id AS lab_id FROM catalog.project_laboratory"
     ).join(lab_name, on="lab_id")
     project_members = query("SELECT project_id, person_id, role FROM catalog.project_member")
+
+    people = query(
+        """
+        SELECT p.id AS person_id, p.display_name AS person,
+               (array_agg(pa.laboratory_id ORDER BY pa.is_primary DESC))[1] AS lab_id
+        FROM catalog.person p
+        LEFT JOIN catalog.person_affiliation pa ON pa.person_id = p.id
+        GROUP BY p.id, p.display_name
+        """
+    ).join(lab_name, on="lab_id", how="left")
+    # Los homónimos se numeran después de quitar los perfiles vacíos (ver active_people).
+    people = label_homonyms(active_people(people, participations, output_authors, project_members))
 
     return {
         "labs": labs,
