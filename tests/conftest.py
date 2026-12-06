@@ -34,6 +34,9 @@ TOPICS = {
 }
 # Una tesis indexada en OpenAlex: nunca debe mostrarse.
 OPENALEX_THESIS = "Mi tesis doctoral"
+# El trabajo más citado, con la llamada a nota al pie que OpenAlex copia del original.
+OPENALEX_TOP_WORK = "Observaciones de una fusión de estrellas de neutrones"
+QUOTES = [('"', '"'), ("“", "”")]
 VENUES = ["Computación y Sistemas", "IEEE Access", "Research in Computing Science", "MICAI"]
 
 
@@ -63,10 +66,15 @@ def fake_catalog(seed: int = 7) -> dict[str, pl.DataFrame]:
     for thesis_id in range(1, 81):
         lab = rng.choice(labs)
         director = rng.choice(by_lab[lab])
+        thesis_title = title(lab, "Tesis sobre")
+        # El sitio del CIC entrega algunos títulos entre comillas, rectas o tipográficas.
+        if director == 1:
+            opening, closing = QUOTES[thesis_id % len(QUOTES)]
+            thesis_title = f"{opening}{thesis_title}{closing}"
         theses.append(
             (
                 thesis_id,
-                title(lab, "Tesis sobre"),
+                thesis_title,
                 rng.choice(["Maestría", "Doctorado"]),
                 lab_ids[lab],
                 lab,
@@ -197,14 +205,19 @@ def write_fake_openalex(people: pl.DataFrame) -> None:
     ).with_columns(citations=pl.lit(50)).write_parquet(FAKE_DATA / "openalex_years.parquet")
     pl.DataFrame(
         {
-            "person": ["Persona 1"] * 3,
-            "title": ["Un título con *asteriscos* y [corchetes]", "Otro trabajo", OPENALEX_THESIS],
-            "year": [YEAR - 1, None, YEAR - 9],
-            "type": ["article", "conference-paper", "dissertation"],
-            "venue": ["IEEE Access", "", ""],
-            "doi": ["https://doi.org/10.1234/abc", "", ""],
-            "cited_by_count": [120, 3, 500],
-            "is_oa": [True, False, False],
+            "person": ["Persona 1"] * 4,
+            "title": [
+                "Un título con *asteriscos* y [corchetes]",
+                "Otro trabajo",
+                OPENALEX_THESIS,
+                f"{OPENALEX_TOP_WORK} *",
+            ],
+            "year": [YEAR - 1, None, YEAR - 9, YEAR - 3],
+            "type": ["article", "conference-paper", "dissertation", "article"],
+            "venue": ["IEEE Access", "", "", "IEEE Access"],
+            "doi": ["https://doi.org/10.1234/abc", "", "", ""],
+            "cited_by_count": [120, 3, 500, 900],
+            "is_oa": [True, False, False, False],
         }
     ).write_parquet(FAKE_DATA / "openalex_works.parquet")
     pl.DataFrame(

@@ -202,6 +202,7 @@ with tab_years:
             y="outputs",
             color="kind",
             color_discrete_map=KIND_COLORS,
+            category_orders={"kind": list(KIND_COLORS)},
             labels=LABELS,
         )
         year_axis(fig, scoped["year"].unique().sort().to_list())
