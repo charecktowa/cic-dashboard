@@ -25,6 +25,7 @@ from common import (
     match,
     show,
     snapshot,
+    tidy_titles,
 )
 from dashscope_client import (
     MAX_QUERY_CHARS,
@@ -87,7 +88,7 @@ def index_version() -> int | None:
 @st.cache_resource(max_entries=1, show_spinner=False)
 def title_index(version: int) -> TitleIndex:
     """El índice preparado una vez para todas las sesiones; `version` distingue la caché."""
-    return prepare_index(pl.read_parquet(INDEX_PATH))
+    return prepare_index(tidy_titles(pl.read_parquet(INDEX_PATH)))
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
