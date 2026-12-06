@@ -43,6 +43,7 @@ barra de Plotly guarda un PNG. Que todo esté agregado antes es lo que lo vuelve
 ```
 export.py        base de datos → data/*.parquet (solo en tu máquina)
 build_title_index.py  títulos públicos → vectores Qwen en data/ (solo en tu máquina)
+compare_snapshots.py  qué cambió entre dos instantáneas de data/ (solo en tu máquina)
 dashscope_client.py   cliente DashScope y validación de sus respuestas
 semantic_search.py    similitud vectorial y agrupación por asesor/laboratorio
 idea_assistant.py     áreas vecinas y resúmenes con Qwen3.7 Flash, verificados
@@ -300,10 +301,52 @@ del servidor, como los respaldos.
 
 ## 4. Actualizar los datos
 
+Todo corre en tu máquina; al VPS solo llega `data/` al final. Antes de empezar, respalda la
+instantánea publicada: es contra la que se compara la nueva.
+
 ```bash
-uv run --env-file .env --group export python export.py
-deploy/sync.sh
+backup=~/Documents/cic-dashboard-backups/$(date +%F)
+mkdir -p "$backup" && cp -Rp data "$backup/cic-dashboard-data"
 ```
+
+1. **Captura.** Recaptura el sitio del CIC y carga la base `cic_scrape` en
+   `theiss-match-cic` (ver su README).
+2. **Exportación.** `uv run --env-file .env --group export python export.py` (sección 1).
+3. **SNII.** Si SECIHTI publicó un corte nuevo, descárgalo a mano y corre
+   `uv run python snii.py ~/Downloads/s191_snii_01s_2026.csv` (sección 1c). Si no, vuelve a
+   correr el último corte: `export.py` deja `snii.parquet` como estaba, y solo `snii.py`
+   vincula a quien entró o cambió de nombre en esta exportación.
+4. **OpenAlex.** `uv run --env-file .env python openalex.py match` si entró gente nueva (las
+   filas revisadas a mano se conservan) y después `openalex.py fetch` (sección 1b).
+5. **Índice semántico.** `uv run --env-file .env python build_title_index.py` (sección 1a);
+   solo paga los títulos nuevos.
+6. **Comparación.** Revisa qué cambió antes de publicar:
+
+   ```bash
+   uv run --env-file .env python compare_snapshots.py "$backup/cic-dashboard-data" data --openalex
+   ```
+
+   Lista las filas de cada tabla, las cifras generales y qué personas, laboratorios, tesis,
+   productos y proyectos entran o salen. Avisa si un vínculo del SNII u OpenAlex se quedó con
+   un nombre que ya no está en el tablero y si falta reconstruir el índice. Con `--openalex`
+   mide qué fracción de los títulos del CIC de cada persona está en su perfil: debajo del
+   30 % lo marca para revisar y propone otros perfiles del IPN con el mismo nombre (así se
+   encontró un vínculo equivocado en diciembre de 2026). Sin `--openalex` no llama a ninguna
+   API. Corrige lo que haga falta en `openalex_authors.csv` (en un PR) y repite desde el
+   paso 4.
+7. **Publicación.** Desde un `main` limpio y al día:
+
+   ```bash
+   deploy/sync.sh --dry-run
+   deploy/sync.sh
+   ```
+
+   `sync.sh` excluye `.export.lock`, que solo sirve en tu máquina mientras `export.py`
+   escribe; si alguna vez copias `data/` a mano, exclúyelo también
+   (`rsync -av --delay-updates --exclude .export.lock data/ vps:cic-dashboard/data/`).
+   Revisa además que el `.env` del VPS siga teniendo `DASHSCOPE_API_KEY` y `PROXY_NETWORK`,
+   sin las credenciales de Postgres ni de OpenAlex. Para ver solo los nombres, sin valores:
+   `ssh vps "cut -d= -f1 cic-dashboard/.env"`.
 
 No hace falta reiniciar ni reconstruir nada: la app vuelve a leer cada tabla en cuanto
 cambia la fecha de modificación de su archivo. `rsync` reemplaza cada archivo de golpe, así
