@@ -261,6 +261,28 @@ def chart_specs(app: AppTest) -> list[dict]:
 
 
 @pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("split", ["Tipo", "Laboratorio"])
+def test_products_per_year_show_a_single_year(split: str) -> None:
+    app = open_page("produccion")
+    last = app.slider[0].value[1]
+    app.slider[0].set_value((last, last))
+    app.segmented_control[0].set_value(split).run()
+    assert not app.exception, app.exception
+    traces = chart_specs(app)[0]["data"]
+    assert traces, split
+
+    def visible(trace: dict) -> bool:
+        """Una barra o un marcador se ven solos; una línea o un área, con dos puntos o más."""
+        return (
+            trace["type"] == "bar"
+            or "markers" in trace.get("mode", "")
+            or len(numbers(trace["x"])) > 1
+        )
+
+    assert all(visible(trace) for trace in traces), (split, traces)
+
+
+@pytest.mark.usefixtures("tables")
 def test_ranking_puts_the_leader_on_top() -> None:
     import common
 
