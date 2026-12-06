@@ -14,6 +14,7 @@ de 2026). Esa parte sí llama a la API de OpenAlex.
 """
 
 import argparse
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,7 @@ import polars as pl
 
 import openalex
 from text import words
-from title_documents import collect_title_documents, title_id
+from title_documents import TITLE_DOCUMENT_SCHEMA, collect_title_documents
 
 # Menos de esta fracción de títulos del CIC en el perfil de OpenAlex: revisar a mano.
 LOW_SHARE = 0.3
@@ -30,6 +31,8 @@ LOW_SHARE = 0.3
 SHOWN = 15
 # Sin estas tablas no hay nada que comparar.
 REQUIRED = ("meta", "totals", "people", "thesis_titles", "output_titles", "project_titles")
+# Conteos por persona de people.parquet: si cambian, cambió su perfil aunque no su nombre.
+COUNTS = ("director_1", "director_2", "committee", "theses", "outputs", "projects")
 
 
 @dataclass
@@ -44,9 +47,16 @@ class Change:
 
 
 def diff(label: str, old: Iterable[str | None], new: Iterable[str | None]) -> Change:
-    before = {item for item in old if item is not None}
-    after = {item for item in new if item is not None}
-    return Change(label, len(before), len(after), sorted(after - before), sorted(before - after))
+    """Compara con repeticiones: una segunda tesis con el mismo título también cuenta."""
+    before = Counter(item for item in old if item is not None)
+    after = Counter(item for item in new if item is not None)
+    return Change(
+        label,
+        before.total(),
+        after.total(),
+        sorted((after - before).elements()),
+        sorted((before - after).elements()),
+    )
 
 
 def read(folder: Path, name: str) -> pl.DataFrame | None:
@@ -95,21 +105,30 @@ def column(folder: Path, name: str, column: str) -> list[str | None]:
 def output_keys(folder: Path) -> list[str]:
     """Un producto por año, tipo y título: si cambia el año, sale el viejo y entra el nuevo."""
     outputs = pl.read_parquet(folder / "output_titles.parquet")
-    return outputs.select(pl.format("{} {}: {}", "year", "kind", "title")).to_series().to_list()
+    # pl.format da nulo si falta el año, y diff descartaría el producto.
+    year = pl.col("year").cast(pl.String).fill_null("sin año")
+    return outputs.select(pl.format("{} {}: {}", year, "kind", "title")).to_series().to_list()
 
 
 def changes(old: Path, new: Path) -> list[Change]:
     """Personas, laboratorios, tesis, productos y proyectos que entran o salen."""
 
-    def both(label: str, name: str, field: str) -> Change:
-        return diff(label, column(old, name, field), column(new, name, field))
+    def both(label: str, name: str, field: str, *, once: bool = False) -> Change:
+        """Con `once`, cada valor cuenta una vez: la tabla repite la fila por persona."""
+        before, after = column(old, name, field), column(new, name, field)
+        if once:
+            before, after = list(set(before)), list(set(after))
+        return diff(label, before, after)
 
     result = [
         both("Personas", "people", "person"),
-        both("Laboratorios", "people", "lab"),
+        # Un laboratorio por nombre, no por cada persona que tiene.
+        both("Laboratorios", "people", "lab", once=True),
+        # thesis_titles tiene una fila por tesis: dos con el mismo título son dos.
         both("Tesis", "thesis_titles", "title"),
-        diff("Artículos y congresos", output_keys(old), output_keys(new)),
-        both("Proyectos", "project_titles", "title"),
+        # Productos y proyectos traen una fila por cada autor o integrante del CIC.
+        diff("Artículos y congresos", set(output_keys(old)), set(output_keys(new))),
+        both("Proyectos", "project_titles", "title", once=True),
     ]
     # Opcionales: solo se comparan si las dos instantáneas las tienen.
     for label, name in [("En el SNII", "snii"), ("Con perfil de OpenAlex", "openalex_authors")]:
@@ -126,6 +145,29 @@ def lab_moves(old: Path, new: Path) -> list[str]:
         pl.col("lab").ne_missing(pl.col("lab_ahora"))
     )
     return [f"{p}: {a} → {b}" for p, a, b in moved.sort("person").iter_rows()]
+
+
+def count_changes(old: Path, new: Path) -> pl.DataFrame:
+    """Cuánto cambió cada conteo de las personas que siguen en el tablero.
+
+    Atrapa lo que los títulos no muestran: una tesis que cambia de director o un producto que
+    gana un autor del CIC sin cambiar de título.
+    """
+    before = pl.read_parquet(old / "people.parquet").select("person", *COUNTS)
+    after = pl.read_parquet(new / "people.parquet").select("person", *COUNTS)
+    # Los conteos son UInt32: una resta negativa daría la vuelta sin el cast.
+    return (
+        before.join(after, on="person", suffix="_ahora")
+        .select(
+            "person",
+            *[
+                (pl.col(f"{c}_ahora").cast(pl.Int64) - pl.col(c).cast(pl.Int64)).alias(c)
+                for c in COUNTS
+            ],
+        )
+        .filter(pl.any_horizontal(pl.col(c) != 0 for c in COUNTS))
+        .sort("person")
+    )
 
 
 def stale_links(new: Path, mapping: list[dict[str, str]]) -> dict[str, list[str]]:
@@ -151,13 +193,19 @@ def index_status(new: Path) -> str:
     if index is None:
         return "no hay title_embeddings.parquet: corre build_title_index.py"
     snapshot = pl.read_parquet(new / "meta.parquet")["snapshot"][0]
-    wanted = {title_id(t) for t in collect_title_documents(new)["title"]}
-    pending = len(wanted - set(index["title_id"]))
+    # El índice guarda cada vínculo título-persona-laboratorio con su vector. Se comparan
+    # filas completas: una segunda exportación el mismo día deja igual la fecha, pero puede
+    # quitar títulos o cambiar a alguien de laboratorio.
+    columns = list(TITLE_DOCUMENT_SCHEMA)
+    wanted = set(collect_title_documents(new).select(columns).iter_rows())
+    indexed = set(index.select(columns).iter_rows())
+    pending, obsolete = len(wanted - indexed), len(indexed - wanted)
     stamp = set(index["snapshot"].to_list())
-    if pending or stamp != {snapshot}:
+    if pending or obsolete or stamp != {snapshot}:
         return (
-            f"{pending} títulos sin vector; índice de {sorted(map(str, stamp))}, datos de "
-            f"{snapshot}: corre build_title_index.py"
+            f"{pending} vínculos nuevos o cambiados sin indexar y {obsolete} que ya no existen; "
+            f"índice de {sorted(map(str, stamp))}, datos de {snapshot}: "
+            "corre build_title_index.py"
         )
     return f"al día con la instantánea del {snapshot}"
 
@@ -253,6 +301,11 @@ def report(old: Path, new: Path) -> None:
         print(totals(old, new))
     for change in changes(old, new):
         show(change)
+    counts = count_changes(old, new)
+    print(f"\n== Personas con algún conteo distinto: {counts.height}")
+    if counts.height:
+        with pl.Config(tbl_rows=-1, tbl_hide_dataframe_shape=True, tbl_width_chars=140):
+            print(counts)
     moves = lab_moves(old, new)
     print(f"\n== Cambian de laboratorio: {len(moves)}")
     for line in moves:
