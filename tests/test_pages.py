@@ -661,6 +661,24 @@ def test_most_cited_work_drops_its_footnote_mark() -> None:
     assert f"«{title.removesuffix(' *')}»" in markdown
 
 
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("page", [*PAGES, "perfil de Persona 1"])
+def test_product_kinds_keep_one_legend_order(page: str) -> None:
+    import common
+
+    app = render_profile_app("Persona 1") if page.startswith("perfil de") else open_page(page)
+    kinds = [
+        [trace["name"] for trace in spec["data"] if trace.get("name") in common.KIND_COLORS]
+        for spec in chart_specs(app)
+    ]
+    charts = [names for names in kinds if names]
+    # Sin esto, una página que dejara de dibujar sus gráficas por tipo pasaría.
+    if page in {"laboratorios", "produccion", "perfil de Persona 1"}:
+        assert charts, page
+    for names in charts:
+        assert list(dict.fromkeys(names)) == list(common.KIND_COLORS), (page, names)
+
+
 def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
     """La gráfica de revistas de la página dibuja `venues` revista por revista, apilada."""
     import common
