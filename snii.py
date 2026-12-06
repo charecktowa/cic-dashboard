@@ -26,7 +26,8 @@ LEVELS = {"C": "Candidato", "1": "Nivel I", "2": "Nivel II", "3": "Nivel III", "
 NO_END = 2099
 # El padrón llena con "Sin Dato" el apellido que falta; no es parte del nombre.
 FILLER = {"sin", "dato"}
-# "s191_snii_2s_2025.csv" es el corte del segundo semestre de 2025.
+# "s191_snii_2s_2025.csv" es el corte del segundo semestre de 2025; el del primero de 2026
+# se publicó como "s191_snii_01s_2026.csv", con un cero que no cambia el semestre.
 CUT = re.compile(r"(\d)s_(\d{4})")
 
 
