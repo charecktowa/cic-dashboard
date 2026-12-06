@@ -302,12 +302,24 @@ del servidor, como los respaldos.
 ## 4. Actualizar los datos
 
 Todo corre en tu máquina; al VPS solo llega `data/` al final. Antes de empezar, respalda la
-instantánea publicada: es contra la que se compara la nueva.
+instantánea publicada: es contra la que se compara la nueva. Primero confirma que tu `data/`
+es la que está en el VPS: si exportaste antes sin publicar, la comparación no mostraría esos
+cambios.
 
 ```bash
-backup=~/Documents/cic-dashboard-backups/$(date +%F)
-mkdir -p "$backup" && cp -Rp data "$backup/cic-dashboard-data"
+deploy/sync.sh --dry-run
 ```
+
+Respalda en una carpeta nueva; `mkdir` sin `-p` se niega a reusar una que ya existe y a
+mezclar dos respaldos. Si `--dry-run` no listó ningún archivo de `data/`, copia la tuya:
+
+```bash
+backup=~/Documents/cic-dashboard-backups/$(date +%F-%H%M)
+mkdir -p ~/Documents/cic-dashboard-backups && mkdir "$backup" && cp -Rp data "$backup/cic-dashboard-data"
+```
+
+Si listó alguno, tu copia local no es la publicada: en lugar del `cp`, trae la del VPS
+(`rsync -av vps:cic-dashboard/data/ "$backup/cic-dashboard-data/"`).
 
 1. **Captura.** Recaptura el sitio del CIC y carga la base `cic_scrape` en
    `theiss-match-cic` (ver su README).
@@ -317,7 +329,8 @@ mkdir -p "$backup" && cp -Rp data "$backup/cic-dashboard-data"
    correr el último corte: `export.py` deja `snii.parquet` como estaba, y solo `snii.py`
    vincula a quien entró o cambió de nombre en esta exportación.
 4. **OpenAlex.** `uv run --env-file .env python openalex.py match` si entró gente nueva (las
-   filas revisadas a mano se conservan) y después `openalex.py fetch` (sección 1b).
+   filas marcadas `corregido` se conservan) y después
+   `uv run --env-file .env python openalex.py fetch` (sección 1b).
 5. **Índice semántico.** `uv run --env-file .env python build_title_index.py` (sección 1a);
    solo paga los títulos nuevos.
 6. **Comparación.** Revisa qué cambió antes de publicar:
@@ -326,14 +339,16 @@ mkdir -p "$backup" && cp -Rp data "$backup/cic-dashboard-data"
    uv run --env-file .env python compare_snapshots.py "$backup/cic-dashboard-data" data --openalex
    ```
 
-   Lista las filas de cada tabla, las cifras generales y qué personas, laboratorios, tesis,
-   productos y proyectos entran o salen. Avisa si un vínculo del SNII u OpenAlex se quedó con
+   Lista las filas de cada tabla, las cifras generales, qué personas, laboratorios, tesis,
+   productos y proyectos entran o salen, y quién cambió de conteos (una tesis que cambia de
+   director, por ejemplo) o de laboratorio. Avisa si un vínculo del SNII u OpenAlex se quedó con
    un nombre que ya no está en el tablero y si falta reconstruir el índice. Con `--openalex`
    mide qué fracción de los títulos del CIC de cada persona está en su perfil: debajo del
    30 % lo marca para revisar y propone otros perfiles del IPN con el mismo nombre (así se
    encontró un vínculo equivocado en diciembre de 2026). Sin `--openalex` no llama a ninguna
-   API. Corrige lo que haga falta en `openalex_authors.csv` (en un PR) y repite desde el
-   paso 4.
+   API. Corrige lo que haga falta en `openalex_authors.csv` (en un PR), con `status` en
+   `corregido` en cada fila que toques: `match` regenera las demás y desharía tu corrección.
+   Después repite desde el paso 4.
 7. **Publicación.** Desde un `main` limpio y al día:
 
    ```bash
