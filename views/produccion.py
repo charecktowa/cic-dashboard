@@ -58,11 +58,15 @@ if split == "Tipo":
         color="kind",
         markers=True,
         color_discrete_map=KIND_COLORS,
+        category_orders={"kind": list(KIND_COLORS)},
         labels=LABELS,
     )
 else:
     by_year = scoped.drop_nulls("lab").group_by("year", "lab").agg(pl.sum("outputs"))
-    fig = px.area(
+    # Con un solo año, cada área es un punto sin ancho y la gráfica sale vacía: se apilan
+    # barras. Con más años, a un laboratorio sin productos un año Plotly le pone cero.
+    chart = px.area if by_year["year"].n_unique() > 1 else px.bar
+    fig = chart(
         by_year.sort("year", "lab"),
         x="year",
         y="outputs",

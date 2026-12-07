@@ -261,6 +261,28 @@ def chart_specs(app: AppTest) -> list[dict]:
 
 
 @pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("split", ["Tipo", "Laboratorio"])
+def test_products_per_year_show_a_single_year(split: str) -> None:
+    app = open_page("produccion")
+    last = app.slider[0].value[1]
+    app.slider[0].set_value((last, last))
+    app.segmented_control[0].set_value(split).run()
+    assert not app.exception, app.exception
+    traces = chart_specs(app)[0]["data"]
+    assert traces, split
+
+    def visible(trace: dict) -> bool:
+        """Una barra o un marcador se ven solos; una línea o un área, con dos puntos o más."""
+        return (
+            trace["type"] == "bar"
+            or "markers" in trace.get("mode", "")
+            or len(numbers(trace["x"])) > 1
+        )
+
+    assert all(visible(trace) for trace in traces), (split, traces)
+
+
+@pytest.mark.usefixtures("tables")
 def test_ranking_puts_the_leader_on_top() -> None:
     import common
 
@@ -601,6 +623,85 @@ def test_profile_lists_theses_by_role() -> None:
     markdown = " ".join(m.value for m in app.markdown)
     for title in directed["title"]:
         assert f"**{title.translate(MARKDOWN_SPECIAL)}**" in markdown
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        ('"Robot de dos ruedas"', "Robot de dos ruedas"),
+        ("“Robot de dos ruedas”", "Robot de dos ruedas"),
+        ('"Robot de dos ruedas".', "Robot de dos ruedas"),
+        (' "Robot de dos ruedas" ', "Robot de dos ruedas"),
+        ('"El método "DFT" en proteínas"', 'El método "DFT" en proteínas'),
+        ('"A" contra "B"', '"A" contra "B"'),
+        ("“A” y “B”", "“A” y “B”"),
+        ('""', '""'),
+        ("Binary Neutron Star Merger *", "Binary Neutron Star Merger"),
+        ("Upsample CNNs*", "Upsample CNNs"),
+        ('"Robot de dos ruedas" *', "Robot de dos ruedas"),
+        ("“Robot de dos ruedas”*", "Robot de dos ruedas"),
+        ('"Neutron Star Merger *"', "Neutron Star Merger"),
+        ("Planeación de rutas con A*", "Planeación de rutas con A*"),
+        ("Sin cambios", "Sin cambios"),
+    ],
+)
+def test_tidy_title_drops_wrapping_quotes_and_footnote_marks(raw: str, shown: str) -> None:
+    import common
+
+    assert pl.DataFrame({"title": [raw]}).select(common.tidy_title())["title"][0] == shown
+
+
+@pytest.mark.usefixtures("tables")
+def test_load_tidies_titles_without_touching_the_snapshot() -> None:
+    import common
+
+    on_disk = pl.read_parquet(common.DATA / "thesis_titles.parquet")["title"]
+    assert on_disk.str.contains(r'^["“]').any(), "la instantánea falsa debe traer comillas"
+    assert not common.load("thesis_titles")["title"].str.contains(r'^["“”]|["“”]$').any()
+
+
+@pytest.mark.usefixtures("tables")
+def test_quoted_theses_sort_with_the_rest() -> None:
+    app = render_profile_app("Persona 1")
+    directed = next(e for e in app.expander if e.label.startswith("Como Director 1"))
+    # Cada renglón es «- **título** · nivel · …», con el Markdown escapado.
+    rows = [
+        re.sub(r"\\(.)", r"\1", line[2:]).split(" · ")[:2]
+        for line in directed.markdown[0].value.splitlines()
+    ]
+    titles = [title.strip("*") for title, _ in rows]
+    assert not any(title.startswith(('"', "“")) for title in titles), titles
+    levels_then_titles = [(level, title.strip("*")) for title, level in rows]
+    assert levels_then_titles == sorted(levels_then_titles)
+
+
+@pytest.mark.usefixtures("tables")
+def test_most_cited_work_drops_its_footnote_mark() -> None:
+    import common
+
+    works = pl.read_parquet(common.DATA / "openalex_works.parquet")
+    title = works.sort("cited_by_count", descending=True)["title"][0]
+    assert title.endswith(" *"), "el trabajo más citado de la instantánea falsa lleva nota"
+    markdown = " ".join(m.value for m in open_page("inicio").markdown)
+    assert f"«{title.removesuffix(' *')}»" in markdown
+
+
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("page", [*PAGES, "perfil de Persona 1"])
+def test_product_kinds_keep_one_legend_order(page: str) -> None:
+    import common
+
+    app = render_profile_app("Persona 1") if page.startswith("perfil de") else open_page(page)
+    kinds = [
+        [trace["name"] for trace in spec["data"] if trace.get("name") in common.KIND_COLORS]
+        for spec in chart_specs(app)
+    ]
+    charts = [names for names in kinds if names]
+    # Sin esto, una página que dejara de dibujar sus gráficas por tipo pasaría.
+    if page in {"laboratorios", "produccion", "perfil de Persona 1"}:
+        assert charts, page
+    for names in charts:
+        assert list(dict.fromkeys(names)) == list(common.KIND_COLORS), (page, names)
 
 
 def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
