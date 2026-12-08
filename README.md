@@ -46,14 +46,22 @@ pipeline, que corre en tu máquina. La app nunca importa el pipeline.
 ```
 src/cic_dashboard/            la app (Streamlit)
   app.py                      navegación; las URL públicas siguen en español (/perfil, /encuentra…)
-  config.py                   dónde está data/ (o CIC_DATA_DIR)
-  common.py                   carga de datos, etiquetas en español y utilidades de las páginas
+  config.py                   dónde está data/ (o CIC_DATA_DIR), el año en curso y la llave de DashScope
+  domain.py                   vocabulario del catálogo que comparten la app y el pipeline
   text.py                     cómo se parte un texto en términos; lo usan la app y el export
-  search/semantic.py          similitud vectorial, BM25 y agrupación por asesor/laboratorio
-  search/limits.py            topes de búsquedas pagadas
-  llm/dashscope.py            cliente DashScope y validación de sus respuestas
+  http_json.py                POST JSON con reintentos, sin datos de la petición en los errores
+  snapshot/                   la instantánea, sin Streamlit
+    store.py                  lee cada tabla una vez y la relee si cambia su archivo
+    analytics.py              términos afines, tendencias y términos característicos
+  search/                     Encuentra tu lab, sin Streamlit
+    corpus.py index.py        BM25 con índice invertido; el índice de vectores validado
+    ranking.py recommend.py   coseno, fusión con BM25 y reranker; evidencia por asesor/laboratorio
+    service.py                qué búsqueda corre y por qué (semántica o por términos)
+    limits.py billing.py      topes de búsquedas pagadas y su cobro, una vez por acción
+  llm/dashscope.py            DashScopeClient: embeddings, reranker y chat, validados
   llm/assistant.py            áreas vecinas y resúmenes con Qwen3.7 Flash, verificados
-  ui/advisor_profile.py       el perfil de una persona (página y diálogo)
+  ui/                         theme, charts, widgets, markdown y format, que usan las páginas
+  ui/profile/                 el perfil de una persona (página y diálogo), una pestaña por módulo
   ui/pages/                   una página por archivo
 src/cic_pipeline/             solo en tu máquina
   export.py                   base de datos → data/*.parquet        (cic-export)

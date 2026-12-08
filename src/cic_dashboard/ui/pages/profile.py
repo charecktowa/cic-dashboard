@@ -1,8 +1,8 @@
 import streamlit as st
 
 from cic_dashboard.snapshot.store import load
-from cic_dashboard.ui.advisor_profile import render_profile
 from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.profile import render_profile
 from cic_dashboard.ui.widgets import footer
 
 st.title("Perfil de asesor")

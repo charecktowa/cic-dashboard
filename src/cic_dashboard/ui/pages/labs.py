@@ -3,7 +3,6 @@ import polars as pl
 import streamlit as st
 
 from cic_dashboard.snapshot.store import load, load_optional
-from cic_dashboard.ui.advisor_profile import profile_link
 from cic_dashboard.ui.charts import (
     every_year,
     show,
@@ -13,6 +12,7 @@ from cic_dashboard.ui.charts import (
     year_axis,
 )
 from cic_dashboard.ui.format import fmt_share
+from cic_dashboard.ui.profile import profile_link
 from cic_dashboard.ui.theme import KIND_COLORS, LABELS, lab_colors, person_colors
 from cic_dashboard.ui.widgets import explain, footer, year_range
 

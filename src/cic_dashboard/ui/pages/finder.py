@@ -27,10 +27,10 @@ from cic_dashboard.search.recommend import EVIDENCE_LIMIT
 from cic_dashboard.search.service import Fallback, Results, SearchService
 from cic_dashboard.snapshot.store import load, table_path
 from cic_dashboard.snapshot.titles import tidy_titles
-from cic_dashboard.ui.advisor_profile import profile_dialog
 from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.format import count_label
 from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.profile import profile_dialog
 from cic_dashboard.ui.theme import LABELS, TEAL_SCALE, lab_colors
 from cic_dashboard.ui.widgets import explain, footer
 

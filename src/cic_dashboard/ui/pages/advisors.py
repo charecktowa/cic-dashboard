@@ -4,8 +4,8 @@ import streamlit as st
 
 from cic_dashboard.domain import ROLES
 from cic_dashboard.snapshot.store import load
-from cic_dashboard.ui.advisor_profile import render_publishing_vs_supervising
 from cic_dashboard.ui.charts import show
+from cic_dashboard.ui.profile import render_publishing_vs_supervising
 from cic_dashboard.ui.theme import LABELS, ROLE_COLORS
 from cic_dashboard.ui.widgets import explain, footer
 

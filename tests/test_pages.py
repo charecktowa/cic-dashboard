@@ -113,7 +113,7 @@ def test_finder_opens_a_profile_without_leaving_the_page() -> None:
 def test_profile_renders_with_and_without_openalex(person: str) -> None:
     script = f"""
 import streamlit as st
-from cic_dashboard.ui.advisor_profile import render_profile
+from cic_dashboard.ui.profile import render_profile
 render_profile({person!r})
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -130,7 +130,7 @@ render_profile({person!r})
 def test_profile_levels_keep_one_order_with_the_legend_above(person: str) -> None:
 
     script = f"""
-from cic_dashboard.ui.advisor_profile import render_profile
+from cic_dashboard.ui.profile import render_profile
 render_profile({person!r})
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -167,7 +167,7 @@ def test_profile_shows_the_snii_level_and_term(
     person: str, badge: str | None, term: str | None
 ) -> None:
     app = AppTest.from_string(
-        f"from cic_dashboard.ui.advisor_profile import render_profile\nrender_profile({person!r})",
+        f"from cic_dashboard.ui.profile import render_profile\nrender_profile({person!r})",
         default_timeout=60,
     ).run()
     assert not app.exception, app.exception
@@ -205,7 +205,7 @@ def test_profile_lists_catalog_titles(catalog: dict[str, pl.DataFrame]) -> None:
     )
     script = """
 import streamlit as st
-from cic_dashboard.ui.advisor_profile import render_profile
+from cic_dashboard.ui.profile import render_profile
 render_profile('Persona 1')
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -339,7 +339,7 @@ def test_profile_sparkline_has_one_bar_per_year() -> None:
     assert years.n_unique() < span, "el catálogo falso debe tener un año sin productos"
     script = """
 import streamlit as st
-from cic_dashboard.ui.advisor_profile import render_profile
+from cic_dashboard.ui.profile import render_profile
 render_profile('Persona 9')
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -409,7 +409,7 @@ def test_publishing_vs_supervising_fits_a_phone() -> None:
 def render_profile_app(person: str) -> AppTest:
     script = f"""
 import streamlit as st
-from cic_dashboard.ui.advisor_profile import render_profile
+from cic_dashboard.ui.profile import render_profile
 render_profile({person!r})
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -552,7 +552,7 @@ def test_profile_shows_openalex_venues_when_linked(person: str) -> None:
 
 
 def test_year_span_joins_consecutive_years() -> None:
-    from cic_dashboard.ui.advisor_profile import year_span
+    from cic_dashboard.ui.profile.lines import year_span
 
     assert year_span([]) == "sin año"
     assert year_span([2024]) == "2024"
@@ -571,7 +571,7 @@ def test_profile_lists_every_project() -> None:
 
 
 def test_project_lines_escape_markdown() -> None:
-    from cic_dashboard.ui.advisor_profile import project_lines
+    from cic_dashboard.ui.profile.lines import project_lines
 
     projects = pl.DataFrame(
         {
@@ -587,7 +587,7 @@ def test_project_lines_escape_markdown() -> None:
 
 
 def test_thesis_lines_name_advisors_and_count_the_rest() -> None:
-    from cic_dashboard.ui.advisor_profile import thesis_lines
+    from cic_dashboard.ui.profile.lines import thesis_lines
 
     theses = pl.DataFrame(
         {
