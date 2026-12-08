@@ -7,36 +7,33 @@ import plotly.graph_objects as go
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.common import (
-    BLUE,
-    CORAL,
-    KIND_COLORS,
-    LABELS,
-    OPENALEX_URL,
-    ORANGE,
-    PURPLE,
-    ROLE_COLORS,
-    ROLES,
-    TEAL,
-    current_year,
-    distinctive,
-    doi_link,
+from cic_dashboard.config import current_year
+from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
+from cic_dashboard.snapshot.analytics import distinctive
+from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.ui.charts import (
     every_year,
-    explain,
-    lab_code,
-    lab_codes,
-    lab_colors,
-    load,
-    load_optional,
-    md_escape,
     show,
     show_openalex_venues,
     show_terms,
     show_venues,
     sparkline_help,
     year_axis,
-    year_range,
 )
+from cic_dashboard.ui.markdown import doi_link, md_escape
+from cic_dashboard.ui.theme import (
+    BLUE,
+    CORAL,
+    KIND_COLORS,
+    LABELS,
+    ORANGE,
+    PURPLE,
+    ROLE_COLORS,
+    TEAL,
+    lab_code,
+    lab_colors,
+)
+from cic_dashboard.ui.widgets import OPENALEX_URL, explain, lab_codes, year_range
 
 WORK_TYPES = {
     "article": "Artículo",
@@ -47,10 +44,6 @@ WORK_TYPES = {
     "review": "Revisión",
     "dataset": "Datos",
 }
-# Las tesis de OpenAlex no se muestran: ahí el autor suele ser el alumno (ver
-# cic_pipeline.openalex.HIDDEN_TYPES). Las del catálogo del CIC, sin alumno, van en la
-# pestaña Tesis.
-HIDDEN_WORK_TYPES = ["dissertation"]
 WORK_COLORS = {
     "Artículos": BLUE,
     "Congresos": CORAL,

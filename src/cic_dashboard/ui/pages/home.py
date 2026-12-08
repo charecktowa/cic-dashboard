@@ -1,17 +1,13 @@
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.common import (
-    current_year,
-    every_year,
-    footer,
-    load,
-    load_optional,
-    md_escape,
-    ratio,
-    rising_terms,
-    unique_duos,
-)
+from cic_dashboard.config import current_year
+from cic_dashboard.snapshot.analytics import rising_terms, unique_duos
+from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.ui.charts import every_year
+from cic_dashboard.ui.format import ratio
+from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.widgets import footer
 
 # Read on every rerun: the server outlives a New Year.
 this_year = current_year()

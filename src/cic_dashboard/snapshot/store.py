@@ -1,0 +1,52 @@
+"""Reads the snapshot tables in data/, one Parquet file each.
+
+A table is read once and shared by every session. It is read again as soon as its file
+changes: copying a new data/ to the server is enough, without restarting the app.
+"""
+
+import datetime
+import threading
+from pathlib import Path
+
+import polars as pl
+
+from cic_dashboard.config import data_dir
+from cic_dashboard.snapshot.titles import tidy_titles
+
+# Path -> (file version, table). Only the latest version of each table is kept.
+_tables: dict[Path, tuple[int, pl.DataFrame]] = {}
+_lock = threading.Lock()
+
+
+def table_path(name: str) -> Path:
+    """Where table `name` lives (CIC_DATA_DIR is read on every call, as tests change it)."""
+    return data_dir() / f"{name}.parquet"
+
+
+def load(name: str) -> pl.DataFrame:
+    """A snapshot table, with its titles already presentable (tidy_titles).
+
+    The cached frame is shared, never copied: callers must not modify it in place.
+    """
+    path = table_path(name)
+    version = path.stat().st_mtime_ns
+    with _lock:
+        cached = _tables.get(path)
+    if cached is not None and cached[0] == version:
+        return cached[1]
+    # Read outside the lock: two sessions may read the same new file once each, but a slow
+    # read never blocks the other tables.
+    frame = tidy_titles(pl.read_parquet(path))
+    with _lock:
+        _tables[path] = (version, frame)
+    return frame
+
+
+def load_optional(name: str) -> pl.DataFrame | None:
+    """Like load(), but None when the file does not exist (for example, no OpenAlex data)."""
+    return load(name) if table_path(name).exists() else None
+
+
+def snapshot_date() -> datetime.date:
+    """The day the catalog was read."""
+    return load("meta")["snapshot"][0]

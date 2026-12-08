@@ -2,16 +2,12 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.common import (
-    LABELS,
-    ROLE_COLORS,
-    ROLES,
-    explain,
-    footer,
-    load,
-    show,
-)
+from cic_dashboard.domain import ROLES
+from cic_dashboard.snapshot.store import load
 from cic_dashboard.ui.advisor_profile import render_publishing_vs_supervising
+from cic_dashboard.ui.charts import show
+from cic_dashboard.ui.theme import LABELS, ROLE_COLORS
+from cic_dashboard.ui.widgets import explain, footer
 
 people = load("people")
 roles = load("advisor_roles")

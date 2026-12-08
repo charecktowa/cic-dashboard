@@ -1,4 +1,4 @@
-"""Helpers in common.py that do not need a page to run."""
+"""Helpers shared by the pages that do not need a page to run."""
 
 import datetime
 import os
@@ -9,7 +9,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from cic_dashboard import common
+from cic_dashboard import config
+from cic_dashboard.snapshot.analytics import unique_duos
+from cic_dashboard.ui.markdown import doi_link, md_escape
 
 
 def test_current_year_follows_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -19,8 +21,8 @@ def test_current_year_follows_the_clock(monkeypatch: pytest.MonkeyPatch) -> None
             return cls(2027, 1, 1)
 
     # The server process outlives a New Year: the year is read on every call.
-    monkeypatch.setattr(common.datetime, "date", NewYear)
-    assert common.current_year() == 2027
+    monkeypatch.setattr(config.datetime, "date", NewYear)
+    assert config.current_year() == 2027
 
 
 @pytest.mark.parametrize(
@@ -34,7 +36,7 @@ def test_current_year_follows_the_clock(monkeypatch: pytest.MonkeyPatch) -> None
     ],
 )
 def test_md_escape_neutralizes_markdown(raw: str, escaped: str) -> None:
-    assert common.md_escape(raw) == escaped
+    assert md_escape(raw) == escaped
 
 
 @pytest.mark.parametrize(
@@ -54,7 +56,7 @@ def test_md_escape_neutralizes_markdown(raw: str, escaped: str) -> None:
     ],
 )
 def test_doi_link_only_links_doi_org(doi: str | None, link: str | None) -> None:
-    assert common.doi_link(doi) == link
+    assert doi_link(doi) == link
 
 
 def test_unique_duos_keeps_pairs_found_in_one_direction_only() -> None:
@@ -66,7 +68,7 @@ def test_unique_duos_keeps_pairs_found_in_one_direction_only() -> None:
             "theses": [3, 3, 9],
         }
     )
-    assert common.unique_duos(pairs).rows() == [("A", "C", 9), ("A", "B", 3)]
+    assert unique_duos(pairs).rows() == [("A", "C", 9), ("A", "B", 3)]
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +76,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize(
     ("module", "variable"),
-    [("cic_pipeline.export", "OUT"), ("cic_dashboard.common", "DATA")],
+    [("cic_pipeline.export", "OUT"), ("cic_dashboard.config", "data_dir()")],
 )
 def test_an_empty_data_dir_is_not_the_working_directory(module: str, variable: str) -> None:
     # Path("") is the working directory, where export would delete stray parquet files.

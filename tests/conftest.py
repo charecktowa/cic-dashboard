@@ -14,7 +14,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-# Debe fijarse antes de que algo importe `common`, que lee la ruta al importarse.
+# Debe fijarse antes de importar la app o el pipeline: export lee la ruta al importarse.
 FAKE_DATA = Path(tempfile.mkdtemp(prefix="cic-data-"))
 os.environ["CIC_DATA_DIR"] = str(FAKE_DATA)
 

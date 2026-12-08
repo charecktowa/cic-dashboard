@@ -15,21 +15,6 @@ import polars as pl
 import streamlit as st
 
 from cic_dashboard import text
-from cic_dashboard.common import (
-    DATA,
-    LABELS,
-    TEAL_SCALE,
-    count_label,
-    explain,
-    footer,
-    lab_colors,
-    load,
-    match,
-    md_escape,
-    show,
-    snapshot,
-    tidy_titles,
-)
 from cic_dashboard.llm.assistant import Suggestion, Summary, advisor_summary, neighbor_areas
 from cic_dashboard.llm.dashscope import (
     MAX_QUERY_CHARS,
@@ -52,7 +37,15 @@ from cic_dashboard.search.semantic import (
     recommend,
     uncovered_words,
 )
+from cic_dashboard.snapshot.analytics import match
+from cic_dashboard.snapshot.store import load, snapshot_date, table_path
+from cic_dashboard.snapshot.titles import tidy_titles
 from cic_dashboard.ui.advisor_profile import profile_dialog
+from cic_dashboard.ui.charts import show
+from cic_dashboard.ui.format import count_label
+from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.theme import LABELS, TEAL_SCALE, lab_colors
+from cic_dashboard.ui.widgets import explain, footer
 
 EXAMPLES = {
     "Noticias falsas": "detección de noticias falsas en redes sociales con lenguaje natural",
@@ -129,7 +122,7 @@ def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, 
     return rerank_titles(query, titles)
 
 
-INDEX_PATH = DATA / "title_embeddings.parquet"
+INDEX_PATH = table_path("title_embeddings")
 NO_LAB = "Sin laboratorio en el CIC"
 # Una línea por búsqueda y por ayuda con IA, sin la idea: cuántas hay y cómo se resolvieron.
 log = logging.getLogger("cic.encuentra")
@@ -306,7 +299,7 @@ def run_search(query: str) -> Results:
         log.exception("invalid semantic index")
         return semantic_failure(query, "índice inválido")
     # Checked before the limiter: a search that will not call DashScope costs no quota.
-    if index.snapshot != snapshot():
+    if index.snapshot != snapshot_date():
         # Vínculos de otra instantánea: pueden nombrar títulos o personas que ya no están.
         # Hasta reconstruirlo, la búsqueda por términos.
         info = (
