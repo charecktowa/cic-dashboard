@@ -179,6 +179,9 @@ def search_limiter() -> SearchLimiter:
 
 
 UNAVAILABLE = "El modelo no respondió esta vez"
+# Icons shared by several notices on this page.
+INFO_ICON = ":material/info:"
+NO_MATCH_ICON = ":material/search_off:"
 LIMIT_MESSAGES = {
     # El tope es por IP: puede alcanzarlo un salón entero, no solo quien lo ve.
     "visitante": "Hubo muchas búsquedas desde tu red en la última hora",
@@ -287,14 +290,14 @@ def run_search(query: str) -> Results:
         # The text box limits ideas in the browser only; a crafted request can send more.
         # Rejected here, before any quota is charged, instead of failing inside DashScope.
         info = f"Tu idea pasa de {MAX_QUERY_CHARS} caracteres; se usa la búsqueda por términos."
-        return term_results(query, [("info", info, ":material/info:")], "idea demasiado larga")
+        return term_results(query, [("info", info, INFO_ICON)], "idea demasiado larga")
     version = index_version()
     if version is None:
         info = "Aún no se generó el índice semántico; se usa la búsqueda por términos."
-        return term_results(query, [("info", info, ":material/info:")], "sin índice")
+        return term_results(query, [("info", info, INFO_ICON)], "sin índice")
     if not is_configured():
         info = "DashScope no está configurado en el servidor; se usa la búsqueda por términos."
-        return term_results(query, [("info", info, ":material/info:")], "sin llave")
+        return term_results(query, [("info", info, INFO_ICON)], "sin llave")
     try:
         index = title_index(version)
     except ValueError:
@@ -354,7 +357,7 @@ def run_search(query: str) -> Results:
             f"Ningún título del catálogo menciona {missing}. Las sugerencias se basan en el "
             "resto de tu idea y en temas parecidos: tómalas como un punto de partida."
         )
-        notices.append(("info", info, ":material/search_off:"))
+        notices.append(("info", info, NO_MATCH_ICON))
     return Results(
         query, recognized_terms(query), labs, people, variants, True, notices, uncovered, mode
     )
@@ -566,7 +569,7 @@ if results.semantic and results.uncovered:
         st.info(
             "No hay un área cercana con trabajos en el catálogo. Prueba con otras palabras de "
             "tu idea.",
-            icon=":material/search_off:",
+            icon=NO_MATCH_ICON,
         )
     else:
         st.markdown("**Áreas cercanas con trabajos en el CIC** · sugeridas por IA")
@@ -603,7 +606,7 @@ else:
     st.warning(
         "Ningún término de tu idea aparece en al menos tres títulos del catálogo. Prueba con "
         "sinónimos, en inglés (muchos títulos lo están) o con palabras más generales.",
-        icon=":material/search_off:",
+        icon=NO_MATCH_ICON,
     )
     footer()
     st.stop()
