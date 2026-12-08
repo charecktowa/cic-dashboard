@@ -73,8 +73,15 @@ class QuotaExceededError(Exception):
         self.reason = reason
 
 
-# Whether the current visitor action has already been counted against the limits.
-_charged: ContextVar[bool] = ContextVar("search_charged", default=False)
+@dataclass
+class BilledAction:
+    """One visitor action in progress, and whether it was already counted."""
+
+    charged: bool = False
+
+
+# The visitor action in progress; None outside billed_action().
+_action: ContextVar[BilledAction | None] = ContextVar("billed_action", default=None)
 
 
 @contextmanager
@@ -83,11 +90,11 @@ def billed_action() -> Iterator[None]:
 
     A search can miss two caches (embedding and rerank); both belong to the same action.
     """
-    token = _charged.set(False)
+    token = _action.set(BilledAction())
     try:
         yield
     finally:
-        _charged.reset(token)
+        _action.reset(token)
 
 
 def charge() -> None:
@@ -95,14 +102,17 @@ def charge() -> None:
 
     Called only from inside the cached functions that reach DashScope, right before the
     call: Streamlit runs them only on a cache miss, so a repeated idea served from the
-    cache costs nothing and uses no quota. Outside billed_action() every call counts.
+    cache costs nothing and uses no quota. Inside billed_action() the action counts once,
+    however many caches it misses; outside it, every call counts.
     """
-    if _charged.get():
+    action = _action.get()
+    if action is not None and action.charged:
         return
     limit = search_limiter().allow(visitor())
     if limit:
         raise QuotaExceededError(limit)
-    _charged.set(True)
+    if action is not None:
+        action.charged = True
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
@@ -273,6 +283,11 @@ def search(query: str) -> Results:
 
 def run_search(query: str) -> Results:
     """Busca una idea enviada. Es la única ruta que puede llamar a DashScope."""
+    if len(query) > MAX_QUERY_CHARS:
+        # The text box limits ideas in the browser only; a crafted request can send more.
+        # Rejected here, before any quota is charged, instead of failing inside DashScope.
+        info = f"Tu idea pasa de {MAX_QUERY_CHARS} caracteres; se usa la búsqueda por términos."
+        return term_results(query, [("info", info, ":material/info:")], "idea demasiado larga")
     version = index_version()
     if version is None:
         info = "Aún no se generó el índice semántico; se usa la búsqueda por términos."
@@ -495,9 +510,9 @@ with st.form("finder"):
     if index_version() is not None and is_configured():
         st.caption(
             "Tu idea pasa por un modelo de lenguaje (Qwen, en Alibaba Cloud) para buscar y, si "
-            "lo pides, resumir con IA. No se escribe en disco ni en los registros: el tablero "
-            "la conserva solo en memoria, hasta una hora, para no repetir la consulta. Evita "
-            "datos personales o confidenciales."
+            "lo pides, resumir con IA. No se escribe en disco ni en los registros: queda en "
+            "memoria del servidor, en la caché hasta una hora y en tu sesión mientras la "
+            "tengas abierta. Evita datos personales o confidenciales."
         )
     submitted = st.form_submit_button("Buscar afinidades", type="primary", icon=":material/search:")
 

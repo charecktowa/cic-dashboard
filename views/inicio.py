@@ -10,6 +10,7 @@ from common import (
     md_escape,
     ratio,
     rising_terms,
+    unique_duos,
 )
 
 # Read on every rerun: the server outlives a New Year.
@@ -187,8 +188,7 @@ def top_work_fact() -> str | None:
 
 
 def duo_fact() -> str | None:
-    # Cada dupla aparece dos veces (A con B y B con A): basta una.
-    duos = load("person_pairs").filter(pl.col("person") < pl.col("other"))
+    duos = unique_duos(load("person_pairs"))
     top = first_row(duos, "theses")
     if top is None:
         return None

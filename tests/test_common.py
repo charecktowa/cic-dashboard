@@ -1,7 +1,12 @@
 """Helpers in common.py that do not need a page to run."""
 
 import datetime
+import os
+import subprocess
+import sys
+from pathlib import Path
 
+import polars as pl
 import pytest
 
 import common
@@ -24,6 +29,7 @@ def test_current_year_follows_the_clock(monkeypatch: pytest.MonkeyPatch) -> None
         ("Deep *learning*", r"Deep \*learning\*"),
         ("[click](https://evil.example)", r"\[click\]\(https://evil\.example\)"),
         ("Ana López (2)", r"Ana López \(2\)"),
+        ("Cost $5$ per run", r"Cost \$5\$ per run"),
         ("plain", "plain"),
     ],
 )
@@ -49,3 +55,34 @@ def test_md_escape_neutralizes_markdown(raw: str, escaped: str) -> None:
 )
 def test_doi_link_only_links_doi_org(doi: str | None, link: str | None) -> None:
     assert common.doi_link(doi) == link
+
+
+def test_unique_duos_keeps_pairs_found_in_one_direction_only() -> None:
+    pairs = pl.DataFrame(
+        {
+            # (A, B) in both directions; (C, A) survived only in C's top collaborators.
+            "person": ["A", "B", "C"],
+            "other": ["B", "A", "A"],
+            "theses": [3, 3, 9],
+        }
+    )
+    assert common.unique_duos(pairs).rows() == [("A", "C", 9), ("A", "B", 3)]
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(("module", "variable"), [("export", "OUT"), ("common", "DATA")])
+def test_an_empty_data_dir_is_not_the_working_directory(module: str, variable: str) -> None:
+    # Path("") is the working directory, where export would delete stray parquet files.
+    env = {**os.environ, "CIC_DATA_DIR": ""}
+    script = f"import {module}; print({module}.{variable}.resolve())"
+    printed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert Path(printed) == (ROOT / "data").resolve()

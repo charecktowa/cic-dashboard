@@ -28,7 +28,8 @@ import polars as pl
 from text import words
 
 ROOT = Path(__file__).parent
-DATA = Path(os.environ.get("CIC_DATA_DIR", ROOT / "data"))
+# An empty value counts as unset: Path("") would be the working directory.
+DATA = Path(os.environ.get("CIC_DATA_DIR") or ROOT / "data")
 MAPPING = ROOT / "openalex_authors.csv"
 API = "https://api.openalex.org"
 TOP_WORKS = 25

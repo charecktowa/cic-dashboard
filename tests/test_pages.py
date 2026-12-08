@@ -1586,3 +1586,22 @@ def test_a_repeated_idea_is_charged_once(
     # One paid search (embedding + rerank) counts once, and only the first one paid.
     assert len(charged) == 1
     assert len([call for call in semantic_finder if call.startswith("embedding")]) == 1
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_too_long_idea_costs_no_quota(
+    semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dashscope_client import MAX_QUERY_CHARS
+    from search_limits import SearchLimiter
+
+    charged: list[str] = []
+    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append(client))
+    # The text box limits ideas in the browser only; the server checks again.
+    app = open_page("encuentra")
+    app.session_state["pending_search"] = "redes neuronales " * (MAX_QUERY_CHARS // 10)
+    app.run()
+    assert not app.exception, app.exception
+    assert any("caracteres" in i.value for i in app.info)
+    assert charged == []
+    assert semantic_finder == []

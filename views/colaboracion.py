@@ -14,6 +14,7 @@ from common import (
     load,
     show,
     translucent,
+    unique_duos,
 )
 
 pairs = load("lab_pairs")
@@ -130,8 +131,7 @@ st.markdown(
     "o en el comité tutorial."
 )
 duos = (
-    load("person_pairs")
-    .filter(pl.col("person") < pl.col("other"))
+    unique_duos(load("person_pairs"))
     .with_columns(duo=pl.col("person") + " · " + pl.col("other"))
     .sort("theses", descending=True)
     .head(15)

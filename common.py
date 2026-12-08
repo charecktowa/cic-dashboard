@@ -14,7 +14,8 @@ import streamlit as st
 import text
 
 # Las pruebas apuntan a una instantánea falsa con CIC_DATA_DIR.
-DATA = Path(os.environ.get("CIC_DATA_DIR", Path(__file__).parent / "data"))
+# An empty value counts as unset: Path("") would be the working directory.
+DATA = Path(os.environ.get("CIC_DATA_DIR") or Path(__file__).parent / "data")
 ROLES = ["Director 1", "Director 2", "Comité tutorial"]
 # Tonos intermedios: se leen igual sobre el fondo claro y sobre el oscuro.
 TEAL, BLUE, ORANGE, CORAL = "#2a9d8f", "#4a90d9", "#f4a261", "#e76f51"
@@ -565,7 +566,8 @@ def count_label(n: int, noun: str) -> str:
 
 
 # Characters Markdown would interpret inside a name or a title.
-MARKDOWN_SPECIAL = str.maketrans({c: f"\\{c}" for c in "\\`*_{}[]<>()#+-.!|~"})
+# "$" too: st.markdown renders $…$ as LaTeX.
+MARKDOWN_SPECIAL = str.maketrans({c: f"\\{c}" for c in "\\`*_{}[]<>()#+-.!|~$"})
 DOI_PREFIX = "https://doi.org/"
 
 
@@ -587,6 +589,22 @@ def doi_link(doi: str | None) -> str | None:
         return None
     # Angle brackets: DOIs such as 10.1016/0031-3203(95)00098-4 carry parentheses.
     return f"[DOI](<{doi}>)"
+
+
+def unique_duos(pairs: pl.DataFrame) -> pl.DataFrame:
+    """One row per unordered pair of people from person_pairs (person, other, theses).
+
+    person_pairs keeps each person's top collaborators, so a pair can survive in only one
+    direction: filtering on person < other would drop it. Both names are put in a fixed
+    order instead, and repeats removed.
+    """
+    first = pl.min_horizontal("person", "other")
+    second = pl.max_horizontal("person", "other")
+    return (
+        pairs.select(person=first, other=second, theses="theses")
+        .unique(["person", "other"])
+        .sort(["theses", "person", "other"], descending=[True, False, False])
+    )
 
 
 def fmt_share(value: float | None) -> str:
