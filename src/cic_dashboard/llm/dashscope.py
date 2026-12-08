@@ -143,6 +143,10 @@ class DashScopeClient:
                 ),
                 retries=retries,
                 sleep=self._sleep,
+                # Each failure that is retried goes to the log too, like the final one.
+                on_retry=lambda error: log.warning(
+                    "%s: %s; se reintenta", path.rsplit("/", 1)[-1], describe(error)
+                ),
             )
         except http_json.HttpError as error:
             raise failure(path, describe(error)) from None

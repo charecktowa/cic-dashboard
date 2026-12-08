@@ -80,9 +80,19 @@ def error_code(error: urllib.error.HTTPError) -> str | None:
 
 
 def with_retries[T](
-    call: Callable[[], T], *, retries: int, sleep: Callable[[float], object] | None = None
+    call: Callable[[], T],
+    *,
+    retries: int,
+    sleep: Callable[[float], object] | None = None,
+    on_retry: Callable[[HttpError], object] | None = None,
 ) -> T:
-    """`call()`, tried again up to `retries` times while it fails with a transient HttpError."""
+    """`call()`, tried again up to `retries` times while it fails with a transient HttpError.
+
+    `on_retry` sees each failure that will be retried, so a failure that a retry recovers
+    still leaves a trace; the last failure is raised instead.
+    """
+    if retries < 0:
+        raise ValueError("retries must be zero or more")
     attempt = 0
     while True:
         try:
@@ -90,5 +100,7 @@ def with_retries[T](
         except HttpError as error:
             if not error.transient or attempt == retries:
                 raise
+            if on_retry is not None:
+                on_retry(error)
             (sleep or time.sleep)(BACKOFF[min(attempt, len(BACKOFF) - 1)])
             attempt += 1

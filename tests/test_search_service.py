@@ -51,6 +51,7 @@ class FakeBackend:
         self.calls: list[str] = []
         self.busy_count = 0
         self.ranking_error: Exception | None = None
+        self.ranked_with: list[TitleIndex] = []
         self.rerank_error: Exception | None = None
 
     def index_version(self) -> int | None:
@@ -59,14 +60,15 @@ class FakeBackend:
     def title_index(self, version: int) -> TitleIndex:
         return self.index
 
-    def variants(self, query: str, version: int) -> dict[str, list[str]]:
+    def variants(self, query: str, version: int, index: TitleIndex) -> dict[str, list[str]]:
         return {}
 
-    def ranking(self, query: str, version: int) -> pl.DataFrame:
+    def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
         self.calls.append("ranking")
+        self.ranked_with.append(index)
         if self.ranking_error:
             raise self.ranking_error
-        return hybrid_rank_titles(self.index, query, [1.0, 0.0])
+        return hybrid_rank_titles(index, query, [1.0, 0.0])
 
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
         self.calls.append("rerank")
@@ -87,12 +89,22 @@ def key(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_semantic_search_ranks_reranks_and_groups_once() -> None:
     backend = FakeBackend()
     results = SearchService(backend).run(IDEA)
-    assert results.semantic and results.reranked
+    assert results.semantic
+    assert results.reranked
     assert results.mode == "semántica"
     assert backend.calls == ["ranking", "rerank"]
     # The spinner, the slot and the billed action wrap the whole paid part, once.
     assert backend.busy_count == 1
     assert not results.people.is_empty()
+
+
+def test_the_ranking_uses_the_index_that_was_checked() -> None:
+    # If the backend were asked for the index again after the (slow, paid) embedding, a data
+    # sync in between could hand the ranking a different index than the one used to group.
+    backend = FakeBackend()
+    SearchService(backend).run(IDEA)
+    assert backend.ranked_with == [backend.index]
+    assert backend.ranked_with[0] is backend.index
 
 
 @pytest.mark.parametrize(
@@ -106,7 +118,8 @@ def test_term_fallbacks_never_reach_the_paid_calls(
     results = SearchService(backend).run(query)
     assert results.fallback is fallback
     assert not results.semantic
-    assert backend.calls == [] and backend.busy_count == 0
+    assert backend.calls == []
+    assert backend.busy_count == 0
 
 
 def test_no_key_means_term_search(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,7 +154,8 @@ def test_a_failed_rerank_keeps_the_hybrid_order() -> None:
     backend = FakeBackend()
     backend.rerank_error = RerankError("HTTP 503")
     results = SearchService(backend).run(IDEA)
-    assert results.semantic and not results.reranked
+    assert results.semantic
+    assert not results.reranked
     assert results.mode == "semántica sin reranker"
 
 

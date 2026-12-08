@@ -96,11 +96,15 @@ class SemanticBackend(Protocol):
     def title_index(self, version: int) -> TitleIndex:
         """The prepared index; ValueError if the file is malformed."""
 
-    def variants(self, query: str, version: int) -> dict[str, list[str]]:
-        """Lexical variants of the idea's words in the index vocabulary."""
+    def variants(self, query: str, version: int, index: TitleIndex) -> dict[str, list[str]]:
+        """Lexical variants of the idea's words in the vocabulary of `index`."""
 
-    def ranking(self, query: str, version: int) -> pl.DataFrame:
-        """The hybrid ranking of the titles (embeds the idea: paid)."""
+    def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
+        """The hybrid ranking of the titles in `index` (embeds the idea: paid).
+
+        `index` is the one run() checked: the ranking and the grouping use the same titles
+        even if the index file is replaced while the embedding is on its way.
+        """
 
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
         """The reranker's order for the candidate titles (paid)."""
@@ -177,8 +181,9 @@ class SearchService:
         """Embedding, hybrid ranking, reranking and grouping; the term match if they fail."""
         try:
             with self.backend.busy():
-                variants = self.backend.variants(query, version)
-                ranked, reranked = self.reranked(query, self.backend.ranking(query, version))
+                variants = self.backend.variants(query, version, index)
+                hybrid = self.backend.ranking(query, version, index)
+                ranked, reranked = self.reranked(query, hybrid)
                 labs = recommend.recommend(index, ranked, group_by="lab")
                 people = recommend.recommend(index, ranked, group_by="person")
         except QuotaExceededError as exceeded:

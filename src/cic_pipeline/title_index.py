@@ -33,7 +33,8 @@ def build_title_index(
 ) -> pl.DataFrame:
     """Vectoriza títulos únicos y publica la tabla sin dejar archivos parciales.
 
-    Sin `embed_batch`, DashScope con la llave del entorno (MissingKeyError si no hay).
+    Sin `embed_batch`, DashScope con la llave del entorno, solo si hay títulos sin vector:
+    entonces, sin llave, MissingKeyError. Si todos tienen vector, no hace falta la llave.
     """
     documents = collect_title_documents(data_dir)
     if documents.is_empty():

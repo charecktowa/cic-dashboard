@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from cic_dashboard import http_json
 from cic_dashboard.llm import dashscope
 
 KEY = "secret-for-test"
@@ -178,7 +179,7 @@ def test_post_sends_the_key_in_a_header_not_the_url(monkeypatch: pytest.MonkeyPa
         return io.BytesIO(b'{"output": {}}')
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    assert dashscope.DashScopeClient(KEY).post("services/x", {"model": "m"}) == {"output": {}}
+    assert CLIENT.post("services/x", {"model": "m"}) == {"output": {}}
     ((request, timeout),) = sent
     assert request.full_url == f"{dashscope.BASE_URL}/services/x"
     assert request.get_method() == "POST"
@@ -217,7 +218,7 @@ def test_post_reports_failures_without_the_key(
         caplog.at_level(logging.WARNING, logger="cic.dashscope"),
         pytest.raises(dashscope.ApiError) as error,
     ):
-        dashscope.DashScopeClient(KEY).post("services/x", {"input": {"texts": ["idea privada"]}})
+        CLIENT.post("services/x", {"input": {"texts": ["idea privada"]}})
     assert message in str(error.value)
     assert KEY not in str(error.value)
     # La falla queda en el log del servidor, sin la llave ni el contenido de la petición.
@@ -257,21 +258,40 @@ def test_post_retries_passing_failures_with_backoff(monkeypatch: pytest.MonkeyPa
         monkeypatch,
         [http_error(429, b"{}"), urllib.error.URLError("sin red"), b'{"output": {}}'],
     )
-    assert dashscope.DashScopeClient(KEY).post("services/x", {}, retries=4) == {"output": {}}
+    assert CLIENT.post("services/x", {}, retries=4) == {"output": {}}
     assert waits == [1, 2]
+
+
+def test_post_logs_each_failure_it_retries(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    scripted_urlopen(monkeypatch, [http_error(429, b'{"code": "Throttling"}'), b"{}"])
+    with caplog.at_level(logging.WARNING, logger="cic.dashscope"):
+        assert CLIENT.post("services/x", {}, retries=4) == {}
+    # The retry recovered, and the 429 still leaves its line, without the key.
+    assert caplog.messages == ["x: DashScope respondió con HTTP 429 (Throttling); se reintenta"]
+    assert KEY not in caplog.text
+
+
+def test_retries_cannot_be_negative() -> None:
+    def never() -> None:
+        raise AssertionError("not called")
+
+    with pytest.raises(ValueError, match="zero or more"):
+        http_json.with_retries(never, retries=-1)
 
 
 def test_post_does_not_retry_a_rejected_key(monkeypatch: pytest.MonkeyPatch) -> None:
     waits = scripted_urlopen(monkeypatch, [http_error(401, b'{"code": "InvalidApiKey"}')])
     with pytest.raises(dashscope.ApiError, match="InvalidApiKey"):
-        dashscope.DashScopeClient(KEY).post("services/x", {}, retries=4)
+        CLIENT.post("services/x", {}, retries=4)
     assert waits == []
 
 
 def test_post_gives_up_after_the_last_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     waits = scripted_urlopen(monkeypatch, [http_error(503, b"{}")] * 3)
     with pytest.raises(dashscope.ApiError, match="HTTP 503"):
-        dashscope.DashScopeClient(KEY).post("services/x", {}, retries=2)
+        CLIENT.post("services/x", {}, retries=2)
     assert waits == [1, 2]
 
 
@@ -301,7 +321,7 @@ def test_post_survives_an_error_body_that_cannot_be_read(monkeypatch: pytest.Mon
     )
     scripted_urlopen(monkeypatch, [failure])
     with pytest.raises(dashscope.ApiError, match=r"HTTP 503 \(sin código\)"):
-        dashscope.DashScopeClient(KEY).post("services/x", {})
+        CLIENT.post("services/x", {})
 
 
 def chat_reply(content: str) -> dict[str, Any]:
@@ -352,7 +372,7 @@ def test_post_can_reach_the_chat_endpoint(monkeypatch: pytest.MonkeyPatch) -> No
         return io.BytesIO(b"{}")
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    dashscope.DashScopeClient(KEY).post("chat/completions", {}, base=dashscope.CHAT_URL)
+    CLIENT.post("chat/completions", {}, base=dashscope.CHAT_URL)
     assert sent == [f"{dashscope.HOST}/compatible-mode/v1/chat/completions"]
 
 

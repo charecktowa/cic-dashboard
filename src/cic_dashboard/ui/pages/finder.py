@@ -106,20 +106,26 @@ def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, 
     return DashScopeClient.from_env().rerank_titles(query, titles)
 
 
+# `_index` is the index SearchService already checked, passed in rather than loaded again:
+# while the embedding is on its way, a data sync could replace the file, and the ranking
+# would then use other titles than the ones the results are grouped with. The leading "_"
+# keeps it out of the cache key, which stays (query, version).
+
+
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
-def cached_variants(query: str, version: int) -> dict[str, list[str]]:
+def cached_variants(query: str, version: int, _index: TitleIndex) -> dict[str, list[str]]:
     """Variantes léxicas de la idea en el vocabulario del índice."""
-    return corpus.lexical_variants(query, title_index(version).corpus)
+    return corpus.lexical_variants(query, _index.corpus)
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
-def cached_ranking(query: str, version: int) -> pl.DataFrame:
+def cached_ranking(query: str, version: int, _index: TitleIndex) -> pl.DataFrame:
     """Los títulos que pueden respaldar una recomendación, ya ordenados por la búsqueda híbrida.
 
     Se calcula una vez por idea: abrir un perfil o cambiar de pestaña no lo repite.
     """
     vector = cached_query_embedding(query)
-    ranked = ranking.hybrid_rank_titles(title_index(version), query, vector)
+    ranked = ranking.hybrid_rank_titles(_index, query, vector)
     return ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
 
 
@@ -132,11 +138,11 @@ class StreamlitBackend:
     def title_index(self, version: int) -> TitleIndex:
         return title_index(version)
 
-    def variants(self, query: str, version: int) -> dict[str, list[str]]:
-        return cached_variants(query, version)
+    def variants(self, query: str, version: int, index: TitleIndex) -> dict[str, list[str]]:
+        return cached_variants(query, version, index)
 
-    def ranking(self, query: str, version: int) -> pl.DataFrame:
-        return cached_ranking(query, version)
+    def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
+        return cached_ranking(query, version, index)
 
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
         return cached_title_rerank(query, titles)
