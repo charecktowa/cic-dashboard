@@ -2,7 +2,7 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from common import (
+from cic_dashboard.common import (
     ALL_LABS,
     BLUE,
     CORAL,

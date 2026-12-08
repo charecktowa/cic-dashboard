@@ -9,9 +9,9 @@ from typing import Any
 import polars as pl
 import pytest
 
-import compare_snapshots as cs
-import openalex
-from title_documents import collect_title_documents
+from cic_pipeline import compare_snapshots as cs
+from cic_pipeline import openalex
+from cic_pipeline.title_documents import collect_title_documents
 
 DAY = datetime.date(2026, 12, 5)
 Output = tuple[str, str, int | None, str]
@@ -183,7 +183,7 @@ def test_index_status_counts_titles_without_a_vector(
 ) -> None:
     new = tmp_path / "new"
     shutil.copytree(os.environ["CIC_DATA_DIR"], new)
-    assert "corre build_title_index.py" in cs.index_status(new)
+    assert "corre cic-title-index" in cs.index_status(new)
 
     snapshot_day = pl.read_parquet(new / "meta.parquet")["snapshot"][0]
     index = collect_title_documents(new).with_columns(snapshot=pl.lit(snapshot_day))

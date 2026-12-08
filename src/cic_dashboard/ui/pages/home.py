@@ -1,7 +1,7 @@
 import polars as pl
 import streamlit as st
 
-from common import (
+from cic_dashboard.common import (
     current_year,
     every_year,
     footer,
@@ -48,26 +48,26 @@ with st.container(horizontal=True, gap="small"):
 st.subheader("¿Por dónde empezar?")
 cards = [
     (
-        "views/encuentra.py",
+        "ui/pages/finder.py",
         ":material/explore:",
         "Encuentra tu lab",
         "A partir de una idea de tesis, qué laboratorios y asesores trabajan temas parecidos.",
     ),
     (
-        "views/laboratorios.py",
+        "ui/pages/labs.py",
         ":material/science:",
         "Laboratorios",
         f"Compara los {load('lab_stats').height} laboratorios: tesis, artículos, proyectos y "
         "los temas que los distinguen.",
     ),
     (
-        "views/asesores.py",
+        "ui/pages/advisors.py",
         ":material/school:",
         "Asesores",
         "Quién dirige más tesis, en qué temas trabaja cada persona y con quién colabora.",
     ),
     (
-        "views/temas.py",
+        "ui/pages/topics.py",
         ":material/trending_up:",
         "Temas",
         "Cómo cambia cada tema con los años: qué temas crecen y cuáles van a la baja.",

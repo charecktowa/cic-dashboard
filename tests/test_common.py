@@ -9,7 +9,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-import common
+from cic_dashboard import common
 
 
 def test_current_year_follows_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -72,11 +72,15 @@ def test_unique_duos_keeps_pairs_found_in_one_direction_only() -> None:
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize(("module", "variable"), [("export", "OUT"), ("common", "DATA")])
+@pytest.mark.parametrize(
+    ("module", "variable"),
+    [("cic_pipeline.export", "OUT"), ("cic_dashboard.common", "DATA")],
+)
 def test_an_empty_data_dir_is_not_the_working_directory(module: str, variable: str) -> None:
     # Path("") is the working directory, where export would delete stray parquet files.
-    env = {**os.environ, "CIC_DATA_DIR": ""}
-    script = f"import {module}; print({module}.{variable}.resolve())"
+    # PYTHONPATH too: the editable install may be hidden from Python (see README).
+    env = {**os.environ, "CIC_DATA_DIR": "", "PYTHONPATH": str(ROOT / "src")}
+    script = f"import {module} as m; print(m.{variable}.resolve())"
     printed = subprocess.run(
         [sys.executable, "-c", script],
         cwd=ROOT,

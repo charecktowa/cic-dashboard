@@ -14,6 +14,22 @@ dependencies = [
     "streamlit>=1.66.1",
 ]
 
+[project.scripts]
+# Solo en tu máquina: el VPS no instala el proyecto ni estos comandos.
+cic-export = "cic_pipeline.export:main"
+cic-openalex = "cic_pipeline.openalex:main"
+cic-snii = "cic_pipeline.snii:main"
+cic-title-index = "cic_pipeline.title_index:main"
+cic-compare-snapshots = "cic_pipeline.compare_snapshots:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# Dos paquetes en una distribución: la app y el pipeline que corre en tu máquina.
+module-name = ["cic_dashboard", "cic_pipeline"]
+
 [dependency-groups]
 dev = [
     "bandit[toml]>=1.9.4",
@@ -38,44 +54,19 @@ select = ["E", "F", "I", "UP", "B", "SIM", "N", "PD"]
 
 [tool.ruff.lint.isort]
 # Explícito: la detección automática depende del directorio desde donde corre ruff.
-known-first-party = [
-    "advisor",
-    "build_title_index",
-    "common",
-    "compare_snapshots",
-    "dashscope_client",
-    "export",
-    "idea_assistant",
-    "openalex",
-    "search_limits",
-    "semantic_search",
-    "text",
-    "title_documents",
-    "views",
-]
+known-first-party = ["cic_dashboard", "cic_pipeline"]
 
 [tool.mypy]
 python_version = "3.13"
 ignore_missing_imports = true
 warn_unused_ignores = true
-exclude = ["^\\.venv/"]
+exclude = ["^\\.venv/", "^\\.claude/"]
+mypy_path = "src"
+explicit_package_bases = true
 
 [[tool.mypy.overrides]]
 # El código propio siempre debe resolverse; nunca debe volverse `Any` en silencio.
-module = [
-    "advisor",
-    "build_title_index",
-    "common",
-    "compare_snapshots",
-    "dashscope_client",
-    "export",
-    "idea_assistant",
-    "openalex",
-    "search_limits",
-    "semantic_search",
-    "text",
-    "title_documents",
-]
+module = ["cic_dashboard.*", "cic_pipeline.*"]
 ignore_missing_imports = false
 
 [tool.bandit]
@@ -84,7 +75,7 @@ exclude_dirs = ["tests", ".venv"]
 [tool.pytest]
 minversion = "9.0"
 testpaths = ["tests"]
-# Las pruebas importan los módulos desde la raíz del proyecto.
-pythonpath = ["."]
+# Los paquetes viven en src/ (también instalados en modo editable por uv sync).
+pythonpath = ["src"]
 addopts = ["--import-mode=importlib", "-ra"]
 strict = true

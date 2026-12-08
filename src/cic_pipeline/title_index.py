@@ -2,7 +2,7 @@
 
 Ejecutar en la máquina que tiene la llave de DashScope:
 
-    uv run --env-file .env python build_title_index.py
+    uv run --env-file .env cic-title-index
 """
 
 import os
@@ -13,8 +13,8 @@ from pathlib import Path
 
 import polars as pl
 
-from dashscope_client import DIMENSION, MAX_BATCH_SIZE, MODEL, embed_texts
-from title_documents import DATA, collect_title_documents
+from cic_dashboard.llm.dashscope import DIMENSION, MAX_BATCH_SIZE, MODEL, embed_texts
+from cic_pipeline.title_documents import DATA, collect_title_documents
 
 OUTPUT_NAME = "title_embeddings.parquet"
 MAX_CONCURRENT_REQUESTS = 4
@@ -98,10 +98,15 @@ def build_title_index(
     return embedded
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Entry point of `cic-title-index`."""
     index = build_title_index()
     print(
         f"Índice listo: {index.height:,} asociaciones, "
         f"{index['title_id'].n_unique():,} títulos únicos, "
         f"{OUTPUT_NAME} ({MODEL}, {DIMENSION} dimensiones)."
     )
+
+
+if __name__ == "__main__":
+    main()

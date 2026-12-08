@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import polars as pl
 import streamlit as st
 
-from common import (
+from cic_dashboard.common import (
     BLUE,
     CORAL,
     KIND_COLORS,
@@ -48,7 +48,8 @@ WORK_TYPES = {
     "dataset": "Datos",
 }
 # Las tesis de OpenAlex no se muestran: ahí el autor suele ser el alumno (ver
-# openalex.HIDDEN_TYPES). Las del catálogo del CIC, sin alumno, van en la pestaña Tesis.
+# cic_pipeline.openalex.HIDDEN_TYPES). Las del catálogo del CIC, sin alumno, van en la
+# pestaña Tesis.
 HIDDEN_WORK_TYPES = ["dissertation"]
 WORK_COLORS = {
     "Artículos": BLUE,
@@ -639,7 +640,7 @@ def profile_dialog(person: str, intro: Callable[[], None] | None = None) -> None
 def profile_link(person: str, label: str | None = None) -> None:
     """Enlace a la página Perfil de asesor, ya con esta persona elegida."""
     st.page_link(
-        "views/perfil.py",
+        "ui/pages/profile.py",
         label=label or person,
         icon=":material/person_search:",
         query_params={"persona": person},

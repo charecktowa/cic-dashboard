@@ -14,9 +14,8 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-import text
-from advisor import profile_dialog
-from common import (
+from cic_dashboard import text
+from cic_dashboard.common import (
     DATA,
     LABELS,
     TEAL_SCALE,
@@ -31,7 +30,8 @@ from common import (
     snapshot,
     tidy_titles,
 )
-from dashscope_client import (
+from cic_dashboard.llm.assistant import Suggestion, Summary, advisor_summary, neighbor_areas
+from cic_dashboard.llm.dashscope import (
     MAX_QUERY_CHARS,
     MAX_RERANK_DOCUMENTS,
     ChatError,
@@ -41,9 +41,8 @@ from dashscope_client import (
     is_configured,
     rerank_titles,
 )
-from idea_assistant import Suggestion, Summary, advisor_summary, neighbor_areas
-from search_limits import SEARCHES_AT_ONCE, SearchLimiter, client_key
-from semantic_search import (
+from cic_dashboard.search.limits import SEARCHES_AT_ONCE, SearchLimiter, client_key
+from cic_dashboard.search.semantic import (
     EVIDENCE_LIMIT,
     TitleIndex,
     apply_rerank,
@@ -53,6 +52,7 @@ from semantic_search import (
     recommend,
     uncovered_words,
 )
+from cic_dashboard.ui.advisor_profile import profile_dialog
 
 EXAMPLES = {
     "Noticias falsas": "detección de noticias falsas en redes sociales con lenguaje natural",

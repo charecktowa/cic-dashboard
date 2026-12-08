@@ -40,21 +40,31 @@ barra de Plotly guarda un PNG. Que todo esté agregado antes es lo que lo vuelve
 
 ## Estructura
 
+Dos paquetes en `src/`: la app, que es lo único que entra en la imagen de Docker, y el
+pipeline, que corre en tu máquina. La app nunca importa el pipeline.
+
 ```
-export.py        base de datos → data/*.parquet (solo en tu máquina)
-build_title_index.py  títulos públicos → vectores Qwen en data/ (solo en tu máquina)
-compare_snapshots.py  qué cambió entre dos instantáneas de data/ (solo en tu máquina)
-dashscope_client.py   cliente DashScope y validación de sus respuestas
-semantic_search.py    similitud vectorial y agrupación por asesor/laboratorio
-idea_assistant.py     áreas vecinas y resúmenes con Qwen3.7 Flash, verificados
-text.py          cómo se parte un texto en términos; lo usan export.py y la app
-common.py        carga de datos, etiquetas en español y utilidades de las páginas
-app.py           navegación
-tests/           pruebas con un catálogo inventado (sin base de datos)
-views/           una página por archivo
-.streamlit/      configuración: sin menú de desarrollador ni trazas de error para visitantes
-Dockerfile       imagen solo con la app (sin export.py, psycopg ni Lingua)
-compose.yaml     servicio para el VPS, detrás de Nginx Proxy Manager
+src/cic_dashboard/            la app (Streamlit)
+  app.py                      navegación; las URL públicas siguen en español (/perfil, /encuentra…)
+  config.py                   dónde está data/ (o CIC_DATA_DIR)
+  common.py                   carga de datos, etiquetas en español y utilidades de las páginas
+  text.py                     cómo se parte un texto en términos; lo usan la app y el export
+  search/semantic.py          similitud vectorial, BM25 y agrupación por asesor/laboratorio
+  search/limits.py            topes de búsquedas pagadas
+  llm/dashscope.py            cliente DashScope y validación de sus respuestas
+  llm/assistant.py            áreas vecinas y resúmenes con Qwen3.7 Flash, verificados
+  ui/advisor_profile.py       el perfil de una persona (página y diálogo)
+  ui/pages/                   una página por archivo
+src/cic_pipeline/             solo en tu máquina
+  export.py                   base de datos → data/*.parquet        (cic-export)
+  title_index.py              títulos públicos → vectores Qwen        (cic-title-index)
+  openalex.py                 métricas y trabajos de OpenAlex         (cic-openalex)
+  snii.py                     nivel en el padrón del SNII             (cic-snii)
+  compare_snapshots.py        qué cambió entre dos instantáneas       (cic-compare-snapshots)
+tests/                        pruebas con un catálogo inventado (sin base de datos)
+.streamlit/                   configuración: sin menú de desarrollador ni trazas de error
+Dockerfile                    imagen solo con src/cic_dashboard (sin pipeline, psycopg ni Lingua)
+compose.yaml                  servicio para el VPS, detrás de Nginx Proxy Manager
 ```
 
 ## 1. Construir la instantánea (en tu máquina)
@@ -65,7 +75,7 @@ Necesitas la base `cic_scrape` corriendo (en `theiss-match-cic`: `docker compose
 el entorno local. Copia `.env.example` a `.env` (está en `.gitignore`) y pon ahí la contraseña.
 
 ```bash
-uv run --env-file .env --group export python export.py
+uv run --env-file .env --group export cic-export
 ```
 
 El grupo `export` añade `psycopg` y [Lingua](https://github.com/pemistahl/lingua-py), que
@@ -75,18 +85,18 @@ los instala.
 
 ## 1a. Índice semántico de «Encuentra tu lab» (opcional)
 
-Después de `export.py`, genera el índice de títulos con tu llave de DashScope:
+Después de `cic-export`, genera el índice de títulos con tu llave de DashScope:
 
 ```bash
-uv run --env-file .env python build_title_index.py
+uv run --env-file .env cic-title-index
 ```
 
 La API recibe los títulos públicos únicos del catálogo; el índice local contiene el vector y
 los vínculos a asesores, laboratorios y fuentes. Las tesis se vinculan solo con Director 1 y
 Director 2; no se envían nombres del comité ni datos de estudiantes. Se excluyen los trabajos
 de OpenAlex en esta primera versión porque el Parquet conserva una selección por citas.
-`export.py` no borra `data/title_embeddings.parquet`. Después de cada exportación vuelve a
-correr `build_title_index.py`: reutiliza los vectores ya calculados, solo paga los títulos
+`cic-export` no borra `data/title_embeddings.parquet`. Después de cada exportación vuelve a
+correr `cic-title-index`: reutiliza los vectores ya calculados, solo paga los títulos
 nuevos y actualiza los vínculos con asesores y laboratorios. Si lo olvidas, la página lo nota: el
 índice guarda la fecha de su instantánea y, si no coincide con la de `data/`, usa la búsqueda
 por términos hasta que lo reconstruyas. El archivo se copia al VPS con
@@ -100,7 +110,7 @@ Si falta la llave o el índice, o si falla el servicio, «Encuentra tu lab» usa
 por términos. No se deben introducir datos personales o confidenciales en la idea.
 
 Cada búsqueda semántica se cobra a la llave: unos $0.0007 con una idea corta y hasta $0.0017
-con una de 500 caracteres, casi todo del reranker. `search_limits.py` pone tres topes: 60
+con una de 500 caracteres, casi todo del reranker. `search/limits.py` pone tres topes: 60
 búsquedas por hora por visitante (la IP que reporta Cloudflare, que un salón o el campus
 pueden compartir), 600 por hora y 3,000 por día en todo el sitio; abrir el resumen con IA de
 un perfil o pedir áreas cercanas cuenta como una búsqueda. Con ellos el gasto máximo ronda
@@ -114,7 +124,7 @@ cuando el visitante las pide: sugerir áreas cercanas cuando una palabra no tien
 el catálogo, y resumir por qué una persona encaja al abrir el desplegable de su perfil desde
 «Encuentra tu lab».
 Cada una cuesta unos $0.0001, cuenta en los mismos topes y se verifica contra el catálogo
-(`idea_assistant.py`): una sugerencia necesita un par de palabras con títulos, y el resumen
+(`llm/assistant.py`): una sugerencia necesita un par de palabras con títulos, y el resumen
 solo puede citar, por número, las obras que recibió.
 
 Cada búsqueda, cada ayuda con IA y cada tope alcanzado deja una línea en el log, sin la idea
@@ -135,15 +145,15 @@ rota los logs (3 archivos de 10 MB como máximo) y los fecha en la hora del cent
 congresos publica y sus trabajos más citados. También cuenta las revistas de todo el CIC y
 de cada laboratorio con una sola consulta por grupo, para que un trabajo con varios autores
 del CIC cuente una vez. Los datos de OpenAlex son de dominio público (CC0). Corre en tu
-máquina, después de `export.py`; el VPS nunca llama a OpenAlex.
+máquina, después de `cic-export`; el VPS nunca llama a OpenAlex.
 
 Si tienes una [llave gratuita de OpenAlex](https://openalex.org/settings/api-key), ponla en
 `OPENALEX_API_KEY` dentro de `.env`: es opcional y multiplica el presupuesto diario. Se manda
 en la cabecera `Authorization`, nunca en la URL.
 
 ```bash
-uv run --env-file .env python openalex.py match  # propone un autor de OpenAlex por persona
-uv run --env-file .env python openalex.py fetch  # trae métricas y trabajos de los revisados
+uv run --env-file .env cic-openalex match  # propone un autor de OpenAlex por persona
+uv run --env-file .env cic-openalex fetch  # trae métricas y trabajos de los revisados
 ```
 
 `match` escribe `openalex_authors.csv` con una columna `status`:
@@ -166,7 +176,7 @@ su vigencia. El servidor de datos.gob.mx rechaza las descargas que no vienen de 
 así que el CSV se descarga a mano; el nombre del archivo dice el corte (`2s_2025`):
 
 ```bash
-uv run python snii.py ~/Downloads/s191_snii_2s_2025.csv
+uv run cic-snii ~/Downloads/s191_snii_2s_2025.csv
 ```
 
 El padrón no distingue al CIC de otros centros del IPN, así que el vínculo es por nombre
@@ -180,7 +190,7 @@ nivel.
 ## 2. Probar en local
 
 ```bash
-uv run --env-file .env streamlit run app.py
+uv run --env-file .env streamlit run src/cic_dashboard/app.py
 ```
 
 Sin `DASHSCOPE_API_KEY` o sin `data/title_embeddings.parquet`, la búsqueda usa el modo local
@@ -248,7 +258,7 @@ En Nginx Proxy Manager, crea un **Proxy Host**:
 - **Contenedor endurecido**: usuario sin privilegios (uid 1000), disco de solo lectura,
   `cap_drop: ALL`, `no-new-privileges`, sin puertos publicados y 512 MB de memoria máxima.
 - **Gasto acotado en DashScope**: la búsqueda semántica tiene topes por visitante, por hora y
-  por día (`search_limits.py`). El límite por visitante usa `CF-Connecting-IP`, que solo es
+  por día (`search/limits.py`). El límite por visitante usa `CF-Connecting-IP`, que solo es
   confiable si al servidor únicamente llega Cloudflare (punto 1 de la lista siguiente).
 - **Lo que escriben los visitantes no ejecuta nada**: no hay SQL, `eval` ni
   `unsafe_allow_html`; el campo se limita a 500 caracteres y solo se envía al proveedor al
@@ -323,20 +333,20 @@ Si listó alguno, tu copia local no es la publicada: en lugar del `cp`, trae la 
 
 1. **Captura.** Recaptura el sitio del CIC y carga la base `cic_scrape` en
    `theiss-match-cic` (ver su README).
-2. **Exportación.** `uv run --env-file .env --group export python export.py` (sección 1).
+2. **Exportación.** `uv run --env-file .env --group export cic-export` (sección 1).
 3. **SNII.** Si SECIHTI publicó un corte nuevo, descárgalo a mano y corre
-   `uv run python snii.py ~/Downloads/s191_snii_01s_2026.csv` (sección 1c). Si no, vuelve a
-   correr el último corte: `export.py` deja `snii.parquet` como estaba, y solo `snii.py`
+   `uv run cic-snii ~/Downloads/s191_snii_01s_2026.csv` (sección 1c). Si no, vuelve a
+   correr el último corte: `cic-export` deja `snii.parquet` como estaba, y solo `cic-snii`
    vincula a quien entró o cambió de nombre en esta exportación.
-4. **OpenAlex.** `uv run --env-file .env python openalex.py match` si entró gente nueva (las
+4. **OpenAlex.** `uv run --env-file .env cic-openalex match` si entró gente nueva (las
    filas marcadas `corregido` se conservan) y después
-   `uv run --env-file .env python openalex.py fetch` (sección 1b).
-5. **Índice semántico.** `uv run --env-file .env python build_title_index.py` (sección 1a);
+   `uv run --env-file .env cic-openalex fetch` (sección 1b).
+5. **Índice semántico.** `uv run --env-file .env cic-title-index` (sección 1a);
    solo paga los títulos nuevos.
 6. **Comparación.** Revisa qué cambió antes de publicar:
 
    ```bash
-   uv run --env-file .env python compare_snapshots.py "$backup/cic-dashboard-data" data --openalex
+   uv run --env-file .env cic-compare-snapshots "$backup/cic-dashboard-data" data --openalex
    ```
 
    Lista las filas de cada tabla, las cifras generales, qué personas, laboratorios, tesis,
@@ -356,7 +366,7 @@ Si listó alguno, tu copia local no es la publicada: en lugar del `cp`, trae la 
    deploy/sync.sh
    ```
 
-   `sync.sh` excluye `.export.lock`, que solo sirve en tu máquina mientras `export.py`
+   `sync.sh` excluye `.export.lock`, que solo sirve en tu máquina mientras `cic-export`
    escribe; si alguna vez copias `data/` a mano, exclúyelo también
    (`rsync -av --delay-updates --exclude .export.lock data/ vps:cic-dashboard/data/`).
    Revisa además que el `.env` del VPS siga teniendo `DASHSCOPE_API_KEY` y `PROXY_NETWORK`,
@@ -376,6 +386,12 @@ uv sync --all-groups          # app, export y herramientas
 uv run pre-commit install     # los mismos chequeos que CI, en cada commit
 uv run pytest                 # pruebas
 ```
+
+Los comandos `cic-*` y los imports de `cic_dashboard`/`cic_pipeline` dependen de un
+archivo `.pth` dentro de `.venv`. Si el repositorio vive en una carpeta de iCloud
+(`~/Documents`, `~/Desktop`), macOS lo marca como oculto y Python 3.13 lo ignora: verás
+`ModuleNotFoundError`. Pon el entorno fuera de iCloud, por ejemplo con
+`export UV_PROJECT_ENVIRONMENT=~/.venvs/cic-dashboard`, y vuelve a correr `uv sync`.
 
 Las pruebas no usan la base de datos ni `data/`: `tests/conftest.py` inventa un catálogo
 pequeño y lo pasa por `export.build()`, el mismo camino que siguen los datos reales. Así

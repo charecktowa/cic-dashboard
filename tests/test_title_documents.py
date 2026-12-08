@@ -4,7 +4,7 @@ from pathlib import Path
 
 import polars as pl
 
-from title_documents import collect_title_documents, normalize_title, title_id
+from cic_pipeline.title_documents import collect_title_documents, normalize_title, title_id
 
 
 def test_title_ids_normalize_case_and_whitespace_but_keep_accents() -> None:

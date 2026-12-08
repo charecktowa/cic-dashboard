@@ -4,22 +4,21 @@ El padrón se publica en datos.gob.mx (CC BY 4.0), pero su servidor rechaza las 
 que no vienen de un navegador. Por eso se descarga a mano y este script solo lo lee:
 
     https://www.datos.gob.mx/dataset/sistema_nacional_investigadoras_investigadores_snii_s191
-    uv run python snii.py ~/Downloads/s191_snii_2s_2025.csv
+    uv run cic-snii ~/Downloads/s191_snii_2s_2025.csv
 
 Corre en tu máquina, después de export.py; el VPS nunca lee el padrón.
 """
 
-import os
 import re
 import sys
 from pathlib import Path
 
 import polars as pl
 
-from text import words
+from cic_dashboard.config import data_dir
+from cic_dashboard.text import words
 
-# An empty value counts as unset: Path("") would be the working directory.
-DATA = Path(os.environ.get("CIC_DATA_DIR") or Path(__file__).parent / "data")
+DATA = data_dir()
 
 IPN = "Instituto Politecnico Nacional"
 LEVELS = {"C": "Candidato", "1": "Nivel I", "2": "Nivel II", "3": "Nivel III", "E": "Emérito"}
@@ -125,7 +124,7 @@ def year(date: str | None) -> int | None:
     return int(head) if int(head) < NO_END else None
 
 
-def main(path: Path) -> None:
+def run(path: Path) -> None:
     people = pl.read_parquet(DATA / "people.parquet").drop_nulls("lab")["person"].to_list()
     roster = pl.read_csv(path, infer_schema_length=0)
     found, review = match(people, roster)
@@ -136,7 +135,13 @@ def main(path: Path) -> None:
         print(f"  Revisar: {line}")
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
+def main(argv: list[str] | None = None) -> None:
+    """Entry point of `cic-snii <padrón.csv>`."""
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1:
         raise SystemExit(__doc__)
-    main(Path(sys.argv[1]).expanduser())
+    run(Path(args[0]).expanduser())
+
+
+if __name__ == "__main__":
+    main()

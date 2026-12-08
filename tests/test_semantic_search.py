@@ -3,7 +3,7 @@
 import polars as pl
 import pytest
 
-from semantic_search import (
+from cic_dashboard.search.semantic import (
     Corpus,
     apply_rerank,
     bm25_scores,

@@ -9,7 +9,7 @@ público.
 
 Se ejecuta donde la base de datos es accesible:
 
-    uv run --env-file .env --group export python export.py
+    uv run --env-file .env --group export cic-export
 """
 
 import datetime
@@ -28,11 +28,11 @@ import polars as pl
 import psycopg
 from lingua import Language, LanguageDetectorBuilder
 
-from text import is_content, words_expr
+from cic_dashboard.config import DEFAULT_DATA_DIR, data_dir
+from cic_dashboard.text import is_content, words_expr
 
 # Same override as the app and the other scripts.
-# An empty value counts as unset: Path("") would be the working directory.
-OUT = Path(os.environ.get("CIC_DATA_DIR") or Path(__file__).parent / "data")
+OUT = data_dir()
 CURRENT_YEAR = datetime.date.today().year
 SIGNATURE_TERMS = 15
 # Los términos raros dicen poco y son lo más parecido a la huella de un solo título.
@@ -41,8 +41,8 @@ MIN_TERM_TITLES = 3
 MIN_EXTERNAL_THESES = 3
 TOP_COLLABORATORS = 10
 # Tablas de data/ que escriben otros scripts después de exportar: openalex.py,
-# build_title_index.py y snii.py. Una exportación nueva no las borra; el índice de títulos,
-# además, guarda los vectores que build_title_index.py reutiliza para no volver a pagarlos, y
+# title_index.py y snii.py. Una exportación nueva no las borra; el índice de títulos,
+# además, guarda los vectores que title_index.py reutiliza para no volver a pagarlos, y
 # snii.parquet sale de un padrón que se descarga a mano.
 OTHER_WRITERS = ("openalex_", "title_embeddings", "snii")
 
@@ -810,8 +810,8 @@ def main() -> None:
     if not PG["password"]:
         raise SystemExit(
             "Falta POSTGRES_PASSWORD. Copia .env.example a .env, escribe ahí la contraseña de "
-            f"tu base {PG['dbname']} y corre con `uv run --env-file .env --group export python "
-            "export.py` (ver README)."
+            f"tu base {PG['dbname']} y corre con `uv run --env-file .env --group export "
+            "cic-export` (ver README)."
         )
     with export_lock(OUT):
         tables = build(load())
@@ -819,7 +819,7 @@ def main() -> None:
     for name, frame in tables.items():
         print(f"{name:>18}: {frame.height:>7,} filas")
     print(f"Instantánea escrita en {OUT} ({datetime.date.today()})")
-    if OUT.resolve() != (Path(__file__).parent / "data").resolve():
+    if OUT.resolve() != DEFAULT_DATA_DIR.resolve():
         # deploy/sync.sh publishes data/ only: say so before someone syncs the old snapshot.
         print(f"Aviso: CIC_DATA_DIR apunta a {OUT}; deploy/sync.sh publica data/, no esta carpeta.")
 

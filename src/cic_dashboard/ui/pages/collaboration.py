@@ -3,7 +3,7 @@ import plotly.graph_objects as go
 import polars as pl
 import streamlit as st
 
-from common import (
+from cic_dashboard.common import (
     LABELS,
     ORANGE_SCALE,
     explain,

@@ -2,9 +2,9 @@
 
 Dos pasos, ambos en tu máquina (el VPS nunca llama a OpenAlex):
 
-    uv run --env-file .env python openalex.py match   # propone un autor por persona
+    uv run --env-file .env cic-openalex match   # propone un autor por persona
     # revisa openalex_authors.csv a mano: corrige ids, borra los que no son
-    uv run --env-file .env python openalex.py fetch   # métricas y trabajos de los revisados
+    uv run --env-file .env cic-openalex fetch   # métricas y trabajos de los revisados
 
 Los datos de OpenAlex son CC0 (dominio público). Con OPENALEX_API_KEY en .env el
 presupuesto diario es mayor; sin ella también alcanza para unas decenas de personas.
@@ -20,21 +20,21 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
 import polars as pl
 
-from text import words
+from cic_dashboard.config import REPO_ROOT, data_dir
+from cic_dashboard.text import words
 
-ROOT = Path(__file__).parent
-# An empty value counts as unset: Path("") would be the working directory.
-DATA = Path(os.environ.get("CIC_DATA_DIR") or ROOT / "data")
-MAPPING = ROOT / "openalex_authors.csv"
+DATA = data_dir()
+# Versioned at the repository root so manual corrections are never lost.
+MAPPING = REPO_ROOT / "openalex_authors.csv"
 API = "https://api.openalex.org"
 TOP_WORKS = 25
 # Las tesis que indexa OpenAlex no se publican: ahí el autor suele ser el alumno. La app
-# no incluye este script, así que advisor.HIDDEN_WORK_TYPES repite la lista.
+# no incluye este script, así que
+# cic_dashboard.ui.advisor_profile.HIDDEN_WORK_TYPES repite la lista.
 HIDDEN_TYPES = ("dissertation",)
 # Fuentes que son lugares donde se publica. Quedan fuera los repositorios (arXiv, SSRN,
 # LA Referencia) y las plataformas de libros electrónicos (Springer eBooks).
@@ -313,8 +313,14 @@ def fetch() -> None:
     print(f"\n{len(authors)} perfiles de OpenAlex escritos en {DATA}")
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
+    """Entry point of `cic-openalex match | fetch`."""
+    args = sys.argv[1:] if argv is None else argv
     commands = {"match": match, "fetch": fetch}
-    if len(sys.argv) != 2 or sys.argv[1] not in commands:
-        sys.exit("Uso: python openalex.py match | fetch")
-    commands[sys.argv[1]]()
+    if len(args) != 1 or args[0] not in commands:
+        sys.exit("Uso: cic-openalex match | fetch")
+    commands[args[0]]()
+
+
+if __name__ == "__main__":
+    main()

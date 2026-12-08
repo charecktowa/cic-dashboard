@@ -3,6 +3,8 @@
 __pycache__
 .ruff_cache
 data
-export.py
+src/cic_pipeline
+tests
+.claude
 *.md
 .env

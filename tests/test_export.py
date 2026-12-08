@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-import export
+from cic_pipeline import export
 
 
 def test_every_table_is_built(tables: dict[str, pl.DataFrame]) -> None:

@@ -4,8 +4,8 @@ Después de recapturar y exportar, compara la instantánea nueva con un respaldo
 anterior: cuántas filas tiene cada tabla y qué personas, laboratorios, tesis, productos y
 proyectos entran o salen. Solo lee; no escribe en ninguna de las dos carpetas.
 
-    uv run python compare_snapshots.py ~/respaldo/data data
-    uv run --env-file .env python compare_snapshots.py ~/respaldo/data data --openalex
+    uv run cic-compare-snapshots ~/respaldo/data data
+    uv run --env-file .env cic-compare-snapshots ~/respaldo/data data --openalex
 
 Con --openalex audita además openalex_authors.csv contra la instantánea nueva: qué
 fracción de los títulos del CIC de cada persona aparece en su perfil de OpenAlex. Un
@@ -21,9 +21,9 @@ from pathlib import Path
 
 import polars as pl
 
-import openalex
-from text import words
-from title_documents import TITLE_DOCUMENT_SCHEMA, collect_title_documents
+from cic_dashboard.text import words
+from cic_pipeline import openalex
+from cic_pipeline.title_documents import TITLE_DOCUMENT_SCHEMA, collect_title_documents
 
 # Menos de esta fracción de títulos del CIC en el perfil de OpenAlex: revisar a mano.
 LOW_SHARE = 0.3
@@ -191,7 +191,7 @@ def index_status(new: Path) -> str:
     """Si el índice de «Encuentra tu lab» corresponde a esta instantánea."""
     index = read(new, "title_embeddings")
     if index is None:
-        return "no hay title_embeddings.parquet: corre build_title_index.py"
+        return "no hay title_embeddings.parquet: corre cic-title-index"
     snapshot = pl.read_parquet(new / "meta.parquet")["snapshot"][0]
     # El índice guarda cada vínculo título-persona-laboratorio con su vector. Se comparan
     # filas completas: una segunda exportación el mismo día deja igual la fecha, pero puede
@@ -205,7 +205,7 @@ def index_status(new: Path) -> str:
         return (
             f"{pending} vínculos nuevos o cambiados sin indexar y {obsolete} que ya no existen; "
             f"índice de {sorted(map(str, stamp))}, datos de {snapshot}: "
-            "corre build_title_index.py"
+            "corre cic-title-index"
         )
     return f"al día con la instantánea del {snapshot}"
 

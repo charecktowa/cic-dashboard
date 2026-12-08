@@ -2,8 +2,8 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-import text
-from common import (
+from cic_dashboard import text
+from cic_dashboard.common import (
     CORAL,
     LABELS,
     LANGUAGE_COLORS,

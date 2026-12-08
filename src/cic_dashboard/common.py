@@ -2,7 +2,6 @@
 
 import datetime
 import math
-import os
 import textwrap
 from pathlib import Path
 from typing import SupportsFloat, cast
@@ -11,11 +10,11 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-import text
+from cic_dashboard import text
+from cic_dashboard.config import data_dir
 
 # Las pruebas apuntan a una instantánea falsa con CIC_DATA_DIR.
-# An empty value counts as unset: Path("") would be the working directory.
-DATA = Path(os.environ.get("CIC_DATA_DIR") or Path(__file__).parent / "data")
+DATA = data_dir()
 ROLES = ["Director 1", "Director 2", "Comité tutorial"]
 # Tonos intermedios: se leen igual sobre el fondo claro y sobre el oscuro.
 TEAL, BLUE, ORANGE, CORAL = "#2a9d8f", "#4a90d9", "#f4a261", "#e76f51"
