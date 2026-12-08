@@ -107,6 +107,29 @@ render_profile({person!r})
     assert "Mi tesis doctoral" not in " ".join(m.value for m in app.markdown)
 
 
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("person", ["Persona 1", "Persona 5", "Externa 0"])
+def test_profile_levels_keep_one_order_with_the_legend_above(person: str) -> None:
+    import common
+
+    script = f"""
+from advisor import render_profile
+render_profile({person!r})
+"""
+    app = AppTest.from_string(script, default_timeout=60).run()
+    assert not app.exception, app.exception
+    levels = sorted(common.load("advisor_roles")["level"].unique())
+    chart = next(
+        spec
+        for spec in chart_specs(app)
+        if spec["data"] and set(spec["data"][0].get("x") or []) <= set(levels)
+    )
+    # El mismo orden para todas las personas, sin importar cuál nivel aparece primero.
+    assert chart["layout"]["xaxis"]["categoryarray"] == levels
+    # Arriba de la gráfica: abajo se encimaba con el título «Nivel».
+    assert chart["layout"]["legend"]["y"] >= 1
+
+
 # El mismo año que usa conftest.py para los datos falsos.
 YEAR = datetime.date.today().year
 
@@ -235,6 +258,28 @@ def numbers(values: list | dict) -> list[float]:
 
 def chart_specs(app: AppTest) -> list[dict]:
     return [json.loads(chart.proto.spec) for chart in app.get("plotly_chart")]
+
+
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("split", ["Tipo", "Laboratorio"])
+def test_products_per_year_show_a_single_year(split: str) -> None:
+    app = open_page("produccion")
+    last = app.slider[0].value[1]
+    app.slider[0].set_value((last, last))
+    app.segmented_control[0].set_value(split).run()
+    assert not app.exception, app.exception
+    traces = chart_specs(app)[0]["data"]
+    assert traces, split
+
+    def visible(trace: dict) -> bool:
+        """Una barra o un marcador se ven solos; una línea o un área, con dos puntos o más."""
+        return (
+            trace["type"] == "bar"
+            or "markers" in trace.get("mode", "")
+            or len(numbers(trace["x"])) > 1
+        )
+
+    assert all(visible(trace) for trace in traces), (split, traces)
 
 
 @pytest.mark.usefixtures("tables")
@@ -580,6 +625,85 @@ def test_profile_lists_theses_by_role() -> None:
         assert f"**{title.translate(MARKDOWN_SPECIAL)}**" in markdown
 
 
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        ('"Robot de dos ruedas"', "Robot de dos ruedas"),
+        ("“Robot de dos ruedas”", "Robot de dos ruedas"),
+        ('"Robot de dos ruedas".', "Robot de dos ruedas"),
+        (' "Robot de dos ruedas" ', "Robot de dos ruedas"),
+        ('"El método "DFT" en proteínas"', 'El método "DFT" en proteínas'),
+        ('"A" contra "B"', '"A" contra "B"'),
+        ("“A” y “B”", "“A” y “B”"),
+        ('""', '""'),
+        ("Binary Neutron Star Merger *", "Binary Neutron Star Merger"),
+        ("Upsample CNNs*", "Upsample CNNs"),
+        ('"Robot de dos ruedas" *', "Robot de dos ruedas"),
+        ("“Robot de dos ruedas”*", "Robot de dos ruedas"),
+        ('"Neutron Star Merger *"', "Neutron Star Merger"),
+        ("Planeación de rutas con A*", "Planeación de rutas con A*"),
+        ("Sin cambios", "Sin cambios"),
+    ],
+)
+def test_tidy_title_drops_wrapping_quotes_and_footnote_marks(raw: str, shown: str) -> None:
+    import common
+
+    assert pl.DataFrame({"title": [raw]}).select(common.tidy_title())["title"][0] == shown
+
+
+@pytest.mark.usefixtures("tables")
+def test_load_tidies_titles_without_touching_the_snapshot() -> None:
+    import common
+
+    on_disk = pl.read_parquet(common.DATA / "thesis_titles.parquet")["title"]
+    assert on_disk.str.contains(r'^["“]').any(), "la instantánea falsa debe traer comillas"
+    assert not common.load("thesis_titles")["title"].str.contains(r'^["“”]|["“”]$').any()
+
+
+@pytest.mark.usefixtures("tables")
+def test_quoted_theses_sort_with_the_rest() -> None:
+    app = render_profile_app("Persona 1")
+    directed = next(e for e in app.expander if e.label.startswith("Como Director 1"))
+    # Cada renglón es «- **título** · nivel · …», con el Markdown escapado.
+    rows = [
+        re.sub(r"\\(.)", r"\1", line[2:]).split(" · ")[:2]
+        for line in directed.markdown[0].value.splitlines()
+    ]
+    titles = [title.strip("*") for title, _ in rows]
+    assert not any(title.startswith(('"', "“")) for title in titles), titles
+    levels_then_titles = [(level, title.strip("*")) for title, level in rows]
+    assert levels_then_titles == sorted(levels_then_titles)
+
+
+@pytest.mark.usefixtures("tables")
+def test_most_cited_work_drops_its_footnote_mark() -> None:
+    import common
+
+    works = pl.read_parquet(common.DATA / "openalex_works.parquet")
+    title = works.sort("cited_by_count", descending=True)["title"][0]
+    assert title.endswith(" *"), "el trabajo más citado de la instantánea falsa lleva nota"
+    markdown = " ".join(m.value for m in open_page("inicio").markdown)
+    assert f"«{title.removesuffix(' *')}»" in markdown
+
+
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("page", [*PAGES, "perfil de Persona 1"])
+def test_product_kinds_keep_one_legend_order(page: str) -> None:
+    import common
+
+    app = render_profile_app("Persona 1") if page.startswith("perfil de") else open_page(page)
+    kinds = [
+        [trace["name"] for trace in spec["data"] if trace.get("name") in common.KIND_COLORS]
+        for spec in chart_specs(app)
+    ]
+    charts = [names for names in kinds if names]
+    # Sin esto, una página que dejara de dibujar sus gráficas por tipo pasaría.
+    if page in {"laboratorios", "produccion", "perfil de Persona 1"}:
+        assert charts, page
+    for names in charts:
+        assert list(dict.fromkeys(names)) == list(common.KIND_COLORS), (page, names)
+
+
 def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
     """La gráfica de revistas de la página dibuja `venues` revista por revista, apilada."""
     import common
@@ -686,6 +810,8 @@ def test_distinctive_terms_label_their_lift_on_a_fixed_scale(where: str) -> None
     axis = spec["layout"]["coloraxis"]
     assert (axis["cmin"], axis["cmax"]) == (0, math.log10(common.LIFT_MAX))
     assert axis["showscale"] is False
+    # El eje deja espacio a la derecha de la barra más larga: si no, su "×N" se corta.
+    assert spec["layout"]["xaxis"]["range"][1] >= 1.1 * max(numbers(trace["x"]))
 
 
 @pytest.mark.usefixtures("tables")
@@ -833,6 +959,33 @@ def test_finder_uses_semantic_search_within_the_limits(semantic_finder: list[str
     assert not app.exception, app.exception
     assert any("(Qwen, en Alibaba Cloud)" in c.value for c in app.caption)
     assert semantic_finder
+
+
+@pytest.mark.usefixtures("tables")
+def test_finder_colors_each_person_by_the_lab_on_their_card(semantic_finder: list[str]) -> None:
+    import streamlit as st
+
+    import common
+
+    st.cache_data.clear()
+    app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
+    assert not app.exception, app.exception
+    keys = [str(b.key) for b in app.button]
+    cards = [key.removeprefix("open-") for key in keys if key.startswith("open-")]
+    # La gráfica con alguna barra de las tarjetas, sin depender de su posición en la página;
+    # basta una, para que la aserción de abajo note si se pierde otra.
+    people_chart = next(
+        spec
+        for spec in chart_specs(app)
+        if any(isinstance(t.get("y"), list) and set(t["y"]) & set(cards) for t in spec["data"])
+    )
+    # Cada traza es un color de la leyenda; su nombre, el laboratorio de esas barras.
+    bars = {person: trace["name"] for trace in people_chart["data"] for person in trace["y"]}
+    # Ninguna barra se pierde, ni la de alguien sin laboratorio en el CIC.
+    assert sorted(bars) == sorted(cards)
+    # El de su tarjeta (su laboratorio de adscripción), no el de la obra más afín.
+    home = dict(common.load("people").select("person", "lab").iter_rows())
+    assert bars == {person: home[person] or "Sin laboratorio en el CIC" for person in cards}
 
 
 @pytest.mark.usefixtures("tables")

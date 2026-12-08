@@ -117,8 +117,19 @@ def test_a_record_without_start_is_reviewed_not_published() -> None:
     assert review == ["Héctor Báez Medina: el registro no tiene fecha de inicio"]
 
 
-def test_cut_label_comes_from_the_file_name() -> None:
-    assert snii.cut_label(Path("s191_snii_2s_2025.csv")) == "2.º semestre de 2025"
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        ("s191_snii_2s_2025.csv", "2.º semestre de 2025"),
+        # El corte del primer semestre de 2026 trae el número con cero a la izquierda.
+        ("s191_snii_01s_2026.csv", "1.º semestre de 2026"),
+    ],
+)
+def test_cut_label_comes_from_the_file_name(name: str, label: str) -> None:
+    assert snii.cut_label(Path(name)) == label
+
+
+def test_cut_label_refuses_a_name_without_a_cut() -> None:
     with pytest.raises(SystemExit):
         snii.cut_label(Path("padron.csv"))
 

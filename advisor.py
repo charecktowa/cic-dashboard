@@ -298,16 +298,22 @@ def render_overview(person: str, profile: dict) -> None:
         if mix.is_empty():
             st.caption("Sin tesis en el catálogo.")
         else:
+            # Los niveles en el mismo orden para todas las personas, como en Asesores; si
+            # no, el primero sería el de la primera fila. La leyenda va arriba: abajo se
+            # encimaba con el título «Nivel».
+            levels = sorted(load("advisor_roles")["level"].unique())
             fig = px.bar(
                 mix,
                 x="level",
                 y="theses",
                 color="role",
                 color_discrete_map=ROLE_COLORS,
-                category_orders={"role": ROLES},
+                category_orders={"role": ROLES, "level": levels},
                 labels=LABELS,
             )
-            fig.update_layout(height=300, legend={"orientation": "h", "y": -0.25})
+            fig.update_layout(
+                height=300, legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"}
+            )
             show(fig)
     render_catalog_titles(person)
 
@@ -325,6 +331,7 @@ def render_by_year(person: str, per_year: pl.DataFrame) -> None:
             y="outputs",
             color="kind",
             color_discrete_map=KIND_COLORS,
+            category_orders={"kind": list(KIND_COLORS)},
             labels=LABELS,
         )
         fig.update_layout(height=320, legend={"orientation": "h", "y": 1.1})

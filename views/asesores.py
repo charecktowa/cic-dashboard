@@ -33,13 +33,15 @@ st.page_link(
 # --- Ranking ----------------------------------------------------------------
 
 st.subheader("¿Quién participa en más tesis?")
-left, middle, right = st.columns([2, 3, 2])
+left, right = st.columns(2)
 levels = sorted(roles["level"].unique())
 picked_levels = left.multiselect("Nivel", levels, default=levels)
-rank_by = middle.segmented_control(
+top_n = right.slider("Cuántas personas", 5, 30, 12)
+# En su propio renglón: dentro de una columna, los botones no pasan al siguiente renglón y
+# "Comité tutorial" quedaba cortado, aun en un celular.
+rank_by = st.segmented_control(
     "Ordenar por", ["Todos los roles", *ROLES], default="Todos los roles", required=True
 )
-top_n = right.slider("Cuántas personas", 5, 30, 12)
 
 scoped = roles.filter(pl.col("level").is_in(picked_levels))
 ranking = (

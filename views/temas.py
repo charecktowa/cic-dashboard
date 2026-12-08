@@ -230,6 +230,8 @@ fig = px.line(
     x="year",
     y="share",
     color="source",
+    # Sin orden fijo, la leyenda y los colores cambiaban de una carga a otra.
+    category_orders={"source": sorted(by_year["source"].unique())},
     markers=True,
     line_shape="spline",
     hover_data={"titles": True},

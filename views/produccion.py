@@ -41,13 +41,12 @@ st.markdown(
 
 st.subheader("Productos por año")
 first_year = int(number(outputs["year"].min()))
-left, middle, right = st.columns([2, 2, 1])
+left, right = st.columns(2)
 years = left.slider("Años", first_year, this_year, (max(first_year, this_year - 20), this_year))
 kinds = sorted(outputs["kind"].unique())
-picked_kinds = middle.multiselect("Tipo", kinds, default=kinds)
-split = right.segmented_control(
-    "Separar por", ["Tipo", "Laboratorio"], default="Tipo", required=True
-)
+picked_kinds = right.multiselect("Tipo", kinds, default=kinds)
+# En su propio renglón: en una columna angosta, "Laboratorio" quedaba cortado.
+split = st.segmented_control("Separar por", ["Tipo", "Laboratorio"], default="Tipo", required=True)
 
 scoped = outputs.filter(pl.col("year").is_between(*years) & pl.col("kind").is_in(picked_kinds))
 if split == "Tipo":
@@ -59,11 +58,15 @@ if split == "Tipo":
         color="kind",
         markers=True,
         color_discrete_map=KIND_COLORS,
+        category_orders={"kind": list(KIND_COLORS)},
         labels=LABELS,
     )
 else:
     by_year = scoped.drop_nulls("lab").group_by("year", "lab").agg(pl.sum("outputs"))
-    fig = px.area(
+    # Con un solo año, cada área es un punto sin ancho y la gráfica sale vacía: se apilan
+    # barras. Con más años, a un laboratorio sin productos un año Plotly le pone cero.
+    chart = px.area if by_year["year"].n_unique() > 1 else px.bar
+    fig = chart(
         by_year.sort("year", "lab"),
         x="year",
         y="outputs",
