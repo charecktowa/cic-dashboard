@@ -3,18 +3,10 @@
 import polars as pl
 import pytest
 
-from cic_dashboard.search.semantic import (
-    Corpus,
-    apply_rerank,
-    bm25_scores,
-    hybrid_rank_titles,
-    lexical_variants,
-    prepare_index,
-    rank_titles,
-    recommend,
-    uncovered_words,
-    validate_index,
-)
+from cic_dashboard.search.corpus import Corpus, bm25_scores, lexical_variants, uncovered_words
+from cic_dashboard.search.index import prepare_index, validate_index
+from cic_dashboard.search.ranking import apply_rerank, hybrid_rank_titles, rank_titles
+from cic_dashboard.search.recommend import recommend
 
 
 def index_frame() -> pl.DataFrame:

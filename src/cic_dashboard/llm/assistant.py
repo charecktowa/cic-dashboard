@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from cic_dashboard import text
-from cic_dashboard.search.semantic import Corpus
+from cic_dashboard.search.corpus import Corpus
 
 # (instrucciones, mensaje) -> el objeto JSON que respondió el modelo, como
 # DashScopeClient.chat_json. Se recibe como parámetro: las pruebas pasan uno falso.

@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from cic_dashboard.llm import assistant
-from cic_dashboard.search.semantic import Corpus
+from cic_dashboard.search.corpus import Corpus
 
 CORPUS = Corpus.of(
     ["Segmentación de imágenes médicas con redes neuronales"] * 3

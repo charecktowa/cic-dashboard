@@ -997,15 +997,15 @@ def test_a_search_that_breaks_still_leaves_its_line(
 ) -> None:
     import streamlit as st
 
-    from cic_dashboard.search import semantic
+    from cic_dashboard.search import index
 
     def broken(*args: object) -> None:
         raise OSError("no se pudo leer el índice")
 
     st.cache_data.clear()
     st.cache_resource.clear()
-    # Un índice que no se puede preparar: un error que run_search() no espera.
-    monkeypatch.setattr(semantic, "prepare_index", broken)
+    # Un índice que no se puede preparar: un error que SearchService.run() no espera.
+    monkeypatch.setattr(index, "prepare_index", broken)
     with caplog.at_level(logging.INFO, logger="cic"):
         app = search_finder(open_page("encuentra"), "visión por computadora")
     assert app.exception
@@ -1033,16 +1033,17 @@ def test_finder_falls_back_to_terms_past_the_limit(
 def test_opening_a_profile_does_not_repeat_the_search(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from cic_dashboard.search import semantic
+    from cic_dashboard.search import ranking
+    from cic_dashboard.search.index import TitleIndex
 
     rankings: list[str] = []
-    original = semantic.hybrid_rank_titles
+    original = ranking.hybrid_rank_titles
 
-    def counted(index: semantic.TitleIndex, query: str, vector: list[float]) -> pl.DataFrame:
+    def counted(index: TitleIndex, query: str, vector: list[float]) -> pl.DataFrame:
         rankings.append(query)
         return original(index, query, vector)
 
-    monkeypatch.setattr(semantic, "hybrid_rank_titles", counted)
+    monkeypatch.setattr(ranking, "hybrid_rank_titles", counted)
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
     opener = next(b for b in app.button if str(b.key).startswith("open-"))
     opener.click().run()
@@ -1119,11 +1120,11 @@ def test_finder_says_when_no_title_mentions_a_word(semantic_finder: list[str]) -
 def test_finder_lists_up_to_five_related_works(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from cic_dashboard.search import semantic
+    from cic_dashboard.search import recommend
 
     # Lo que recommend() le entrega a la página, para compararlo con lo que se muestra.
     advisors: list[pl.DataFrame] = []
-    original = semantic.recommend
+    original = recommend.recommend
 
     def recorded(*args: object, **kwargs: object) -> pl.DataFrame:
         result = original(*args, **kwargs)  # type: ignore[arg-type]
@@ -1131,7 +1132,7 @@ def test_finder_lists_up_to_five_related_works(
             advisors.append(result)
         return result
 
-    monkeypatch.setattr(semantic, "recommend", recorded)
+    monkeypatch.setattr(recommend, "recommend", recorded)
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
     assert not app.exception, app.exception
     shown = [e for e in app.expander if e.label.startswith("Obras afines")]
@@ -1511,13 +1512,13 @@ def test_a_ranking_bug_is_logged_not_blamed_on_dashscope(
 ) -> None:
     import streamlit as st
 
-    from cic_dashboard.search import semantic
+    from cic_dashboard.search import recommend
 
     def broken(*args: object, **kwargs: object) -> None:
         raise ValueError("a bug in grouping")
 
     st.cache_data.clear()
-    monkeypatch.setattr(semantic, "recommend", broken)
+    monkeypatch.setattr(recommend, "recommend", broken)
     with caplog.at_level(logging.INFO, logger="cic"):
         app = search_finder(open_page("encuentra"), "visión por computadora")
     # The visitor still gets the term search...
