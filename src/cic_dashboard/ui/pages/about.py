@@ -1,6 +1,15 @@
 import streamlit as st
 
-from common import AUTHOR, AUTHOR_URL, REPO_URL, SOURCE, SOURCE_URL, footer, load, snapshot
+from cic_dashboard.common import (
+    AUTHOR,
+    AUTHOR_URL,
+    REPO_URL,
+    SOURCE,
+    SOURCE_URL,
+    footer,
+    load,
+    snapshot,
+)
 
 totals = dict(load("totals").iter_rows())
 

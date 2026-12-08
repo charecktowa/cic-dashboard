@@ -16,14 +16,16 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-build
 
 COPY .streamlit ./.streamlit
-COPY app.py advisor.py common.py dashscope_client.py idea_assistant.py search_limits.py semantic_search.py text.py ./
-COPY views ./views
+# Solo el paquete de la app: src/cic_pipeline (export, OpenAlex, SNII) corre en tu máquina.
+COPY src/cic_dashboard ./src/cic_dashboard
 
 USER app
-ENV PATH="/app/.venv/bin:$PATH"
+# Sin instalar el proyecto: el paquete se importa desde src/.
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH=/app/src
 EXPOSE 8501
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8501/_stcore/health')"
 
-CMD ["streamlit", "run", "app.py", "--server.address", "0.0.0.0", "--server.port", "8501"]
+CMD ["streamlit", "run", "src/cic_dashboard/app.py", "--server.address", "0.0.0.0", "--server.port", "8501"]

@@ -5,7 +5,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-import snii
+from cic_pipeline import snii
 
 IPN = snii.IPN
 START, END = "2024-01-01T00:00:00", "2027-12-31T00:00:00"

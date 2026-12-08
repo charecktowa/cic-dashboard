@@ -12,7 +12,7 @@ import polars as pl
 import pytest
 from streamlit.testing.v1 import AppTest
 
-APP = Path(__file__).resolve().parents[1] / "app.py"
+APP = Path(__file__).resolve().parents[1] / "src" / "cic_dashboard" / "app.py"
 PAGES = [
     "inicio",
     "encuentra",
@@ -24,6 +24,18 @@ PAGES = [
     "produccion",
     "acerca",
 ]
+# Public URL path (Spanish) → page file (English), as in app.py.
+PAGE_FILES = {
+    "inicio": "home",
+    "encuentra": "finder",
+    "laboratorios": "labs",
+    "asesores": "advisors",
+    "perfil": "profile",
+    "temas": "topics",
+    "colaboracion": "collaboration",
+    "produccion": "production",
+    "acerca": "about",
+}
 PAGES_WITH_LAB_CHARTS = {"laboratorios", "asesores", "produccion"}
 
 
@@ -32,7 +44,7 @@ def open_page(page: str, **query: str) -> AppTest:
     app.query_params.update(query)
     app.run()
     if page != "inicio":
-        app.switch_page(f"views/{page}.py").run()
+        app.switch_page(f"ui/pages/{PAGE_FILES[page]}.py").run()
     return app
 
 
@@ -58,7 +70,7 @@ def test_finder_ranks_the_lab_that_uses_the_terms() -> None:
     subheaders = [s.value for s in app.subheader]
     assert "Laboratorios afines" in subheaders
     # La barra más larga es la del laboratorio que match() pone primero.
-    import common
+    from cic_dashboard import common
 
     _, labs, _ = common.match("análisis de sentimiento con deep learning")
     bars = chart_specs(app)[0]["data"][0]
@@ -74,7 +86,7 @@ def test_finder_warns_when_nothing_matches() -> None:
 
 
 def test_match_puts_the_right_lab_first(tables: dict[str, pl.DataFrame]) -> None:
-    import common
+    from cic_dashboard import common
 
     recognized, labs, _ = common.match("deep learning y hate speech")
     assert "deep learning" in recognized
@@ -95,7 +107,7 @@ def test_finder_opens_a_profile_without_leaving_the_page() -> None:
 def test_profile_renders_with_and_without_openalex(person: str) -> None:
     script = f"""
 import streamlit as st
-from advisor import render_profile
+from cic_dashboard.ui.advisor_profile import render_profile
 render_profile({person!r})
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -110,10 +122,10 @@ render_profile({person!r})
 @pytest.mark.usefixtures("tables")
 @pytest.mark.parametrize("person", ["Persona 1", "Persona 5", "Externa 0"])
 def test_profile_levels_keep_one_order_with_the_legend_above(person: str) -> None:
-    import common
+    from cic_dashboard import common
 
     script = f"""
-from advisor import render_profile
+from cic_dashboard.ui.advisor_profile import render_profile
 render_profile({person!r})
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -150,7 +162,8 @@ def test_profile_shows_the_snii_level_and_term(
     person: str, badge: str | None, term: str | None
 ) -> None:
     app = AppTest.from_string(
-        f"from advisor import render_profile\nrender_profile({person!r})", default_timeout=60
+        f"from cic_dashboard.ui.advisor_profile import render_profile\nrender_profile({person!r})",
+        default_timeout=60,
     ).run()
     assert not app.exception, app.exception
     # st.badge llega como markdown: ":primary-badge[:material/workspace_premium: SNII · …]".
@@ -170,14 +183,14 @@ def test_profile_shows_the_snii_level_and_term(
 
 
 def test_missing_optional_table_is_none() -> None:
-    import common
+    from cic_dashboard import common
 
     assert common.load_optional("no_existe") is None
 
 
 @pytest.mark.usefixtures("tables")
 def test_profile_lists_catalog_titles(catalog: dict[str, pl.DataFrame]) -> None:
-    from common import MARKDOWN_SPECIAL
+    from cic_dashboard.common import MARKDOWN_SPECIAL
 
     newest = (
         catalog["output_authors"]
@@ -188,7 +201,7 @@ def test_profile_lists_catalog_titles(catalog: dict[str, pl.DataFrame]) -> None:
     )
     script = """
 import streamlit as st
-from advisor import render_profile
+from cic_dashboard.ui.advisor_profile import render_profile
 render_profile('Persona 1')
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -200,7 +213,7 @@ render_profile('Persona 1')
 
 @pytest.mark.usefixtures("tables")
 def test_lab_colors_are_distinct() -> None:
-    import common
+    from cic_dashboard import common
 
     colors = common.lab_colors()
     assert set(colors) == set(common.load("lab_stats")["lab"])
@@ -208,7 +221,7 @@ def test_lab_colors_are_distinct() -> None:
 
 
 def test_lab_colors_survive_a_new_lab() -> None:
-    import common
+    from cic_dashboard import common
 
     known = list(common.LAB_COLORS)
     before = common.assign_lab_colors(known[1:])
@@ -221,7 +234,7 @@ def test_lab_colors_survive_a_new_lab() -> None:
 def test_year_axis_marks_every_year() -> None:
     import plotly.graph_objects as go
 
-    import common
+    from cic_dashboard import common
 
     fig = go.Figure(go.Bar(x=[2020, 2021], y=[1, 2]))
     common.year_axis(fig, [2020, 2021])
@@ -284,7 +297,7 @@ def test_products_per_year_show_a_single_year(split: str) -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_ranking_puts_the_leader_on_top() -> None:
-    import common
+    from cic_dashboard import common
 
     leader = common.load("lab_stats").sort("theses", descending=True)["lab"][0]
     ranking = chart_specs(open_page("laboratorios"))[0]
@@ -296,7 +309,7 @@ def test_ranking_puts_the_leader_on_top() -> None:
 @pytest.mark.usefixtures("tables")
 @pytest.mark.parametrize("page", PAGES)
 def test_every_lab_keeps_its_color(page: str) -> None:
-    import common
+    from cic_dashboard import common
 
     full = common.lab_colors()
     # Una gráfica estrecha nombra a los laboratorios por sus siglas, con el mismo color.
@@ -311,7 +324,7 @@ def test_every_lab_keeps_its_color(page: str) -> None:
 
 
 def test_every_year_fills_the_gaps_with_zero() -> None:
-    import common
+    from cic_dashboard import common
 
     totals = pl.DataFrame({"year": [2020, 2023, 2021], "outputs": [4, 1, 2]})
     filled = common.every_year(totals, "outputs")
@@ -322,7 +335,7 @@ def test_every_year_fills_the_gaps_with_zero() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_profile_sparkline_has_one_bar_per_year() -> None:
-    import common
+    from cic_dashboard import common
 
     years = common.load("person_year").filter(pl.col("person") == "Persona 9")["year"]
     first, last = int(common.number(years.min())), int(common.number(years.max()))
@@ -330,7 +343,7 @@ def test_profile_sparkline_has_one_bar_per_year() -> None:
     assert years.n_unique() < span, "el catálogo falso debe tener un año sin productos"
     script = """
 import streamlit as st
-from advisor import render_profile
+from cic_dashboard.ui.advisor_profile import render_profile
 render_profile('Persona 9')
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -340,14 +353,14 @@ render_profile('Persona 9')
 
 
 def test_translucent_keeps_the_color() -> None:
-    import common
+    from cic_dashboard import common
 
     assert common.translucent("#2a9d8f", 0.45) == "rgba(42, 157, 143, 0.45)"
 
 
 @pytest.mark.usefixtures("tables")
 def test_codirection_flow_uses_lab_colors() -> None:
-    import common
+    from cic_dashboard import common
 
     colors = common.lab_colors()
     sankey = next(
@@ -385,7 +398,7 @@ def test_advisor_profile_opens_from_the_url(name: str, shown: bool) -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_publishing_vs_supervising_fits_a_phone() -> None:
-    import common
+    from cic_dashboard import common
 
     scatter = next(
         spec
@@ -403,7 +416,7 @@ def test_publishing_vs_supervising_fits_a_phone() -> None:
 def render_profile_app(person: str) -> AppTest:
     script = f"""
 import streamlit as st
-from advisor import render_profile
+from cic_dashboard.ui.advisor_profile import render_profile
 render_profile({person!r})
 """
     app = AppTest.from_string(script, default_timeout=60).run()
@@ -413,7 +426,7 @@ render_profile({person!r})
 
 @pytest.mark.usefixtures("tables")
 def test_standing_places_and_highlights_the_person() -> None:
-    import common
+    from cic_dashboard import common
 
     researchers = common.load("people").drop_nulls("lab")
     me = researchers.filter(pl.col("person") == "Persona 1").row(0, named=True)
@@ -432,7 +445,7 @@ def test_standing_places_and_highlights_the_person() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_standing_explains_why_externals_are_not_ranked() -> None:
-    import common
+    from cic_dashboard import common
 
     external = common.load("people").filter(pl.col("lab").is_null())["person"]
     assert not external.is_empty(), "el catálogo falso debe tener una persona externa"
@@ -452,7 +465,7 @@ def profile_links(app: AppTest) -> list[str]:
 
 @pytest.mark.usefixtures("tables")
 def test_lab_members_link_to_their_profile() -> None:
-    import common
+    from cic_dashboard import common
 
     app = open_page("laboratorios")
     lab = app.selectbox[0].value
@@ -495,7 +508,7 @@ def test_finder_dialog_links_to_the_profile_page() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_profile_lists_where_the_person_publishes() -> None:
-    import common
+    from cic_dashboard import common
 
     outputs = common.load("people").filter(pl.col("person") == "Persona 1")["outputs"][0]
     venues = set(common.load("venues")["venue"])
@@ -519,7 +532,7 @@ def test_profile_lists_where_the_person_publishes() -> None:
 
 
 def test_long_axis_labels_fit_in_two_lines() -> None:
-    import common
+    from cic_dashboard import common
 
     short = "Computación y Sistemas"
     assert common.wrap(short) == short
@@ -533,7 +546,7 @@ def test_long_axis_labels_fit_in_two_lines() -> None:
 @pytest.mark.usefixtures("tables")
 @pytest.mark.parametrize("person", ["Persona 1", "Persona 2"])
 def test_profile_shows_openalex_venues_when_linked(person: str) -> None:
-    import common
+    from cic_dashboard import common
 
     expected = common.load("openalex_venues").filter(pl.col("person") == person)
     charts = [
@@ -552,7 +565,7 @@ def test_profile_shows_openalex_venues_when_linked(person: str) -> None:
 
 
 def test_year_span_joins_consecutive_years() -> None:
-    from advisor import year_span
+    from cic_dashboard.ui.advisor_profile import year_span
 
     assert year_span([]) == "sin año"
     assert year_span([2024]) == "2024"
@@ -561,8 +574,8 @@ def test_year_span_joins_consecutive_years() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_profile_lists_every_project() -> None:
-    import common
-    from common import MARKDOWN_SPECIAL
+    from cic_dashboard import common
+    from cic_dashboard.common import MARKDOWN_SPECIAL
 
     titles = common.load("project_titles").filter(pl.col("person") == "Persona 1")["title"]
     assert not titles.is_empty(), "el catálogo falso debe darle proyectos a Persona 1"
@@ -572,7 +585,7 @@ def test_profile_lists_every_project() -> None:
 
 
 def test_project_lines_escape_markdown() -> None:
-    from advisor import project_lines
+    from cic_dashboard.ui.advisor_profile import project_lines
 
     projects = pl.DataFrame(
         {
@@ -588,7 +601,7 @@ def test_project_lines_escape_markdown() -> None:
 
 
 def test_thesis_lines_name_advisors_and_count_the_rest() -> None:
-    from advisor import thesis_lines
+    from cic_dashboard.ui.advisor_profile import thesis_lines
 
     theses = pl.DataFrame(
         {
@@ -609,8 +622,8 @@ def test_thesis_lines_name_advisors_and_count_the_rest() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_profile_lists_theses_by_role() -> None:
-    import common
-    from common import MARKDOWN_SPECIAL
+    from cic_dashboard import common
+    from cic_dashboard.common import MARKDOWN_SPECIAL
 
     theses = common.load("thesis_titles")
     directed = theses.filter(pl.col("director_1") == "Persona 1")
@@ -646,14 +659,14 @@ def test_profile_lists_theses_by_role() -> None:
     ],
 )
 def test_tidy_title_drops_wrapping_quotes_and_footnote_marks(raw: str, shown: str) -> None:
-    import common
+    from cic_dashboard import common
 
     assert pl.DataFrame({"title": [raw]}).select(common.tidy_title())["title"][0] == shown
 
 
 @pytest.mark.usefixtures("tables")
 def test_load_tidies_titles_without_touching_the_snapshot() -> None:
-    import common
+    from cic_dashboard import common
 
     on_disk = pl.read_parquet(common.DATA / "thesis_titles.parquet")["title"]
     assert on_disk.str.contains(r'^["“]').any(), "la instantánea falsa debe traer comillas"
@@ -677,7 +690,7 @@ def test_quoted_theses_sort_with_the_rest() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_most_cited_work_drops_its_footnote_mark() -> None:
-    import common
+    from cic_dashboard import common
 
     works = pl.read_parquet(common.DATA / "openalex_works.parquet")
     title = works.sort("cited_by_count", descending=True)["title"][0]
@@ -689,7 +702,7 @@ def test_most_cited_work_drops_its_footnote_mark() -> None:
 @pytest.mark.usefixtures("tables")
 @pytest.mark.parametrize("page", [*PAGES, "perfil de Persona 1"])
 def test_product_kinds_keep_one_legend_order(page: str) -> None:
-    import common
+    from cic_dashboard import common
 
     app = render_profile_app("Persona 1") if page.startswith("perfil de") else open_page(page)
     kinds = [
@@ -706,7 +719,7 @@ def test_product_kinds_keep_one_legend_order(page: str) -> None:
 
 def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
     """La gráfica de revistas de la página dibuja `venues` revista por revista, apilada."""
-    import common
+    from cic_dashboard import common
 
     (chart,) = [
         spec
@@ -738,7 +751,7 @@ def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_lab_venues_stack_both_kinds() -> None:
-    import common
+    from cic_dashboard import common
 
     app = open_page("laboratorios")
     lab = app.selectbox[0].value
@@ -747,7 +760,7 @@ def test_lab_venues_stack_both_kinds() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_cic_venues_stack_both_kinds() -> None:
-    import common
+    from cic_dashboard import common
 
     # Por omisión, todos los laboratorios: las filas con laboratorio nulo.
     venues = common.load("venues").filter(pl.col("lab").is_null())
@@ -759,7 +772,7 @@ def test_load_rereads_a_table_when_its_file_changes(
 ) -> None:
     import os
 
-    import common
+    from cic_dashboard import common
 
     monkeypatch.setattr(common, "DATA", tmp_path)
     table = tmp_path / "prueba.parquet"
@@ -774,7 +787,7 @@ def test_load_rereads_a_table_when_its_file_changes(
 
 def expected_terms(where: str, app: AppTest) -> pl.DataFrame:
     """Los términos que la gráfica debe dibujar, con su lift."""
-    import common
+    from cic_dashboard import common
 
     if where == "perfil":
         counts = common.load("term_person").filter(pl.col("person") == PERSON_WITH_TERMS)
@@ -789,7 +802,7 @@ PERSON_WITH_TERMS = "Externa 1"
 @pytest.mark.usefixtures("tables")
 @pytest.mark.parametrize("where", ["laboratorios", "perfil"])
 def test_distinctive_terms_label_their_lift_on_a_fixed_scale(where: str) -> None:
-    import common
+    from cic_dashboard import common
 
     app = render_profile_app(PERSON_WITH_TERMS) if where == "perfil" else open_page(where)
     bars = [
@@ -816,7 +829,7 @@ def test_distinctive_terms_label_their_lift_on_a_fixed_scale(where: str) -> None
 
 @pytest.mark.usefixtures("tables")
 def test_lab_members_keep_one_color_in_both_charts() -> None:
-    import common
+    from cic_dashboard import common
 
     app = open_page("laboratorios")
     lab = app.selectbox[0].value
@@ -836,7 +849,7 @@ def test_lab_members_keep_one_color_in_both_charts() -> None:
 
 
 def test_person_colors_follow_the_order_and_repeat_after_the_palette() -> None:
-    import common
+    from cic_dashboard import common
 
     people = [f"Persona {i}" for i in range(12)]
     palette = common.PERSON_COLORS
@@ -845,7 +858,7 @@ def test_person_colors_follow_the_order_and_repeat_after_the_palette() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_about_links_to_the_repository_and_its_issues() -> None:
-    import common
+    from cic_dashboard import common
 
     app = open_page("acerca")
     text = " ".join(m.value for m in app.markdown)
@@ -855,7 +868,7 @@ def test_about_links_to_the_repository_and_its_issues() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_theses_by_language_add_up_to_every_thesis() -> None:
-    import common
+    from cic_dashboard import common
 
     theses = common.load("language").filter(pl.col("source") == "Tesis")
     traces = [
@@ -876,7 +889,7 @@ def test_theses_by_language_add_up_to_every_thesis() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_cic_venues_explain_how_many_products_they_cover() -> None:
-    import common
+    from cic_dashboard import common
 
     with_venue = common.load("venues").filter(pl.col("lab").is_null())["outputs"].sum()
     total = dict(common.load("totals").iter_rows())["Artículos y congresos"]
@@ -896,7 +909,7 @@ def openalex_venue_page(lab: str | None = None) -> AppTest:
 
 @pytest.mark.usefixtures("tables")
 def test_cic_venues_can_come_from_openalex() -> None:
-    import common
+    from cic_dashboard import common
 
     bars = [
         trace
@@ -911,7 +924,7 @@ def test_cic_venues_can_come_from_openalex() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_a_lab_without_openalex_profiles_says_so() -> None:
-    import common
+    from cic_dashboard import common
 
     linked = common.load("openalex_cic_venues")["lab"].drop_nulls().to_list()
     unlinked = next(lab for lab in common.load("lab_stats")["lab"] if lab not in linked)
@@ -922,16 +935,16 @@ def test_a_lab_without_openalex_profiles_says_so() -> None:
 @pytest.fixture
 def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """Encuentra tu lab con llave e índice, y una API falsa que anota cada llamada."""
-    import common
-    import dashscope_client
-    import title_documents
+    from cic_dashboard import common
+    from cic_dashboard.llm import dashscope
+    from cic_pipeline import title_documents
 
     documents = title_documents.collect_title_documents(common.DATA)
     width = 4
     index = documents.with_columns(
         embedding=pl.Series([[1.0, 0.0, 0.0, 0.0]] * documents.height, dtype=pl.List(pl.Float32)),
-        model=pl.lit(dashscope_client.MODEL),
-        dimension=pl.lit(dashscope_client.DIMENSION, dtype=pl.Int16),
+        model=pl.lit(dashscope.MODEL),
+        dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
         snapshot=pl.lit(common.snapshot()),
     )
     path = common.DATA / "title_embeddings.parquet"
@@ -947,8 +960,8 @@ def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
         return [(i, 1.0 - i / 1000) for i in range(len(titles))]
 
     monkeypatch.setenv("DASHSCOPE_API_KEY", "llave-de-prueba")
-    monkeypatch.setattr(dashscope_client, "embed_query", embed)
-    monkeypatch.setattr(dashscope_client, "rerank_titles", rerank)
+    monkeypatch.setattr(dashscope, "embed_query", embed)
+    monkeypatch.setattr(dashscope, "rerank_titles", rerank)
     yield calls
     path.unlink()
 
@@ -965,7 +978,7 @@ def test_finder_uses_semantic_search_within_the_limits(semantic_finder: list[str
 def test_finder_colors_each_person_by_the_lab_on_their_card(semantic_finder: list[str]) -> None:
     import streamlit as st
 
-    import common
+    from cic_dashboard import common
 
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
@@ -994,7 +1007,7 @@ def test_each_search_leaves_one_log_line_without_the_idea(
 ) -> None:
     import streamlit as st
 
-    from search_limits import SearchLimiter
+    from cic_dashboard.search.limits import SearchLimiter
 
     st.cache_data.clear()
     idea = "visión por computadora con redes neuronales"
@@ -1020,7 +1033,7 @@ def test_a_search_that_breaks_still_leaves_its_line(
 ) -> None:
     import streamlit as st
 
-    import semantic_search
+    from cic_dashboard.search import semantic
 
     def broken(*args: object) -> None:
         raise OSError("no se pudo leer el índice")
@@ -1028,7 +1041,7 @@ def test_a_search_that_breaks_still_leaves_its_line(
     st.cache_data.clear()
     st.cache_resource.clear()
     # Un índice que no se puede preparar: un error que run_search() no espera.
-    monkeypatch.setattr(semantic_search, "prepare_index", broken)
+    monkeypatch.setattr(semantic, "prepare_index", broken)
     with caplog.at_level(logging.INFO, logger="cic"):
         app = search_finder(open_page("encuentra"), "visión por computadora")
     assert app.exception
@@ -1041,7 +1054,7 @@ def test_a_search_that_breaks_still_leaves_its_line(
 def test_finder_falls_back_to_terms_past_the_limit(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from search_limits import SearchLimiter
+    from cic_dashboard.search.limits import SearchLimiter
 
     monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: "hora")
     app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
@@ -1056,16 +1069,16 @@ def test_finder_falls_back_to_terms_past_the_limit(
 def test_opening_a_profile_does_not_repeat_the_search(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import semantic_search
+    from cic_dashboard.search import semantic
 
     rankings: list[str] = []
-    original = semantic_search.hybrid_rank_titles
+    original = semantic.hybrid_rank_titles
 
-    def counted(index: semantic_search.TitleIndex, query: str, vector: list[float]) -> pl.DataFrame:
+    def counted(index: semantic.TitleIndex, query: str, vector: list[float]) -> pl.DataFrame:
         rankings.append(query)
         return original(index, query, vector)
 
-    monkeypatch.setattr(semantic_search, "hybrid_rank_titles", counted)
+    monkeypatch.setattr(semantic, "hybrid_rank_titles", counted)
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
     opener = next(b for b in app.button if str(b.key).startswith("open-"))
     opener.click().run()
@@ -1077,7 +1090,7 @@ def test_opening_a_profile_does_not_repeat_the_search(
     ("n", "label"), [(0, "0 títulos"), (1, "1 título"), (1500, "1,500 títulos")]
 )
 def test_count_label_agrees_with_the_number(n: int, label: str) -> None:
-    import common
+    from cic_dashboard import common
 
     assert common.count_label(n, "título") == label
 
@@ -1109,7 +1122,7 @@ def test_reruns_never_call_the_provider_again(semantic_finder: list[str]) -> Non
 def test_an_index_from_another_snapshot_falls_back_to_terms(semantic_finder: list[str]) -> None:
     import datetime
 
-    import common
+    from cic_dashboard import common
 
     path = common.DATA / "title_embeddings.parquet"
     stale = pl.read_parquet(path).with_columns(snapshot=pl.lit(datetime.date(2000, 1, 1)))
@@ -1123,7 +1136,7 @@ def test_an_index_from_another_snapshot_falls_back_to_terms(semantic_finder: lis
 
 @pytest.mark.usefixtures("tables")
 def test_a_broken_index_falls_back_to_terms(semantic_finder: list[str]) -> None:
-    import common
+    from cic_dashboard import common
 
     path = common.DATA / "title_embeddings.parquet"
     pl.read_parquet(path).drop("title").write_parquet(path)
@@ -1146,11 +1159,11 @@ def test_finder_says_when_no_title_mentions_a_word(semantic_finder: list[str]) -
 def test_finder_lists_up_to_five_related_works(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import semantic_search
+    from cic_dashboard.search import semantic
 
     # Lo que recommend() le entrega a la página, para compararlo con lo que se muestra.
     advisors: list[pl.DataFrame] = []
-    original = semantic_search.recommend
+    original = semantic.recommend
 
     def recorded(*args: object, **kwargs: object) -> pl.DataFrame:
         result = original(*args, **kwargs)  # type: ignore[arg-type]
@@ -1158,7 +1171,7 @@ def test_finder_lists_up_to_five_related_works(
             advisors.append(result)
         return result
 
-    monkeypatch.setattr(semantic_search, "recommend", recorded)
+    monkeypatch.setattr(semantic, "recommend", recorded)
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
     assert not app.exception, app.exception
     shown = [e for e in app.expander if e.label.startswith("Obras afines")]
@@ -1176,7 +1189,7 @@ def test_finder_lists_up_to_five_related_works(
 @pytest.fixture
 def neighbor_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Un chat falso que propone un área con trabajos en el catálogo falso y otra sin ellos."""
-    import idea_assistant
+    from cic_dashboard.llm import assistant
 
     asked: list[str] = []
 
@@ -1189,7 +1202,7 @@ def neighbor_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             ]
         }
 
-    monkeypatch.setattr(idea_assistant, "chat_json", chat_json)
+    monkeypatch.setattr(assistant, "chat_json", chat_json)
     return asked
 
 
@@ -1231,7 +1244,7 @@ def test_no_neighbor_button_when_every_word_is_covered(
 def test_neighbor_areas_count_toward_the_limits(
     semantic_finder: list[str], neighbor_chat: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from search_limits import SearchLimiter
+    from cic_dashboard.search.limits import SearchLimiter
 
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
     # La búsqueda pasó; para cuando pide sugerencias, el sitio ya llegó a su tope.
@@ -1256,23 +1269,23 @@ def test_a_failed_neighbor_request_can_be_retried(
 ) -> None:
     import streamlit as st
 
-    import idea_assistant
-    from dashscope_client import ChatError
+    from cic_dashboard.llm import assistant
+    from cic_dashboard.llm.dashscope import ChatError
 
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
-    working = idea_assistant.chat_json
+    working = assistant.chat_json
 
     def down(instructions: str, prompt: str) -> dict:
         raise ChatError("sin red")
 
-    monkeypatch.setattr(idea_assistant, "chat_json", down)
+    monkeypatch.setattr(assistant, "chat_json", down)
     with caplog.at_level(logging.INFO, logger="cic"):
         next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     assert not app.exception, app.exception
     assert any("El modelo no respondió" in i.value for i in app.info)
     assert "áreas cercanas: falla del chat" in caplog.messages
-    monkeypatch.setattr(idea_assistant, "chat_json", working)
+    monkeypatch.setattr(assistant, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar").click().run()
     assert [b.label for b in app.button if str(b.key).startswith("neighbor-")]
 
@@ -1280,7 +1293,7 @@ def test_a_failed_neighbor_request_can_be_retried(
 @pytest.fixture
 def summary_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Un chat falso que resume y elige la primera obra de la lista que recibe."""
-    import idea_assistant
+    from cic_dashboard.llm import assistant
 
     asked: list[str] = []
 
@@ -1288,7 +1301,7 @@ def summary_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         asked.append(prompt)
         return {"resumen": "Trabaja temas cercanos a tu idea [1].", "obra": 1}
 
-    monkeypatch.setattr(idea_assistant, "chat_json", chat_json)
+    monkeypatch.setattr(assistant, "chat_json", chat_json)
     return asked
 
 
@@ -1340,22 +1353,22 @@ def test_a_failed_summary_can_be_retried(
 ) -> None:
     import streamlit as st
 
-    import idea_assistant
-    from dashscope_client import ChatError
+    from cic_dashboard.llm import assistant
+    from cic_dashboard.llm.dashscope import ChatError
 
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
-    working = idea_assistant.chat_json
+    working = assistant.chat_json
 
     def down(instructions: str, prompt: str) -> dict:
         raise ChatError("sin red")
 
-    monkeypatch.setattr(idea_assistant, "chat_json", down)
+    monkeypatch.setattr(assistant, "chat_json", down)
     with caplog.at_level(logging.INFO, logger="cic"):
         open_first_profile(app)
     assert any("El modelo no respondió" in c.value for c in app.caption)
     assert "resumen con IA: falla del chat" in caplog.messages
-    monkeypatch.setattr(idea_assistant, "chat_json", working)
+    monkeypatch.setattr(assistant, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar el resumen").click().run()
     assert not app.exception, app.exception
     # En el navegador el diálogo sigue abierto; AppTest corre la página entera y lo cierra.
@@ -1368,7 +1381,7 @@ def touch_index() -> None:
     """Simula un índice reconstruido: misma ruta, otra fecha de modificación."""
     import os
 
-    import common
+    from cic_dashboard import common
 
     path = common.DATA / "title_embeddings.parquet"
     later = path.stat().st_mtime_ns + 1_000_000_000
@@ -1381,7 +1394,7 @@ def test_a_new_index_asks_the_ai_helpers_again(
 ) -> None:
     import streamlit as st
 
-    import idea_assistant
+    from cic_dashboard.llm import assistant
 
     asked: list[str] = []
 
@@ -1392,7 +1405,7 @@ def test_a_new_index_asks_the_ai_helpers_again(
         busqueda = "deep learning y redes neuronales"
         return {"sugerencias": [{"tema": "Redes neuronales", "busqueda": busqueda}]}
 
-    monkeypatch.setattr(idea_assistant, "chat_json", chat_json)
+    monkeypatch.setattr(assistant, "chat_json", chat_json)
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
     next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
@@ -1448,7 +1461,7 @@ def test_ai_helpers_do_not_take_search_slots(
 
     import streamlit as st
 
-    import idea_assistant
+    from cic_dashboard.llm import assistant
 
     asked: list[str] = []
 
@@ -1469,7 +1482,7 @@ def test_ai_helpers_do_not_take_search_slots(
         # Semaphore define __enter__ = acquire: hay que volver a enlazarlo con la nueva.
         __enter__ = acquire
 
-    monkeypatch.setattr(idea_assistant, "chat_json", chat_json)
+    monkeypatch.setattr(assistant, "chat_json", chat_json)
     # El semáforo se crea de nuevo, ya contando, en la próxima búsqueda.
     st.cache_resource.clear()
     st.cache_data.clear()
@@ -1486,7 +1499,7 @@ def test_ai_helpers_do_not_take_search_slots(
 @pytest.fixture
 def hidden_table(tables: dict[str, pl.DataFrame]) -> Iterator[Callable[[str], None]]:
     """Moves snapshot tables out of the fake data/ for one test, then puts them back."""
-    import common
+    from cic_dashboard import common
 
     moved: list[Path] = []
 
@@ -1509,7 +1522,7 @@ def test_home_runs_without_openalex(hidden_table: Callable[[str], None]) -> None
 
 
 def test_home_skips_facts_without_data(tables: dict[str, pl.DataFrame]) -> None:
-    import common
+    from cic_dashboard import common
 
     path = common.DATA / "person_pairs.parquet"
     original = pl.read_parquet(path)
@@ -1526,8 +1539,8 @@ def test_home_skips_facts_without_data(tables: dict[str, pl.DataFrame]) -> None:
 def test_a_stale_index_costs_no_quota(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import common
-    from search_limits import SearchLimiter
+    from cic_dashboard import common
+    from cic_dashboard.search.limits import SearchLimiter
 
     charged: list[str] = []
     monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append(client))
@@ -1545,13 +1558,13 @@ def test_a_ranking_bug_is_logged_not_blamed_on_dashscope(
 ) -> None:
     import streamlit as st
 
-    import semantic_search
+    from cic_dashboard.search import semantic
 
     def broken(*args: object, **kwargs: object) -> None:
         raise ValueError("a bug in grouping")
 
     st.cache_data.clear()
-    monkeypatch.setattr(semantic_search, "recommend", broken)
+    monkeypatch.setattr(semantic, "recommend", broken)
     with caplog.at_level(logging.INFO, logger="cic"):
         app = search_finder(open_page("encuentra"), "visión por computadora")
     # The visitor still gets the term search...
@@ -1569,7 +1582,7 @@ def test_a_repeated_idea_is_charged_once(
 ) -> None:
     import streamlit as st
 
-    from search_limits import SearchLimiter
+    from cic_dashboard.search.limits import SearchLimiter
 
     charged: list[str] = []
 
@@ -1592,8 +1605,8 @@ def test_a_repeated_idea_is_charged_once(
 def test_a_too_long_idea_costs_no_quota(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from dashscope_client import MAX_QUERY_CHARS
-    from search_limits import SearchLimiter
+    from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
+    from cic_dashboard.search.limits import SearchLimiter
 
     charged: list[str] = []
     monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append(client))

@@ -137,7 +137,7 @@ Antes de aprobarlo:
 ## Día a día
 
 - **Código:** fusionas el PR y apruebas el despliegue en *Actions*. Nada más.
-- **Datos:** `export.py`, `openalex.py` o `snii.py` en tu máquina, y luego `deploy/sync.sh`.
+- **Datos:** `cic-export`, `cic-openalex` o `cic-snii` en tu máquina, y luego `deploy/sync.sh`.
   La app relee las tablas sin reiniciar.
 - **Si cambia `compose.yaml` o `deploy/deploy.sh`:** después de fusionar,
   `deploy/sync.sh --config`.

@@ -2,8 +2,7 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from advisor import render_publishing_vs_supervising
-from common import (
+from cic_dashboard.common import (
     LABELS,
     ROLE_COLORS,
     ROLES,
@@ -12,6 +11,7 @@ from common import (
     load,
     show,
 )
+from cic_dashboard.ui.advisor_profile import render_publishing_vs_supervising
 
 people = load("people")
 roles = load("advisor_roles")
@@ -25,7 +25,7 @@ st.markdown(
 )
 
 st.page_link(
-    "views/perfil.py",
+    "ui/pages/profile.py",
     label="Ver el perfil de una persona",
     icon=":material/person_search:",
 )

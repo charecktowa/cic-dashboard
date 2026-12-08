@@ -5,8 +5,8 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from build_title_index import OUTPUT_NAME, build_title_index
-from dashscope_client import DIMENSION, MODEL
+from cic_dashboard.llm.dashscope import DIMENSION, MODEL
+from cic_pipeline.title_index import OUTPUT_NAME, build_title_index
 
 
 def test_build_title_index_embeds_unique_titles_and_keeps_relationships(

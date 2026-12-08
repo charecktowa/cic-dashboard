@@ -13,7 +13,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-import openalex
+from cic_pipeline import openalex
 
 
 @dataclass

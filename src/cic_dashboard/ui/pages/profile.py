@@ -1,7 +1,7 @@
 import streamlit as st
 
-from advisor import render_profile
-from common import footer, load, md_escape
+from cic_dashboard.common import footer, load, md_escape
+from cic_dashboard.ui.advisor_profile import render_profile
 
 st.title("Perfil de asesor")
 st.markdown(
@@ -25,8 +25,8 @@ if person is None:
         icon=":material/person_search:",
     )
     with st.container(horizontal=True, gap="small"):
-        st.page_link("views/asesores.py", label="Ir a Asesores", icon=":material/school:")
-        st.page_link("views/encuentra.py", label="Ir a Encuentra tu lab", icon=":material/explore:")
+        st.page_link("ui/pages/advisors.py", label="Ir a Asesores", icon=":material/school:")
+        st.page_link("ui/pages/finder.py", label="Ir a Encuentra tu lab", icon=":material/explore:")
 else:
     st.markdown(f"### {md_escape(person)}")
     render_profile(person)

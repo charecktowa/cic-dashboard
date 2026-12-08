@@ -7,9 +7,9 @@ palabras aparecen en títulos del CIC, y un resumen solo puede señalar una obra
 import re
 from dataclasses import dataclass
 
-import text
-from dashscope_client import chat_json
-from semantic_search import Corpus
+from cic_dashboard import text
+from cic_dashboard.llm.dashscope import chat_json
+from cic_dashboard.search.semantic import Corpus
 
 # Una sugerencia sirve si al menos un par de palabras suyo ("imágenes médicas") aparece en
 # MIN_TITLES títulos o más. Palabras sueltas no bastan: "análisis" o "desarrollo" están en
@@ -57,7 +57,7 @@ def known_words(label: str, corpus: Corpus) -> bool:
 def neighbor_areas(idea: str, missing: list[str], corpus: Corpus) -> list[Suggestion]:
     """Hasta MAX_SUGGESTIONS áreas cercanas a la idea que sí tienen trabajos en el catálogo.
 
-    Lanza dashscope_client.ChatError si el modelo no responde; una respuesta con otra forma,
+    Lanza dashscope.ChatError si el modelo no responde; una respuesta con otra forma,
     o sugerencias sin cobertura, simplemente no dan sugerencias.
     """
     answer = chat_json(
@@ -127,7 +127,7 @@ def advisor_summary(idea: str, person: str, works: list[str]) -> Summary | None:
     `works` son títulos tal como se le muestran al visitante ("Tesis · título (año)"), y se
     numeran desde 1. El resumen debe citar al menos una obra, y toda cita y la obra elegida
     deben ser números de la lista; si no, o si la respuesta tiene otra forma, None. Lanza
-    dashscope_client.ChatError si el modelo no responde.
+    dashscope.ChatError si el modelo no responde.
     """
     if not works:
         return None

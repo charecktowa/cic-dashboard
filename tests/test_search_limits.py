@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from search_limits import DAY, HOUR, SearchLimiter, client_key
+from cic_dashboard.search.limits import DAY, HOUR, SearchLimiter, client_key
 
 
 class Clock:

@@ -18,7 +18,7 @@ import pytest
 FAKE_DATA = Path(tempfile.mkdtemp(prefix="cic-data-"))
 os.environ["CIC_DATA_DIR"] = str(FAKE_DATA)
 
-import export  # noqa: E402
+from cic_pipeline import export  # noqa: E402
 
 YEAR = datetime.date.today().year
 TOPICS = {

@@ -1,4 +1,4 @@
-import text
+from cic_dashboard import text
 
 
 def test_words_drop_case_and_accents() -> None:

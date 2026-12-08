@@ -3,7 +3,7 @@
 Solo lee data/*.parquet, escrito por export.py. No se conecta a ninguna base de
 datos y todas las gráficas se construyen con conteos agregados.
 
-    uv run streamlit run app.py
+    uv run streamlit run src/cic_dashboard/app.py
 """
 
 import logging
@@ -29,15 +29,28 @@ def configure_logging() -> None:
 configure_logging()
 st.set_page_config(page_title="El CIC en datos", page_icon="🔭", layout="wide")
 
+# (file in ui/pages/, title, Material icon, public URL path). Files are named in English;
+# the URL paths keep the Spanish addresses, and every shared ?persona= link, as they were.
+PAGES = [
+    ("home", "Inicio", "home", None),
+    ("finder", "Encuentra tu lab", "explore", "encuentra"),
+    ("labs", "Laboratorios", "science", "laboratorios"),
+    ("advisors", "Asesores", "school", "asesores"),
+    ("profile", "Perfil de asesor", "person_search", "perfil"),
+    ("topics", "Temas", "trending_up", "temas"),
+    ("collaboration", "Colaboración", "hub", "colaboracion"),
+    ("production", "Producción", "article", "produccion"),
+    ("about", "Acerca de", "info", "acerca"),
+]
 pages = [
-    st.Page("views/inicio.py", title="Inicio", icon=":material/home:", default=True),
-    st.Page("views/encuentra.py", title="Encuentra tu lab", icon=":material/explore:"),
-    st.Page("views/laboratorios.py", title="Laboratorios", icon=":material/science:"),
-    st.Page("views/asesores.py", title="Asesores", icon=":material/school:"),
-    st.Page("views/perfil.py", title="Perfil de asesor", icon=":material/person_search:"),
-    st.Page("views/temas.py", title="Temas", icon=":material/trending_up:"),
-    st.Page("views/colaboracion.py", title="Colaboración", icon=":material/hub:"),
-    st.Page("views/produccion.py", title="Producción", icon=":material/article:"),
-    st.Page("views/acerca.py", title="Acerca de", icon=":material/info:"),
+    # The page without a URL path is the default one, served at "/".
+    st.Page(
+        f"ui/pages/{file}.py",
+        title=title,
+        icon=f":material/{icon}:",
+        url_path=url_path,
+        default=url_path is None,
+    )
+    for file, title, icon, url_path in PAGES
 ]
 st.navigation(pages, position="top").run()

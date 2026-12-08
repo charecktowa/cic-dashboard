@@ -2,8 +2,7 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from advisor import profile_link
-from common import (
+from cic_dashboard.common import (
     KIND_COLORS,
     LAB_METRICS,
     LABELS,
@@ -22,6 +21,7 @@ from common import (
     year_axis,
     year_range,
 )
+from cic_dashboard.ui.advisor_profile import profile_link
 
 lab_stats = load("lab_stats")
 outputs = load("outputs_by_year")

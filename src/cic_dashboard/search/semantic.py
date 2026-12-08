@@ -10,8 +10,8 @@ from typing import cast
 import numpy as np
 import polars as pl
 
-import text
-from dashscope_client import DIMENSION, MODEL
+from cic_dashboard import text
+from cic_dashboard.llm.dashscope import DIMENSION, MODEL
 
 EVIDENCE_LIMIT = 100
 # La profundidad de un asesor suma la relevancia de sus DEPTH obras más afines, la mejor
