@@ -6,11 +6,11 @@ from common import (
     ALL_LABS,
     BLUE,
     CORAL,
-    CURRENT_YEAR,
     KIND_COLORS,
     LABELS,
     OPENALEX_URL,
     TEAL,
+    current_year,
     explain,
     footer,
     lab_colors,
@@ -24,6 +24,8 @@ from common import (
     year_axis,
 )
 
+# Read on every rerun: the server outlives a New Year.
+this_year = current_year()
 outputs = load("outputs_by_year")
 lab_names = sorted(load("lab_stats")["lab"])
 CATALOG, OPENALEX = "Catálogo del CIC", "OpenAlex"
@@ -40,9 +42,7 @@ st.markdown(
 st.subheader("Productos por año")
 first_year = int(number(outputs["year"].min()))
 left, middle, right = st.columns([2, 2, 1])
-years = left.slider(
-    "Años", first_year, CURRENT_YEAR, (max(first_year, CURRENT_YEAR - 20), CURRENT_YEAR)
-)
+years = left.slider("Años", first_year, this_year, (max(first_year, this_year - 20), this_year))
 kinds = sorted(outputs["kind"].unique())
 picked_kinds = middle.multiselect("Tipo", kinds, default=kinds)
 split = right.segmented_control(
@@ -87,19 +87,19 @@ st.markdown(
 )
 race = (
     outputs.drop_nulls("lab")
-    .filter(pl.col("year").is_between(2000, CURRENT_YEAR))
+    .filter(pl.col("year").is_between(2000, this_year))
     .group_by("lab", "year")
     .agg(pl.sum("outputs"))
 )
 grid = (
     pl.DataFrame({"lab": lab_names})
-    .join(pl.DataFrame({"year": range(2000, CURRENT_YEAR + 1)}), how="cross")
+    .join(pl.DataFrame({"year": range(2000, this_year + 1)}), how="cross")
     .join(race.with_columns(pl.col("year").cast(pl.Int64)), on=["lab", "year"], how="left")
     .with_columns(pl.col("outputs").fill_null(0))
     .sort("lab", "year")
     .with_columns(total=pl.col("outputs").cum_sum().over("lab"))
 )
-order = grid.filter(pl.col("year") == CURRENT_YEAR).sort("total")["lab"].to_list()
+order = grid.filter(pl.col("year") == this_year).sort("total")["lab"].to_list()
 fig = px.bar(
     grid,
     x="total",

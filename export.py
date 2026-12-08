@@ -30,7 +30,8 @@ from lingua import Language, LanguageDetectorBuilder
 
 from text import is_content, words_expr
 
-OUT = Path(__file__).parent / "data"
+# Same override as the app and the other scripts.
+OUT = Path(os.environ.get("CIC_DATA_DIR", Path(__file__).parent / "data"))
 CURRENT_YEAR = datetime.date.today().year
 SIGNATURE_TERMS = 15
 # Los términos raros dicen poco y son lo más parecido a la huella de un solo título.

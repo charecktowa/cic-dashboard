@@ -1,7 +1,7 @@
 import streamlit as st
 
 from advisor import render_profile
-from common import footer, load
+from common import footer, load, md_escape
 
 st.title("Perfil de asesor")
 st.markdown(
@@ -28,6 +28,6 @@ if person is None:
         st.page_link("views/asesores.py", label="Ir a Asesores", icon=":material/school:")
         st.page_link("views/encuentra.py", label="Ir a Encuentra tu lab", icon=":material/explore:")
 else:
-    st.markdown(f"### {person}")
+    st.markdown(f"### {md_escape(person)}")
     render_profile(person)
 footer()

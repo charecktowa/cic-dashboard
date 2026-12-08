@@ -77,7 +77,11 @@ def match(people: list[str], roster: pl.DataFrame) -> tuple[pl.DataFrame, list[s
         if start is None:
             review.append(f"{person}: el registro no tiene fecha de inicio")
             continue
-        level = LEVELS[r["nivel"]]
+        level = LEVELS.get((r["nivel"] or "").strip())
+        if level is None:
+            # A level code this script does not know yet: flag it instead of aborting the run.
+            review.append(f"{person}: nivel desconocido en el padrón ({r['nivel']!r})")
+            continue
         found.append(
             {"person": person, "level": level, "start": start, "end": end if end else None}
         )

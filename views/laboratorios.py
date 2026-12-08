@@ -52,9 +52,9 @@ def snii_summary(members: list[str]) -> str | None:
 
 st.title("Laboratorios")
 st.markdown(
-    "El CIC tiene 15 laboratorios. Aquí puedes ordenarlos por distintas métricas, abrir el "
-    "perfil de cada uno y compararlos entre sí. Cada laboratorio conserva su color en todas "
-    "las gráficas."
+    f"El CIC tiene {lab_stats.height} laboratorios. Aquí puedes ordenarlos por distintas "
+    "métricas, abrir el perfil de cada uno y compararlos entre sí. Cada laboratorio "
+    "conserva su color en todas las gráficas."
 )
 
 # --- Ranking ----------------------------------------------------------------

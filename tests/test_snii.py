@@ -121,3 +121,13 @@ def test_cut_label_comes_from_the_file_name() -> None:
     assert snii.cut_label(Path("s191_snii_2s_2025.csv")) == "2.º semestre de 2025"
     with pytest.raises(SystemExit):
         snii.cut_label(Path("padron.csv"))
+
+
+def test_an_unknown_level_is_reviewed_instead_of_aborting() -> None:
+    found, review = snii.match(
+        ["Héctor Báez Medina", "Grigori Sidorov"],
+        roster(("Hector", "Baez", "Medina", "4"), ("Grigori", "Sidorov", "Sin Dato", "3")),
+    )
+    # One record with a new level code does not stop the other people from matching.
+    assert found.rows() == [("Grigori Sidorov", "Nivel III", 2024, 2027)]
+    assert review == ["Héctor Báez Medina: nivel desconocido en el padrón ('4')"]

@@ -15,7 +15,6 @@ import text
 
 # Las pruebas apuntan a una instantánea falsa con CIC_DATA_DIR.
 DATA = Path(os.environ.get("CIC_DATA_DIR", Path(__file__).parent / "data"))
-CURRENT_YEAR = datetime.date.today().year
 ROLES = ["Director 1", "Director 2", "Comité tutorial"]
 # Tonos intermedios: se leen igual sobre el fondo claro y sobre el oscuro.
 TEAL, BLUE, ORANGE, CORAL = "#2a9d8f", "#4a90d9", "#f4a261", "#e76f51"
@@ -133,6 +132,15 @@ LAB_METRICS = [
     "researchers",
     "outputs_per_researcher",
 ]
+
+
+def current_year() -> int:
+    """The calendar year right now.
+
+    A function, not a module constant: the server process lives for weeks, and a constant
+    read at import time would keep the old year after January 1st.
+    """
+    return datetime.date.today().year
 
 
 def load(name: str) -> pl.DataFrame:
@@ -455,10 +463,11 @@ def match(idea: str) -> tuple[list[str], pl.DataFrame, pl.DataFrame]:
 
 def rising_terms(window: int, min_titles: int) -> pl.DataFrame:
     """Cambio en la proporción de títulos con cada término entre dos ventanas."""
+    year = current_year()
     period = (
-        pl.when(pl.col("year") > CURRENT_YEAR - window)
+        pl.when(pl.col("year") > year - window)
         .then(pl.lit("recent"))
-        .when(pl.col("year") > CURRENT_YEAR - 2 * window)
+        .when(pl.col("year") > year - 2 * window)
         .then(pl.lit("before"))
     )
     sizes = dict(
@@ -517,6 +526,31 @@ def ratio(part: object, whole: object) -> float:
 def count_label(n: int, noun: str) -> str:
     """ "1 título", "2 títulos": el sustantivo concuerda con la cantidad."""
     return f"{n:,} {noun}" if n == 1 else f"{n:,} {noun}s"
+
+
+# Characters Markdown would interpret inside a name or a title.
+MARKDOWN_SPECIAL = str.maketrans({c: f"\\{c}" for c in "\\`*_{}[]<>()#+-.!|~"})
+DOI_PREFIX = "https://doi.org/"
+
+
+def md_escape(value: object) -> str:
+    """Text from the catalog or OpenAlex, safe to embed in `st.markdown`.
+
+    Without escaping, a title such as "*Deep* [learning](https://…)" would render as
+    formatting or as a link. Every third-party string that goes into Markdown passes here.
+    """
+    return str(value).translate(MARKDOWN_SPECIAL)
+
+
+def doi_link(doi: str | None) -> str | None:
+    """A Markdown "[DOI](…)" link, only for a real https://doi.org/ address.
+
+    The DOI comes from OpenAlex: anything else (another scheme or host) is not linked.
+    """
+    if not doi or not doi.startswith(DOI_PREFIX) or any(c.isspace() or c in "<>" for c in doi):
+        return None
+    # Angle brackets: DOIs such as 10.1016/0031-3203(95)00098-4 carry parentheses.
+    return f"[DOI](<{doi}>)"
 
 
 def fmt_share(value: float | None) -> str:
