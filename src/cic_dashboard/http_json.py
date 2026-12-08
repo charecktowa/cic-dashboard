@@ -1,0 +1,94 @@
+"""JSON over HTTPS with the standard library, retrying failures that usually pass.
+
+The DashScope client uses it. No URL, header or body ever goes into an HttpError: the URL
+may name a private resource and the headers carry the API key.
+"""
+
+import http.client
+import json
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
+from typing import Any
+
+# A 429 or a 5xx usually passes on its own; anything else (401, 400…) will not.
+RETRY_CODES = frozenset({429, 500, 502, 503, 504})
+# Seconds to wait before each retry; the last value repeats.
+BACKOFF = (1, 2, 4, 8)
+
+
+class HttpError(RuntimeError):
+    """A request without a usable JSON answer.
+
+    `status` is the HTTP status when the server answered; `code` the error code it put in
+    its JSON body, if any; `reason` the exception class when it did not answer at all.
+    """
+
+    def __init__(
+        self,
+        *,
+        status: int | None = None,
+        code: str | None = None,
+        reason: str | None = None,
+        transient: bool = False,
+    ) -> None:
+        super().__init__(f"HTTP {status}" if status is not None else reason)
+        self.status = status
+        self.code = code
+        self.reason = reason
+        self.transient = transient
+
+
+def post_json(
+    url: str, body: Mapping[str, Any], *, headers: Mapping[str, str], timeout: float
+) -> Any:
+    """One POST attempt with a JSON body; returns the decoded JSON answer."""
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={**headers, "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        transient = error.code in RETRY_CODES
+        raise HttpError(status=error.code, code=error_code(error), transient=transient) from None
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        # Whole families, not a list: OSError covers the network, timeouts and TLS
+        # (ssl.SSLError); HTTPException a broken or cut answer. The class name is enough to
+        # tell what happened, without its message. A ValueError is a body that is not JSON:
+        # retrying will not fix it.
+        reason = type(error).__name__
+        raise HttpError(reason=reason, transient=not isinstance(error, ValueError)) from None
+
+
+def error_code(error: urllib.error.HTTPError) -> str | None:
+    """The "code" field of an error body, such as "InvalidApiKey", if it can be read.
+
+    Only the code is kept: the rest of the body may repeat parts of the request.
+    """
+    try:
+        body = json.loads(error.read())
+    except (ValueError, AttributeError, OSError, http.client.HTTPException):
+        # Reading the body can fail too, if the connection is cut.
+        return None
+    code = body.get("code") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and code else None
+
+
+def with_retries[T](
+    call: Callable[[], T], *, retries: int, sleep: Callable[[float], object] | None = None
+) -> T:
+    """`call()`, tried again up to `retries` times while it fails with a transient HttpError."""
+    attempt = 0
+    while True:
+        try:
+            return call()
+        except HttpError as error:
+            if not error.transient or attempt == retries:
+                raise
+            (sleep or time.sleep)(BACKOFF[min(attempt, len(BACKOFF) - 1)])
+            attempt += 1

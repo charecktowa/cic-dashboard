@@ -19,12 +19,10 @@ from cic_dashboard.llm.assistant import Suggestion, Summary, advisor_summary, ne
 from cic_dashboard.llm.dashscope import (
     MAX_QUERY_CHARS,
     MAX_RERANK_DOCUMENTS,
-    ChatError,
-    EmbeddingError,
+    DashScopeClient,
+    DashScopeError,
     RerankError,
-    embed_query,
     is_configured,
-    rerank_titles,
 )
 from cic_dashboard.search.limits import SEARCHES_AT_ONCE, SearchLimiter, client_key
 from cic_dashboard.search.semantic import (
@@ -112,14 +110,14 @@ def charge() -> None:
 def cached_query_embedding(query: str) -> list[float]:
     """Evita repetir la llamada externa si Streamlit vuelve a ejecutar la página."""
     charge()
-    return embed_query(query)
+    return DashScopeClient.from_env().embed_query(query)
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
     """Evita repetir el reranking cuando Streamlit vuelve a ejecutar la página."""
     charge()
-    return rerank_titles(query, titles)
+    return DashScopeClient.from_env().rerank_titles(query, titles)
 
 
 INDEX_PATH = table_path("title_embeddings")
@@ -334,7 +332,8 @@ def run_search(query: str) -> Results:
         return term_results(
             query, [("info", info, ":material/hourglass_top:")], f"tope ({exceeded.reason})"
         )
-    except EmbeddingError:
+    except DashScopeError:
+        # Embedding failed, or the key went missing: RerankError was handled above.
         return semantic_failure(query, "falla de DashScope")
     except ValueError:
         # Not a provider failure: a bug in ranking or grouping. Logged with its traceback so
@@ -360,7 +359,8 @@ def run_search(query: str) -> Results:
 def cached_neighbors(query: str, uncovered: tuple[str, ...], version: int) -> list[Suggestion]:
     """Las áreas vecinas de una idea; `version` las renueva si cambia el índice."""
     charge()
-    return neighbor_areas(query, list(uncovered), title_index(version).corpus)
+    chat = DashScopeClient.from_env().chat_json
+    return neighbor_areas(chat, query, list(uncovered), title_index(version).corpus)
 
 
 def suggest_neighbors(results: Results) -> None:
@@ -387,7 +387,7 @@ def suggest_neighbors(results: Results) -> None:
         message = f"{LIMIT_MESSAGES[exceeded.reason]}; intenta más tarde"
         st.session_state["neighbors_failure"] = (asked, message)
         return
-    except ChatError:
+    except DashScopeError:
         log.info("áreas cercanas: falla del chat")
         st.session_state["neighbors_failure"] = (asked, UNAVAILABLE)
         return
@@ -399,7 +399,7 @@ def suggest_neighbors(results: Results) -> None:
 def cached_summary(query: str, person: str, works: tuple[str, ...]) -> Summary | None:
     """El resumen de por qué una persona encaja con una idea, una vez por idea y persona."""
     charge()
-    return advisor_summary(query, person, list(works))
+    return advisor_summary(DashScopeClient.from_env().chat_json, query, person, list(works))
 
 
 def forget_summary(key: tuple[str, str, int | None]) -> None:
@@ -444,7 +444,7 @@ def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
         except QuotaExceededError as exceeded:
             log.info("resumen con IA: tope (%s)", exceeded.reason)
             stored[key] = Failure(f"{LIMIT_MESSAGES[exceeded.reason]}; intenta más tarde")
-        except ChatError:
+        except DashScopeError:
             log.info("resumen con IA: falla del chat")
             stored[key] = Failure(UNAVAILABLE)
     summary = stored[key]

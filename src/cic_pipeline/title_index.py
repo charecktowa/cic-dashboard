@@ -13,7 +13,7 @@ from pathlib import Path
 
 import polars as pl
 
-from cic_dashboard.llm.dashscope import DIMENSION, MAX_BATCH_SIZE, MODEL, embed_texts
+from cic_dashboard.llm.dashscope import DIMENSION, MAX_BATCH_SIZE, MODEL, DashScopeClient
 from cic_pipeline.title_documents import DATA, collect_title_documents
 
 OUTPUT_NAME = "title_embeddings.parquet"
@@ -21,12 +21,20 @@ MAX_CONCURRENT_REQUESTS = 4
 EmbeddingBatch = Callable[[list[str]], list[list[float]]]
 
 
+def nothing_to_embed(texts: list[str]) -> list[list[float]]:
+    """Stands in for DashScope when every title already has a vector: never called."""
+    return [[] for _ in texts]
+
+
 def build_title_index(
     data_dir: Path = DATA,
     *,
-    embed_batch: EmbeddingBatch = embed_texts,
+    embed_batch: EmbeddingBatch | None = None,
 ) -> pl.DataFrame:
-    """Vectoriza títulos únicos y publica la tabla sin dejar archivos parciales."""
+    """Vectoriza títulos únicos y publica la tabla sin dejar archivos parciales.
+
+    Sin `embed_batch`, DashScope con la llave del entorno (MissingKeyError si no hay).
+    """
     documents = collect_title_documents(data_dir)
     if documents.is_empty():
         raise ValueError("No hay títulos públicos para indexar")
@@ -54,9 +62,13 @@ def build_title_index(
     batches = [
         missing[start : start + MAX_BATCH_SIZE] for start in range(0, len(missing), MAX_BATCH_SIZE)
     ]
+    # The key is only needed when some title has no stored vector yet.
+    embed: EmbeddingBatch = embed_batch or (
+        DashScopeClient.from_env().embed_texts if batches else nothing_to_embed
+    )
 
     def run_batch(batch: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], list[list[float]]]:
-        batch_vectors = embed_batch([title for _, title in batch])
+        batch_vectors = embed([title for _, title in batch])
         if len(batch_vectors) != len(batch):
             raise ValueError("El proveedor devolvió una cantidad inesperada de vectores")
         return batch, batch_vectors

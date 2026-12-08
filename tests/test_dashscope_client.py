@@ -1,4 +1,4 @@
-"""El adaptador valida la llamada y la respuesta sin acceder a la red."""
+"""El cliente valida la llamada y la respuesta sin acceder a la red."""
 
 import email.message
 import http.client
@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import ssl
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -18,7 +19,7 @@ KEY = "secret-for-test"
 
 
 class FakePost:
-    """Reemplaza dashscope.post: anota cada llamada y responde lo que se le pida."""
+    """Reemplaza DashScopeClient.post: anota cada llamada y responde lo que se le pida."""
 
     def __init__(self, reply: dict[str, Any] | Exception) -> None:
         self.reply = reply
@@ -28,14 +29,14 @@ class FakePost:
 
     def __call__(
         self,
+        client: dashscope.DashScopeClient,
         path: str,
         body: dict[str, Any],
-        api_key: str,
         *,
         retries: int = 0,
         base: str = dashscope.BASE_URL,
     ) -> dict[str, Any]:
-        self.calls.append((path, body, api_key))
+        self.calls.append((path, body, client._api_key))
         self.retries.append(retries)
         self.bases.append(base)
         if isinstance(self.reply, Exception):
@@ -58,16 +59,23 @@ def vector(value: float = 0.25) -> list[float]:
     return [value] * dashscope.DIMENSION
 
 
+CLIENT = dashscope.DashScopeClient(KEY)
+
+
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> FakePost:
-    monkeypatch.setenv("DASHSCOPE_API_KEY", KEY)
     fake = FakePost(embeddings([vector()]))
-    monkeypatch.setattr(dashscope, "post", fake)
+    # A plain function on the class receives the client as its first argument, like `self`.
+    monkeypatch.setattr(
+        dashscope.DashScopeClient,
+        "post",
+        lambda client, *args, **kwargs: fake(client, *args, **kwargs),
+    )
     return fake
 
 
 def test_embed_documents_uses_server_key_and_document_mode(api: FakePost) -> None:
-    assert dashscope.embed_texts(["título de tesis"]) == [vector()]
+    assert CLIENT.embed_texts(["título de tesis"]) == [vector()]
     ((path, body, key),) = api.calls
     assert key == KEY
     assert path == "services/embeddings/text-embedding/text-embedding"
@@ -77,7 +85,7 @@ def test_embed_documents_uses_server_key_and_document_mode(api: FakePost) -> Non
 
 
 def test_embed_query_uses_query_mode_and_instruction(api: FakePost) -> None:
-    assert dashscope.embed_query("idea de tesis") == vector()
+    assert CLIENT.embed_query("idea de tesis") == vector()
     parameters = api.calls[0][1]["parameters"]
     assert parameters["text_type"] == "query"
     assert parameters["instruct"] == dashscope.QUERY_INSTRUCTION
@@ -85,35 +93,25 @@ def test_embed_query_uses_query_mode_and_instruction(api: FakePost) -> None:
 
 def test_embed_texts_keeps_the_order_of_the_texts(api: FakePost) -> None:
     api.reply = embeddings([vector(0.1), vector(0.2)])
-    assert dashscope.embed_texts(["a", "b"]) == [vector(0.1), vector(0.2)]
+    assert CLIENT.embed_texts(["a", "b"]) == [vector(0.1), vector(0.2)]
 
 
-def test_embed_texts_skips_api_for_empty_batch(
-    api: FakePost, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("DASHSCOPE_API_KEY")
-    assert dashscope.embed_texts([]) == []
+def test_embed_texts_skips_api_for_empty_batch(api: FakePost) -> None:
+    assert CLIENT.embed_texts([]) == []
     assert not api.calls
 
 
 @pytest.mark.parametrize("texts", [[" "], ["ok"] * (dashscope.MAX_BATCH_SIZE + 1)])
 def test_embed_texts_rejects_invalid_batch(api: FakePost, texts: list[str]) -> None:
     with pytest.raises(ValueError):
-        dashscope.embed_texts(texts)
-    assert not api.calls
-
-
-def test_embed_texts_requires_api_key(api: FakePost, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("DASHSCOPE_API_KEY")
-    with pytest.raises(dashscope.EmbeddingError, match="DASHSCOPE_API_KEY"):
-        dashscope.embed_texts(["título"])
+        CLIENT.embed_texts(texts)
     assert not api.calls
 
 
 def test_embed_texts_turns_api_errors_into_embedding_errors(api: FakePost) -> None:
     api.reply = dashscope.ApiError("DashScope respondió con HTTP 401 (InvalidApiKey)")
     with pytest.raises(dashscope.EmbeddingError, match="InvalidApiKey"):
-        dashscope.embed_texts(["título"])
+        CLIENT.embed_texts(["título"])
 
 
 @pytest.mark.parametrize(
@@ -133,13 +131,13 @@ def test_embed_texts_turns_api_errors_into_embedding_errors(api: FakePost) -> No
 def test_embed_texts_rejects_malformed_replies(api: FakePost, reply: dict[str, Any]) -> None:
     api.reply = reply
     with pytest.raises(dashscope.EmbeddingError):
-        dashscope.embed_texts(["título"])
+        CLIENT.embed_texts(["título"])
 
 
 def test_rerank_titles_uses_server_key_and_preserves_api_order(api: FakePost) -> None:
     expected = [(1, 0.9), (0, 0.4)]
     api.reply = reranked(expected)
-    assert dashscope.rerank_titles("idea de tesis", ["título A", "título B"]) == expected
+    assert CLIENT.rerank_titles("idea de tesis", ["título A", "título B"]) == expected
     ((path, body, key),) = api.calls
     assert key == KEY
     assert path == "services/rerank/text-rerank/text-rerank"
@@ -151,23 +149,16 @@ def test_rerank_titles_uses_server_key_and_preserves_api_order(api: FakePost) ->
 
 def test_rerank_titles_validates_document_limit_and_response(api: FakePost) -> None:
     with pytest.raises(ValueError):
-        dashscope.rerank_titles("idea", ["título"] * (dashscope.MAX_RERANK_DOCUMENTS + 1))
+        CLIENT.rerank_titles("idea", ["título"] * (dashscope.MAX_RERANK_DOCUMENTS + 1))
     assert not api.calls
 
     api.reply = reranked([(0, 0.5), (0, 0.4)])
     with pytest.raises(dashscope.RerankError, match="duplicados"):
-        dashscope.rerank_titles("idea", ["título A", "título B"])
+        CLIENT.rerank_titles("idea", ["título A", "título B"])
 
     api.reply = {"output": {"results": ["no es un objeto", "tampoco"]}}
     with pytest.raises(dashscope.RerankError, match="ranking inválido"):
-        dashscope.rerank_titles("idea", ["título A", "título B"])
-
-
-def test_rerank_titles_requires_api_key(api: FakePost, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("DASHSCOPE_API_KEY")
-    with pytest.raises(dashscope.RerankError, match="DASHSCOPE_API_KEY"):
-        dashscope.rerank_titles("idea", ["título"])
-    assert not api.calls
+        CLIENT.rerank_titles("idea", ["título A", "título B"])
 
 
 # --- post(): la única función que toca la red --------------------------------
@@ -187,7 +178,7 @@ def test_post_sends_the_key_in_a_header_not_the_url(monkeypatch: pytest.MonkeyPa
         return io.BytesIO(b'{"output": {}}')
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    assert dashscope.post("services/x", {"model": "m"}, KEY) == {"output": {}}
+    assert dashscope.DashScopeClient(KEY).post("services/x", {"model": "m"}) == {"output": {}}
     ((request, timeout),) = sent
     assert request.full_url == f"{dashscope.BASE_URL}/services/x"
     assert request.get_method() == "POST"
@@ -226,7 +217,7 @@ def test_post_reports_failures_without_the_key(
         caplog.at_level(logging.WARNING, logger="cic.dashscope"),
         pytest.raises(dashscope.ApiError) as error,
     ):
-        dashscope.post("services/x", {"input": {"texts": ["idea privada"]}}, KEY)
+        dashscope.DashScopeClient(KEY).post("services/x", {"input": {"texts": ["idea privada"]}})
     assert message in str(error.value)
     assert KEY not in str(error.value)
     # La falla queda en el log del servidor, sin la llave ni el contenido de la petición.
@@ -238,10 +229,10 @@ def test_post_reports_failures_without_the_key(
 
 
 def test_only_index_titles_are_retried(api: FakePost) -> None:
-    dashscope.embed_texts(["título de tesis"])
-    dashscope.embed_query("idea de tesis")
+    CLIENT.embed_texts(["título de tesis"])
+    CLIENT.embed_query("idea de tesis")
     # Los títulos del índice esperan y reintentan; la idea de un visitante, no.
-    assert api.retries == [len(dashscope.BACKOFF), 0]
+    assert api.retries == [dashscope.DOCUMENT_RETRIES, 0]
 
 
 def scripted_urlopen(
@@ -249,7 +240,7 @@ def scripted_urlopen(
 ) -> list[float]:
     """urlopen responde en orden; devuelve las esperas que pidió post()."""
     waits: list[float] = []
-    monkeypatch.setattr(dashscope.time, "sleep", waits.append)
+    monkeypatch.setattr(time, "sleep", waits.append)
 
     def urlopen(request: urllib.request.Request, timeout: float) -> io.BytesIO:
         reply = replies.pop(0)
@@ -266,21 +257,21 @@ def test_post_retries_passing_failures_with_backoff(monkeypatch: pytest.MonkeyPa
         monkeypatch,
         [http_error(429, b"{}"), urllib.error.URLError("sin red"), b'{"output": {}}'],
     )
-    assert dashscope.post("services/x", {}, KEY, retries=4) == {"output": {}}
+    assert dashscope.DashScopeClient(KEY).post("services/x", {}, retries=4) == {"output": {}}
     assert waits == [1, 2]
 
 
 def test_post_does_not_retry_a_rejected_key(monkeypatch: pytest.MonkeyPatch) -> None:
     waits = scripted_urlopen(monkeypatch, [http_error(401, b'{"code": "InvalidApiKey"}')])
     with pytest.raises(dashscope.ApiError, match="InvalidApiKey"):
-        dashscope.post("services/x", {}, KEY, retries=4)
+        dashscope.DashScopeClient(KEY).post("services/x", {}, retries=4)
     assert waits == []
 
 
 def test_post_gives_up_after_the_last_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     waits = scripted_urlopen(monkeypatch, [http_error(503, b"{}")] * 3)
     with pytest.raises(dashscope.ApiError, match="HTTP 503"):
-        dashscope.post("services/x", {}, KEY, retries=2)
+        dashscope.DashScopeClient(KEY).post("services/x", {}, retries=2)
     assert waits == [1, 2]
 
 
@@ -294,7 +285,7 @@ def test_embed_texts_rejects_repeated_indices_instead_of_crossing_vectors(api: F
         }
     }
     with pytest.raises(dashscope.EmbeddingError, match="índice válido"):
-        dashscope.embed_texts(["a", "b"])
+        CLIENT.embed_texts(["a", "b"])
 
 
 class BrokenBody(io.BytesIO):
@@ -310,7 +301,7 @@ def test_post_survives_an_error_body_that_cannot_be_read(monkeypatch: pytest.Mon
     )
     scripted_urlopen(monkeypatch, [failure])
     with pytest.raises(dashscope.ApiError, match=r"HTTP 503 \(sin código\)"):
-        dashscope.post("services/x", {}, KEY)
+        dashscope.DashScopeClient(KEY).post("services/x", {})
 
 
 def chat_reply(content: str) -> dict[str, Any]:
@@ -319,7 +310,7 @@ def chat_reply(content: str) -> dict[str, Any]:
 
 def test_chat_json_asks_flash_for_json_without_thinking(api: FakePost) -> None:
     api.reply = chat_reply('{"resumen": "Trabaja visión por computadora."}')
-    answer = dashscope.chat_json("Responde en JSON.", "Idea: robots")
+    answer = CLIENT.chat_json("Responde en JSON.", "Idea: robots")
     assert answer == {"resumen": "Trabaja visión por computadora."}
     ((path, body, key),) = api.calls
     assert (path, key, api.bases) == ("chat/completions", KEY, [dashscope.CHAT_URL])
@@ -342,7 +333,7 @@ def test_chat_json_rejects_anything_but_a_json_object(
         pytest.raises(dashscope.ChatError),
         caplog.at_level(logging.WARNING, logger="cic.dashscope"),
     ):
-        dashscope.chat_json("Responde en JSON.", "Idea")
+        CLIENT.chat_json("Responde en JSON.", "Idea")
     # Cada rechazo queda en el log: un modelo que responde mal no falla en silencio.
     assert "El chat no devolvió" in caplog.text
 
@@ -350,14 +341,7 @@ def test_chat_json_rejects_anything_but_a_json_object(
 def test_chat_json_turns_api_errors_into_chat_errors(api: FakePost) -> None:
     api.reply = dashscope.ApiError("DashScope respondió con HTTP 429 (Throttling)")
     with pytest.raises(dashscope.ChatError, match="429"):
-        dashscope.chat_json("Responde en JSON.", "Idea")
-
-
-def test_chat_json_requires_api_key(api: FakePost, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("DASHSCOPE_API_KEY")
-    with pytest.raises(dashscope.ChatError, match="DASHSCOPE_API_KEY"):
-        dashscope.chat_json("Responde en JSON.", "Idea")
-    assert not api.calls
+        CLIENT.chat_json("Responde en JSON.", "Idea")
 
 
 def test_post_can_reach_the_chat_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -368,5 +352,29 @@ def test_post_can_reach_the_chat_endpoint(monkeypatch: pytest.MonkeyPatch) -> No
         return io.BytesIO(b"{}")
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    dashscope.post("chat/completions", {}, KEY, base=dashscope.CHAT_URL)
+    dashscope.DashScopeClient(KEY).post("chat/completions", {}, base=dashscope.CHAT_URL)
     assert sent == [f"{dashscope.HOST}/compatible-mode/v1/chat/completions"]
+
+
+def test_the_key_comes_from_the_server_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    assert not dashscope.is_configured()
+    # Sin llave no hay cliente, y la falla es una más de DashScope para quien llama.
+    with pytest.raises(dashscope.MissingKeyError, match="DASHSCOPE_API_KEY"):
+        dashscope.DashScopeClient.from_env()
+    assert issubclass(dashscope.MissingKeyError, dashscope.DashScopeError)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", f"  {KEY}\n")
+    assert dashscope.is_configured()
+    assert dashscope.DashScopeClient.from_env()._api_key == KEY
+
+
+def test_the_client_never_shows_its_key() -> None:
+    assert KEY not in repr(CLIENT)
+    assert KEY not in str(CLIENT)
+
+
+@pytest.mark.parametrize(
+    "error", [dashscope.EmbeddingError, dashscope.RerankError, dashscope.ChatError]
+)
+def test_every_failure_is_a_dashscope_error(error: type[Exception]) -> None:
+    assert issubclass(error, dashscope.DashScopeError)

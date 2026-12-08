@@ -1,4 +1,4 @@
-"""Where the app and the offline scripts find the data snapshot."""
+"""Server settings read from the environment: the data snapshot, the year, the API key."""
 
 import datetime
 import os
@@ -25,3 +25,8 @@ def current_year() -> int:
     read at import time would keep the old year after January 1st.
     """
     return datetime.date.today().year
+
+
+def dashscope_api_key() -> str | None:
+    """The DashScope key from the server environment; None when it is not set."""
+    return os.environ.get("DASHSCOPE_API_KEY", "").strip() or None

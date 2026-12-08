@@ -926,8 +926,8 @@ def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
         return [(i, 1.0 - i / 1000) for i in range(len(titles))]
 
     monkeypatch.setenv("DASHSCOPE_API_KEY", "llave-de-prueba")
-    monkeypatch.setattr(dashscope, "embed_query", embed)
-    monkeypatch.setattr(dashscope, "rerank_titles", rerank)
+    monkeypatch.setattr(dashscope.DashScopeClient, "embed_query", staticmethod(embed))
+    monkeypatch.setattr(dashscope.DashScopeClient, "rerank_titles", staticmethod(rerank))
     yield calls
     path.unlink()
 
@@ -1149,7 +1149,7 @@ def test_finder_lists_up_to_five_related_works(
 @pytest.fixture
 def neighbor_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Un chat falso que propone un área con trabajos en el catálogo falso y otra sin ellos."""
-    from cic_dashboard.llm import assistant
+    from cic_dashboard.llm.dashscope import DashScopeClient
 
     asked: list[str] = []
 
@@ -1162,7 +1162,7 @@ def neighbor_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             ]
         }
 
-    monkeypatch.setattr(assistant, "chat_json", chat_json)
+    monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(chat_json))
     return asked
 
 
@@ -1229,23 +1229,22 @@ def test_a_failed_neighbor_request_can_be_retried(
 ) -> None:
     import streamlit as st
 
-    from cic_dashboard.llm import assistant
-    from cic_dashboard.llm.dashscope import ChatError
+    from cic_dashboard.llm.dashscope import ChatError, DashScopeClient
 
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
-    working = assistant.chat_json
+    working = vars(DashScopeClient)["chat_json"]
 
     def down(instructions: str, prompt: str) -> dict:
         raise ChatError("sin red")
 
-    monkeypatch.setattr(assistant, "chat_json", down)
+    monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(down))
     with caplog.at_level(logging.INFO, logger="cic"):
         next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     assert not app.exception, app.exception
     assert any("El modelo no respondió" in i.value for i in app.info)
     assert "áreas cercanas: falla del chat" in caplog.messages
-    monkeypatch.setattr(assistant, "chat_json", working)
+    monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar").click().run()
     assert [b.label for b in app.button if str(b.key).startswith("neighbor-")]
 
@@ -1253,7 +1252,7 @@ def test_a_failed_neighbor_request_can_be_retried(
 @pytest.fixture
 def summary_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Un chat falso que resume y elige la primera obra de la lista que recibe."""
-    from cic_dashboard.llm import assistant
+    from cic_dashboard.llm.dashscope import DashScopeClient
 
     asked: list[str] = []
 
@@ -1261,7 +1260,7 @@ def summary_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         asked.append(prompt)
         return {"resumen": "Trabaja temas cercanos a tu idea [1].", "obra": 1}
 
-    monkeypatch.setattr(assistant, "chat_json", chat_json)
+    monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(chat_json))
     return asked
 
 
@@ -1313,22 +1312,21 @@ def test_a_failed_summary_can_be_retried(
 ) -> None:
     import streamlit as st
 
-    from cic_dashboard.llm import assistant
-    from cic_dashboard.llm.dashscope import ChatError
+    from cic_dashboard.llm.dashscope import ChatError, DashScopeClient
 
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
-    working = assistant.chat_json
+    working = vars(DashScopeClient)["chat_json"]
 
     def down(instructions: str, prompt: str) -> dict:
         raise ChatError("sin red")
 
-    monkeypatch.setattr(assistant, "chat_json", down)
+    monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(down))
     with caplog.at_level(logging.INFO, logger="cic"):
         open_first_profile(app)
     assert any("El modelo no respondió" in c.value for c in app.caption)
     assert "resumen con IA: falla del chat" in caplog.messages
-    monkeypatch.setattr(assistant, "chat_json", working)
+    monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar el resumen").click().run()
     assert not app.exception, app.exception
     # En el navegador el diálogo sigue abierto; AppTest corre la página entera y lo cierra.
@@ -1352,7 +1350,7 @@ def test_a_new_index_asks_the_ai_helpers_again(
 ) -> None:
     import streamlit as st
 
-    from cic_dashboard.llm import assistant
+    from cic_dashboard.llm.dashscope import DashScopeClient
 
     asked: list[str] = []
 
@@ -1363,7 +1361,7 @@ def test_a_new_index_asks_the_ai_helpers_again(
         busqueda = "deep learning y redes neuronales"
         return {"sugerencias": [{"tema": "Redes neuronales", "busqueda": busqueda}]}
 
-    monkeypatch.setattr(assistant, "chat_json", chat_json)
+    monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(chat_json))
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
     next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
@@ -1419,7 +1417,7 @@ def test_ai_helpers_do_not_take_search_slots(
 
     import streamlit as st
 
-    from cic_dashboard.llm import assistant
+    from cic_dashboard.llm.dashscope import DashScopeClient
 
     asked: list[str] = []
 
@@ -1440,7 +1438,7 @@ def test_ai_helpers_do_not_take_search_slots(
         # Semaphore define __enter__ = acquire: hay que volver a enlazarlo con la nueva.
         __enter__ = acquire
 
-    monkeypatch.setattr(assistant, "chat_json", chat_json)
+    monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(chat_json))
     # El semáforo se crea de nuevo, ya contando, en la próxima búsqueda.
     st.cache_resource.clear()
     st.cache_data.clear()
