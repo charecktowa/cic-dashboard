@@ -30,7 +30,9 @@ from lingua import Language, LanguageDetectorBuilder
 
 from text import is_content, words_expr
 
-OUT = Path(__file__).parent / "data"
+# Same override as the app and the other scripts.
+# An empty value counts as unset: Path("") would be the working directory.
+OUT = Path(os.environ.get("CIC_DATA_DIR") or Path(__file__).parent / "data")
 CURRENT_YEAR = datetime.date.today().year
 SIGNATURE_TERMS = 15
 # Los términos raros dicen poco y son lo más parecido a la huella de un solo título.
@@ -817,6 +819,9 @@ def main() -> None:
     for name, frame in tables.items():
         print(f"{name:>18}: {frame.height:>7,} filas")
     print(f"Instantánea escrita en {OUT} ({datetime.date.today()})")
+    if OUT.resolve() != (Path(__file__).parent / "data").resolve():
+        # deploy/sync.sh publishes data/ only: say so before someone syncs the old snapshot.
+        print(f"Aviso: CIC_DATA_DIR apunta a {OUT}; deploy/sync.sh publica data/, no esta carpeta.")
 
 
 if __name__ == "__main__":

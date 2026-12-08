@@ -5,10 +5,10 @@ import streamlit as st
 import text
 from common import (
     CORAL,
-    CURRENT_YEAR,
     LABELS,
     LANGUAGE_COLORS,
     TEAL,
+    current_year,
     explain,
     footer,
     load,
@@ -18,6 +18,8 @@ from common import (
     show,
 )
 
+# Read on every rerun: the server outlives a New Year.
+this_year = current_year()
 term_year, term_lab = load("term_year"), load("term_lab")
 ALL_THESES = "Todas"
 SUGGESTIONS = {
@@ -127,8 +129,8 @@ left, right, note = st.columns([2, 2, 1])
 window = left.slider("Ventana (años)", 2, 8, 4)
 min_titles = right.slider("Mínimo de títulos", 3, 30, 8)
 note.markdown(
-    f"Ventana reciente: **{CURRENT_YEAR - window + 1}–{CURRENT_YEAR}**  \n"
-    f"Anterior: **{CURRENT_YEAR - 2 * window + 1}–{CURRENT_YEAR - window}**"
+    f"Ventana reciente: **{this_year - window + 1}–{this_year}**  \n"
+    f"Anterior: **{this_year - 2 * window + 1}–{this_year - window}**"
 )
 rising = rising_terms(window, min_titles)
 shown = (
@@ -218,7 +220,7 @@ with right:
 
 by_year = (
     language.drop_nulls("year")
-    .filter(pl.col("year").is_between(CURRENT_YEAR - 25, CURRENT_YEAR) & (pl.col("titles") >= 5))
+    .filter(pl.col("year").is_between(this_year - 25, this_year) & (pl.col("titles") >= 5))
     .with_columns(share=pl.col("english") / pl.col("titles"))
     .sort("year")
 )

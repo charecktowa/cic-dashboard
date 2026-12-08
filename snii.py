@@ -18,7 +18,8 @@ import polars as pl
 
 from text import words
 
-DATA = Path(os.environ.get("CIC_DATA_DIR", Path(__file__).parent / "data"))
+# An empty value counts as unset: Path("") would be the working directory.
+DATA = Path(os.environ.get("CIC_DATA_DIR") or Path(__file__).parent / "data")
 
 IPN = "Instituto Politecnico Nacional"
 LEVELS = {"C": "Candidato", "1": "Nivel I", "2": "Nivel II", "3": "Nivel III", "E": "Emérito"}
@@ -51,39 +52,69 @@ def match(people: list[str], roster: pl.DataFrame) -> tuple[pl.DataFrame, list[s
     inicio. Quien no aparece no queda en la tabla: el tablero nunca dice que alguien no está
     en el SNII.
     """
-    ipn = roster.filter(pl.col("institucion_acreditacion_comision") == IPN)
-    records = [
-        (set(words(f"{r['nombre']} {r['apellido1']} {r['apellido2'] or ''}")) - FILLER, r)
-        for r in ipn.iter_rows(named=True)
-    ]
+    records = roster_names(roster)
     claims: dict[str, list[tuple[str, dict]]] = {}
     review = []
     for person in people:
-        name = set(words(person))
-        exact = [r for record, r in records if record == name]
-        partial = [r for record, r in records if name < record]
-        if len(exact) == 1:
-            claims.setdefault(exact[0]["cvu"], []).append((person, exact[0]))
-        elif exact:
-            review.append(f"{person}: varios registros con el mismo nombre")
-        elif partial:
-            review.append(f"{person}: solo hay nombres más largos en el padrón")
+        record, problem = find_record(person, records)
+        if record is not None:
+            claims.setdefault(record["cvu"], []).append((person, record))
+        elif problem:
+            review.append(f"{person}: {problem}")
     found = []
     for claimants in claims.values():
         if len(claimants) > 1:
             review += [f"{person}: el mismo registro que otra persona" for person, _ in claimants]
             continue
-        ((person, r),) = claimants
-        start, end = year(r["inicio_vigencia"]), year(r["fin_vigencia"])
-        if start is None:
-            review.append(f"{person}: el registro no tiene fecha de inicio")
-            continue
-        level = LEVELS[r["nivel"]]
-        found.append(
-            {"person": person, "level": level, "start": start, "end": end if end else None}
-        )
+        ((person, record),) = claimants
+        row, problem = published_row(person, record)
+        if row is None:
+            review.append(f"{person}: {problem}")
+        else:
+            found.append(row)
     schema = {"person": pl.String, "level": pl.String, "start": pl.Int32, "end": pl.Int32}
     return pl.DataFrame(found, schema=schema), review
+
+
+Record = tuple[set[str], dict]
+
+
+def roster_names(roster: pl.DataFrame) -> list[Record]:
+    """Each IPN record with the words of its full name, without accents or "Sin Dato"."""
+    ipn = roster.filter(pl.col("institucion_acreditacion_comision") == IPN)
+    return [
+        (set(words(f"{r['nombre']} {r['apellido1']} {r['apellido2'] or ''}")) - FILLER, r)
+        for r in ipn.iter_rows(named=True)
+    ]
+
+
+def find_record(person: str, records: list[Record]) -> tuple[dict | None, str | None]:
+    """The only record with exactly this person's name, or why there is none to trust.
+
+    Returns (record, None) on a match, (None, reason) when it needs a manual review, and
+    (None, None) when the person is simply not in the roster.
+    """
+    name = set(words(person))
+    exact = [r for record, r in records if record == name]
+    if len(exact) == 1:
+        return exact[0], None
+    if exact:
+        return None, "varios registros con el mismo nombre"
+    if any(name < record for record, _ in records):
+        return None, "solo hay nombres más largos en el padrón"
+    return None, None
+
+
+def published_row(person: str, record: dict) -> tuple[dict | None, str | None]:
+    """The snii.parquet row for a matched record, or why it cannot be published."""
+    start, end = year(record["inicio_vigencia"]), year(record["fin_vigencia"])
+    if start is None:
+        return None, "el registro no tiene fecha de inicio"
+    level = LEVELS.get((record["nivel"] or "").strip())
+    if level is None:
+        # A level code this script does not know yet: flag it instead of aborting the run.
+        return None, f"nivel desconocido en el padrón ({record['nivel']!r})"
+    return {"person": person, "level": level, "start": start, "end": end or None}, None
 
 
 def year(date: str | None) -> int | None:

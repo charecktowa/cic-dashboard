@@ -5,7 +5,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import polars as pl
@@ -177,7 +177,7 @@ def test_missing_optional_table_is_none() -> None:
 
 @pytest.mark.usefixtures("tables")
 def test_profile_lists_catalog_titles(catalog: dict[str, pl.DataFrame]) -> None:
-    from advisor import MARKDOWN_SPECIAL
+    from common import MARKDOWN_SPECIAL
 
     newest = (
         catalog["output_authors"]
@@ -562,7 +562,7 @@ def test_year_span_joins_consecutive_years() -> None:
 @pytest.mark.usefixtures("tables")
 def test_profile_lists_every_project() -> None:
     import common
-    from advisor import MARKDOWN_SPECIAL
+    from common import MARKDOWN_SPECIAL
 
     titles = common.load("project_titles").filter(pl.col("person") == "Persona 1")["title"]
     assert not titles.is_empty(), "el catálogo falso debe darle proyectos a Persona 1"
@@ -610,7 +610,7 @@ def test_thesis_lines_name_advisors_and_count_the_rest() -> None:
 @pytest.mark.usefixtures("tables")
 def test_profile_lists_theses_by_role() -> None:
     import common
-    from advisor import MARKDOWN_SPECIAL
+    from common import MARKDOWN_SPECIAL
 
     theses = common.load("thesis_titles")
     directed = theses.filter(pl.col("director_1") == "Persona 1")
@@ -1001,6 +1001,8 @@ def test_each_search_leaves_one_log_line_without_the_idea(
     with caplog.at_level(logging.INFO, logger="cic"):
         search_finder(open_page("encuentra"), idea)
         monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: "hora")
+        # A cached idea is free and never hits the limit: clear it to force a paid search.
+        st.cache_data.clear()
         search_finder(open_page("encuentra"), idea)
     lines = [r.getMessage() for r in caplog.records if r.name == "cic.encuentra"]
     # La línea completa, con su duración: nada más se cuela al final.
@@ -1479,3 +1481,127 @@ def test_ai_helpers_do_not_take_search_slots(
     open_first_profile(app)
     assert len(asked) == 2
     assert taken == ["turno"]
+
+
+@pytest.fixture
+def hidden_table(tables: dict[str, pl.DataFrame]) -> Iterator[Callable[[str], None]]:
+    """Moves snapshot tables out of the fake data/ for one test, then puts them back."""
+    import common
+
+    moved: list[Path] = []
+
+    def hide(name: str) -> None:
+        path = common.DATA / f"{name}.parquet"
+        path.rename(path.with_suffix(".hidden"))
+        moved.append(path)
+
+    yield hide
+    for path in moved:
+        path.with_suffix(".hidden").rename(path)
+
+
+def test_home_runs_without_openalex(hidden_table: Callable[[str], None]) -> None:
+    # OpenAlex is optional: without its files the home page still renders, minus that fact.
+    hidden_table("openalex_works")
+    app = open_page("inicio")
+    assert not app.exception, app.exception
+    assert not any("OpenAlex" in m.value for m in app.markdown if "citas" in m.value)
+
+
+def test_home_skips_facts_without_data(tables: dict[str, pl.DataFrame]) -> None:
+    import common
+
+    path = common.DATA / "person_pairs.parquet"
+    original = pl.read_parquet(path)
+    original.clear().write_parquet(path)
+    try:
+        app = open_page("inicio")
+    finally:
+        original.write_parquet(path)
+    assert not app.exception, app.exception
+    assert not any("ninguna otra dupla" in m.value for m in app.markdown)
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_stale_index_costs_no_quota(
+    semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import common
+    from search_limits import SearchLimiter
+
+    charged: list[str] = []
+    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append(client))
+    path = common.DATA / "title_embeddings.parquet"
+    stale = pl.read_parquet(path).with_columns(snapshot=pl.lit(datetime.date(2000, 1, 1)))
+    stale.write_parquet(path)
+    app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
+    assert not app.exception, app.exception
+    assert charged == []
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_ranking_bug_is_logged_not_blamed_on_dashscope(
+    semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import streamlit as st
+
+    import semantic_search
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise ValueError("a bug in grouping")
+
+    st.cache_data.clear()
+    monkeypatch.setattr(semantic_search, "recommend", broken)
+    with caplog.at_level(logging.INFO, logger="cic"):
+        app = search_finder(open_page("encuentra"), "visión por computadora")
+    # The visitor still gets the term search...
+    assert not app.exception, app.exception
+    assert any("No se pudo completar la búsqueda semántica" in w.value for w in app.warning)
+    # ...and the log keeps the traceback and the real reason.
+    failure = next(r for r in caplog.records if r.getMessage() == "semantic search failed")
+    assert failure.exc_info is not None
+    assert any(m.startswith("búsqueda por términos: error interno") for m in caplog.messages)
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_repeated_idea_is_charged_once(
+    semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import streamlit as st
+
+    from search_limits import SearchLimiter
+
+    charged: list[str] = []
+
+    def allow(self: SearchLimiter, client: str) -> None:
+        charged.append(client)
+
+    st.cache_data.clear()
+    monkeypatch.setattr(SearchLimiter, "allow", allow)
+    idea = "visión por computadora con redes neuronales"
+    # Two visitors, the same idea: the second is served from the cache, at no cost.
+    for _ in range(2):
+        app = search_finder(open_page("encuentra"), idea)
+        assert not app.exception, app.exception
+    # One paid search (embedding + rerank) counts once, and only the first one paid.
+    assert len(charged) == 1
+    assert len([call for call in semantic_finder if call.startswith("embedding")]) == 1
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_too_long_idea_costs_no_quota(
+    semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dashscope_client import MAX_QUERY_CHARS
+    from search_limits import SearchLimiter
+
+    charged: list[str] = []
+    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append(client))
+    # The text box limits ideas in the browser only; the server checks again.
+    app = open_page("encuentra")
+    app.session_state["pending_search"] = "redes neuronales " * (MAX_QUERY_CHARS // 10)
+    app.run()
+    assert not app.exception, app.exception
+    assert any("caracteres" in i.value for i in app.info)
+    assert charged == []
+    assert semantic_finder == []

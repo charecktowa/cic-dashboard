@@ -10,7 +10,6 @@ import streamlit as st
 from common import (
     BLUE,
     CORAL,
-    CURRENT_YEAR,
     KIND_COLORS,
     LABELS,
     OPENALEX_URL,
@@ -19,7 +18,9 @@ from common import (
     ROLE_COLORS,
     ROLES,
     TEAL,
+    current_year,
     distinctive,
+    doi_link,
     every_year,
     explain,
     lab_code,
@@ -27,6 +28,7 @@ from common import (
     lab_colors,
     load,
     load_optional,
+    md_escape,
     show,
     show_openalex_venues,
     show_terms,
@@ -48,8 +50,6 @@ WORK_TYPES = {
 # Las tesis de OpenAlex no se muestran: ahí el autor suele ser el alumno (ver
 # openalex.HIDDEN_TYPES). Las del catálogo del CIC, sin alumno, van en la pestaña Tesis.
 HIDDEN_WORK_TYPES = ["dissertation"]
-# Caracteres que Markdown interpretaría dentro de un título.
-MARKDOWN_SPECIAL = str.maketrans({c: f"\\{c}" for c in "\\`*_{}[]<>()#+-.!|"})
 WORK_COLORS = {
     "Artículos": BLUE,
     "Congresos": CORAL,
@@ -87,11 +87,11 @@ def thesis_lines(theses: pl.DataFrame) -> list[str]:
     """Tesis como lista Markdown: nivel, quién dirige, el comité y cuántas personas más."""
 
     def names(people: list[str | None]) -> str:
-        return ", ".join(p.translate(MARKDOWN_SPECIAL) for p in people if p)
+        return ", ".join(md_escape(p) for p in people if p)
 
     lines = []
     for thesis in theses.iter_rows(named=True):
-        parts = [f"**{thesis['title'].translate(MARKDOWN_SPECIAL)}**", thesis["level"] or ""]
+        parts = [f"**{md_escape(thesis['title'])}**", thesis["level"] or ""]
         if directors := names([thesis["director_1"], thesis["director_2"]]):
             parts.append(f"Dirige: {directors}")
         if committee := names(thesis["committee"]):
@@ -106,9 +106,9 @@ def project_lines(projects: pl.DataFrame) -> list[str]:
     """Proyectos como lista Markdown, con sus años y el rol de la persona si se conoce."""
     lines = []
     for project in projects.iter_rows(named=True):
-        parts = [f"**{project['title'].translate(MARKDOWN_SPECIAL)}**", year_span(project["years"])]
+        parts = [f"**{md_escape(project['title'])}**", year_span(project["years"])]
         if project["role"] != "Indefinido":
-            parts.append(project["role"].translate(MARKDOWN_SPECIAL))
+            parts.append(md_escape(project["role"]))
         lines.append("- " + " · ".join(parts))
     return lines
 
@@ -117,7 +117,7 @@ def catalog_lines(works: pl.DataFrame) -> list[str]:
     """Títulos del catálogo del CIC como lista Markdown, con año y tipo."""
     lines = []
     for work in works.iter_rows(named=True):
-        parts = [f"**{work['title'].translate(MARKDOWN_SPECIAL)}**"]
+        parts = [f"**{md_escape(work['title'])}**"]
         if work["year"]:
             parts.append(str(work["year"]))
         parts.append(work["kind"])
@@ -129,15 +129,15 @@ def openalex_lines(works: pl.DataFrame) -> list[str]:
     """Trabajos de OpenAlex como lista Markdown, con año, tipo, citas y DOI."""
     lines = []
     for work in works.iter_rows(named=True):
-        parts = [f"**{work['title'].translate(MARKDOWN_SPECIAL)}**"]
+        parts = [f"**{md_escape(work['title'])}**"]
         if work["year"]:
             parts.append(str(work["year"]))
         parts.append(WORK_TYPES.get(work["type"], work["type"] or "Otro"))
         if work["venue"]:
-            parts.append(f"*{work['venue'].translate(MARKDOWN_SPECIAL)}*")
+            parts.append(f"*{md_escape(work['venue'])}*")
         parts.append(f"{work['cited_by_count']:,} citas")
-        if work["doi"]:
-            parts.append(f"[DOI]({work['doi']})")
+        if link := doi_link(work["doi"]):
+            parts.append(link)
         if work["is_oa"]:
             parts.append(":material/lock_open: acceso abierto")
         lines.append("1. " + " · ".join(parts))
@@ -230,7 +230,7 @@ def snii_term(row: dict) -> str:
     """
     if row["end"] is None:
         return f"Desde {row['start']}"
-    if row["end"] < CURRENT_YEAR:
+    if row["end"] < current_year():
         return "Vigencia por actualizar"
     return f"Vigente {row['start']}–{row['end']}"
 
@@ -629,7 +629,7 @@ def render_openalex(person: str) -> None:
 @st.dialog("Perfil", width="large")
 def profile_dialog(person: str, intro: Callable[[], None] | None = None) -> None:
     """El perfil en un diálogo; `intro`, si se da, dibuja algo propio de quien lo abre."""
-    st.markdown(f"### {person}")
+    st.markdown(f"### {md_escape(person)}")
     profile_link(person, "Abrir en Perfil de asesor")
     if intro is not None:
         intro()

@@ -1,12 +1,15 @@
 """Prepara títulos públicos y sus vínculos para búsqueda semántica."""
 
 import hashlib
+import os
 import unicodedata
 from pathlib import Path
 
 import polars as pl
 
-DATA = Path(__file__).parent / "data"
+# Same override as the app and the other scripts, so tests never touch the real data/.
+# An empty value counts as unset: Path("") would be the working directory.
+DATA = Path(os.environ.get("CIC_DATA_DIR") or Path(__file__).parent / "data")
 TITLE_DOCUMENT_SCHEMA = {
     "title_id": pl.String,
     "title": pl.String,

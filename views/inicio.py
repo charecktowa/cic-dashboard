@@ -1,8 +1,20 @@
 import polars as pl
 import streamlit as st
 
-from common import CURRENT_YEAR, every_year, footer, load, ratio, rising_terms
+from common import (
+    current_year,
+    every_year,
+    footer,
+    load,
+    load_optional,
+    md_escape,
+    ratio,
+    rising_terms,
+    unique_duos,
+)
 
+# Read on every rerun: the server outlives a New Year.
+this_year = current_year()
 st.title("El CIC en datos")
 st.markdown(
     "La investigación del **Centro de Investigación en Computación (CIC) del IPN** en datos: "
@@ -13,7 +25,7 @@ st.markdown(
 
 outputs = load("outputs_by_year").filter(pl.col("lab").is_null())
 per_year = every_year(
-    outputs.filter(pl.col("year").is_between(CURRENT_YEAR - 15, CURRENT_YEAR - 1))
+    outputs.filter(pl.col("year").is_between(this_year - 15, this_year - 1))
     .group_by("year")
     .agg(pl.sum("outputs")),
     "outputs",
@@ -45,7 +57,8 @@ cards = [
         "views/laboratorios.py",
         ":material/science:",
         "Laboratorios",
-        "Compara los 15 laboratorios: tesis, artículos, proyectos y los temas que los distinguen.",
+        f"Compara los {load('lab_stats').height} laboratorios: tesis, artículos, proyectos y "
+        "los temas que los distinguen.",
     ),
     (
         "views/asesores.py",
@@ -68,25 +81,13 @@ for column, (page, icon, title, blurb) in zip(st.columns(4), cards, strict=True)
 
 st.subheader("¿Sabías que…?")
 labs = load("lab_stats")
-top_lab = labs.sort("theses", descending=True).row(0, named=True)
-people = load("people")
-top_person = people.sort("director_1", descending=True).row(0, named=True)
+# `rising` goes from the steepest fall to the steepest rise.
 rising = rising_terms(4, 8).filter(pl.col("term").str.contains(" "))
-top_rising = rising.tail(3)["term"].reverse().to_list()
-pairs = load("lab_pairs").filter(pl.col("link") == "Artículos y congresos")
-top_pair = pairs.sort("items", descending=True).row(0, named=True)
-recent_lang = load("language").filter(
-    pl.col("year").is_between(CURRENT_YEAR - 5, CURRENT_YEAR)
-    & pl.col("source").is_in(["Artículo", "Congreso"])
-)
-english = ratio(recent_lang["english"].sum(), recent_lang["titles"].sum())
-doctorate = ratio(labs["doctorate"].sum(), labs["theses"].sum())
-top_work = load("openalex_works").sort("cited_by_count", descending=True).row(0, named=True)
-# Cada dupla aparece dos veces (A con B y B con A): basta una.
-pairs_people = load("person_pairs").filter(pl.col("person") < pl.col("other"))
-top_duo = pairs_people.sort("theses", descending=True).row(0, named=True)
-# `rising` va del cambio más negativo al más positivo: el primero es el que más cayó.
-top_falling = rising.row(0, named=True)
+
+
+def first_row(frame: pl.DataFrame, by: str) -> dict | None:
+    """The row with the largest `by`, or None when the table is empty."""
+    return None if frame.is_empty() else frame.sort(by, descending=True).row(0, named=True)
 
 
 def trend(term: str, label: str) -> str | None:
@@ -107,71 +108,134 @@ def trend(term: str, label: str) -> str | None:
     return f"{label} {verb} ({before} → {now})"
 
 
-# El contraste con lo que reemplaza a las redes neuronales a secas. "large language" es el
-# par de palabras que se cuenta: los títulos de LLM que lo escriben completo.
-contrast = [
-    text
-    for text in (
-        trend("deep learning", "**deep learning**"),
-        trend("large language", "**large language** (los LLM)"),
+def top_lab_fact() -> str | None:
+    top = first_row(labs, "theses")
+    if top is None:
+        return None
+    return (
+        f"**{md_escape(top['lab'])}** es el laboratorio con más tesis dirigidas: "
+        f"**{top['theses']:,}**."
     )
-    if text
-]
 
-facts = [
-    (
-        ":material/emoji_events:",
-        f"**{top_lab['lab']}** es el laboratorio con más tesis dirigidas: "
-        f"**{top_lab['theses']:,}**.",
-    ),
-    (
-        ":material/trending_up:",
+
+def rising_fact() -> str | None:
+    growing = rising.filter(pl.col("change") > 0).tail(3)["term"].reverse().to_list()
+    if not growing:
+        return None
+    return (
         "Los temas que más crecieron en los títulos de los últimos 4 años son "
-        + ", ".join(f"**{t}**" for t in top_rising)
-        + ".",
-    ),
-    (
-        ":material/handshake:",
-        f"Los laboratorios que más artículos comparten son **{top_pair['lab_a']}** y "
-        f"**{top_pair['lab_b']}** ({top_pair['items']:,}).",
-    ),
-    (
-        ":material/translate:",
+        + ", ".join(f"**{md_escape(term)}**" for term in growing)
+        + "."
+    )
+
+
+def lab_pair_fact() -> str | None:
+    pairs = load("lab_pairs").filter(pl.col("link") == "Artículos y congresos")
+    top = first_row(pairs, "items")
+    if top is None:
+        return None
+    return (
+        f"Los laboratorios que más artículos comparten son **{md_escape(top['lab_a'])}** y "
+        f"**{md_escape(top['lab_b'])}** ({top['items']:,})."
+    )
+
+
+def english_fact() -> str | None:
+    recent = load("language").filter(
+        pl.col("year").is_between(this_year - 5, this_year)
+        & pl.col("source").is_in(["Artículo", "Congreso"])
+    )
+    if recent.is_empty():
+        return None
+    english = ratio(recent["english"].sum(), recent["titles"].sum())
+    return (
         f"El **{english:.0%}** de los artículos y congresos de los últimos 5 años tiene título "
-        "en inglés.",
-    ),
-    (
-        ":material/school:",
-        f"**{top_person['person']}** es Director 1 de **{top_person['director_1']:,}** tesis, "
-        "más que nadie en el catálogo.",
-    ),
-    (
-        ":material/workspace_premium:",
-        f"Una de cada {round(1 / doctorate) if doctorate else '—'} tesis con laboratorio "
-        f"asignado es de doctorado (**{doctorate:.0%}**).",
-    ),
-    (
-        ":material/format_quote:",
-        f"El trabajo más citado de alguien del CIC es «{top_work['title']}» "
-        f"({top_work['year']}), de **{top_work['person']}**: "
-        f"**{top_work['cited_by_count']:,}** citas en OpenAlex.",
-    ),
-    (
-        ":material/group:",
-        f"**{top_duo['person']}** y **{top_duo['other']}** coinciden en "
-        f"**{top_duo['theses']:,}** tesis: ninguna otra dupla del CIC se repite tanto.",
-    ),
-    (
-        ":material/trending_down:",
+        "en inglés."
+    )
+
+
+def top_advisor_fact() -> str | None:
+    top = first_row(load("people"), "director_1")
+    if top is None or not top["director_1"]:
+        return None
+    return (
+        f"**{md_escape(top['person'])}** es Director 1 de **{top['director_1']:,}** tesis, "
+        "más que nadie en el catálogo."
+    )
+
+
+def doctorate_fact() -> str | None:
+    doctorate = ratio(labs["doctorate"].sum(), labs["theses"].sum())
+    if not doctorate:
+        return None
+    return (
+        f"Una de cada {round(1 / doctorate)} tesis con laboratorio asignado es de doctorado "
+        f"(**{doctorate:.0%}**)."
+    )
+
+
+def top_work_fact() -> str | None:
+    # OpenAlex data is optional: the page must work without it.
+    works = load_optional("openalex_works")
+    top = first_row(works, "cited_by_count") if works is not None else None
+    if top is None:
+        return None
+    year = f" ({top['year']})" if top["year"] else ""
+    return (
+        f"El trabajo más citado de alguien del CIC es «{md_escape(top['title'])}»{year}, de "
+        f"**{md_escape(top['person'])}**: **{top['cited_by_count']:,}** citas en OpenAlex."
+    )
+
+
+def duo_fact() -> str | None:
+    duos = unique_duos(load("person_pairs"))
+    top = first_row(duos, "theses")
+    if top is None:
+        return None
+    return (
+        f"**{md_escape(top['person'])}** y **{md_escape(top['other'])}** coinciden en "
+        f"**{top['theses']:,}** tesis: ninguna otra dupla del CIC se repite tanto."
+    )
+
+
+def falling_fact() -> str | None:
+    falling = rising.filter(pl.col("change") < 0)
+    if falling.is_empty():
+        return None
+    top = falling.row(0, named=True)
+    # El contraste con lo que reemplaza a las redes neuronales a secas. "large language" es
+    # el par de palabras que se cuenta: los títulos de LLM que lo escriben completo.
+    contrast = [
+        text
+        for text in (
+            trend("deep learning", "**deep learning**"),
+            trend("large language", "**large language** (los LLM)"),
+        )
+        if text
+    ]
+    return (
         "El tema que más cayó en proporción de los títulos de los últimos 4 años es "
-        f"**{top_falling['term']}** "
-        f"({top_falling['before']} → {top_falling['recent']} títulos)"
+        f"**{md_escape(top['term'])}** ({top['before']} → {top['recent']} títulos)"
         + (", mientras " + " y ".join(contrast) if contrast else "")
-        + ".",
-    ),
+        + "."
+    )
+
+
+candidates = [
+    (":material/emoji_events:", top_lab_fact()),
+    (":material/trending_up:", rising_fact()),
+    (":material/handshake:", lab_pair_fact()),
+    (":material/translate:", english_fact()),
+    (":material/school:", top_advisor_fact()),
+    (":material/workspace_premium:", doctorate_fact()),
+    (":material/format_quote:", top_work_fact()),
+    (":material/group:", duo_fact()),
+    (":material/trending_down:", falling_fact()),
 ]
-for row in range(0, len(facts), 3):
-    for column, (icon, fact) in zip(st.columns(3), facts[row : row + 3], strict=True):
+# A fact without data is left out, and the last row may be shorter than three.
+facts = [(icon, fact) for icon, fact in candidates if fact]
+for start in range(0, len(facts), 3):
+    for column, (icon, fact) in zip(st.columns(3), facts[start : start + 3], strict=False):
         with column.container(border=True, height="stretch"):
             st.markdown(f"{icon} {fact}")
 
