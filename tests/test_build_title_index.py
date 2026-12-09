@@ -6,7 +6,7 @@ import polars as pl
 import pytest
 
 from cic_dashboard.llm.dashscope import DIMENSION, MODEL
-from cic_pipeline.title_index import OUTPUT_NAME, build_title_index
+from cic_pipeline.title_index import CHECKPOINT_NAME, OUTPUT_NAME, build_title_index
 
 
 def test_build_title_index_embeds_unique_titles_and_keeps_relationships(
@@ -62,6 +62,44 @@ def test_failed_build_preserves_previous_index(
     with pytest.raises(RuntimeError, match="simulado"):
         build_title_index(data_dir, embed_batch=fail)
     assert pl.read_parquet(data_dir / OUTPUT_NAME).equals(previous)
+
+
+def test_an_interrupted_build_does_not_pay_twice(
+    tables: dict[str, pl.DataFrame], tmp_path: Path
+) -> None:
+    data_dir = _copy_tables(tmp_path)
+    titles = pl.read_parquet(data_dir / "thesis_titles.parquet")["title"]
+
+    def fail_at_the_end(texts: list[str]) -> list[list[float]]:
+        if titles[-1] in texts:
+            raise RuntimeError("se cortó la red")
+        return [[0.5] * DIMENSION for _ in texts]
+
+    with pytest.raises(RuntimeError, match="red"):
+        build_title_index(data_dir, embed_batch=fail_at_the_end)
+    checkpoint = pl.read_parquet(data_dir / CHECKPOINT_NAME)
+    assert not checkpoint.is_empty()
+    assert not (data_dir / OUTPUT_NAME).exists()
+
+    paid_again: list[str] = []
+
+    def record(texts: list[str]) -> list[list[float]]:
+        paid_again.extend(texts)
+        return [[0.5] * DIMENSION for _ in texts]
+
+    index = build_title_index(data_dir, embed_batch=record)
+    # Only what the checkpoint lacks is paid again, and the checkpoint is gone.
+    assert len(paid_again) == index["title_id"].n_unique() - checkpoint.height
+    assert not (data_dir / CHECKPOINT_NAME).exists()
+
+
+def test_the_index_records_the_export_it_came_from(
+    tables: dict[str, pl.DataFrame], tmp_path: Path
+) -> None:
+    data_dir = _copy_tables(tmp_path)
+    index = build_title_index(data_dir, embed_batch=lambda texts: [[0.5] * DIMENSION] * len(texts))
+    meta = pl.read_parquet(data_dir / "meta.parquet")
+    assert index["generation"].unique().to_list() == meta["generation"].to_list()
 
 
 def _copy_tables(tmp_path: Path) -> Path:

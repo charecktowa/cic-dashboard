@@ -7,8 +7,9 @@ import polars as pl
 import pytest
 
 from cic_dashboard import text
-from cic_dashboard.llm.dashscope import EmbeddingError, RerankError
+from cic_dashboard.llm.dashscope import DIMENSION, MODEL, EmbeddingError, RerankError
 from cic_dashboard.search import corpus as corpus_module
+from cic_dashboard.search import service as service_module
 from cic_dashboard.search.billing import QuotaExceededError
 from cic_dashboard.search.corpus import BM25_B, BM25_K1, Corpus, bm25_scores
 from cic_dashboard.search.index import TitleIndex, prepare_index
@@ -19,6 +20,11 @@ from cic_dashboard.snapshot.store import load, snapshot_date
 
 pytestmark = pytest.mark.usefixtures("tables")
 IDEA = "deep learning para análisis de sentimiento"
+
+
+def vector(*head: float) -> list[float]:
+    """A vector of the model's width that starts with `head`."""
+    return [*head] + [0.0] * (DIMENSION - len(head))
 
 
 def fake_index() -> TitleIndex:
@@ -33,9 +39,9 @@ def fake_index() -> TitleIndex:
                 "source": ["Tesis", "Artículo", "Proyecto"],
                 "person": people,
                 "lab": ["NLP", "Robótica", "Ciber"],
-                "model": ["qwen3.7-text-embedding"] * 3,
-                "dimension": [1024] * 3,
-                "embedding": [[1.0, 0.0], [0.0, 1.0], [0.6, 0.8]],
+                "model": [MODEL] * 3,
+                "dimension": [DIMENSION] * 3,
+                "embedding": [vector(1.0), vector(0.0, 1.0), vector(0.6, 0.8)],
                 "snapshot": [snapshot_date()] * 3,
             }
         )
@@ -68,7 +74,7 @@ class FakeBackend:
         self.ranked_with.append(index)
         if self.ranking_error:
             raise self.ranking_error
-        return hybrid_rank_titles(index, query, [1.0, 0.0])
+        return hybrid_rank_titles(index, query, vector(1.0))
 
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
         self.calls.append("rerank")
@@ -134,6 +140,28 @@ def test_an_index_from_another_snapshot_is_not_used() -> None:
     backend = FakeBackend(index=TitleIndex(**{**stale.__dict__, "snapshot": None}))
     assert SearchService(backend).run(IDEA).fallback is Fallback.STALE_INDEX
     assert backend.calls == []
+
+
+@pytest.mark.parametrize(
+    ("snapshot_generation", "index_generation", "usable"),
+    [
+        ("export-b", "export-a", False),  # two exports on the same day
+        ("export-a", "export-a", True),
+        ("export-a", None, True),  # an index from before the column: the date decides
+        (None, "export-a", True),
+    ],
+)
+def test_an_index_from_another_export_of_the_same_day_is_not_used(
+    monkeypatch: pytest.MonkeyPatch,
+    snapshot_generation: str | None,
+    index_generation: str | None,
+    usable: bool,
+) -> None:
+    monkeypatch.setattr(service_module, "snapshot_generation", lambda: snapshot_generation)
+    index = TitleIndex(**{**fake_index().__dict__, "generation": index_generation})
+    results = SearchService(FakeBackend(index=index)).run(IDEA)
+    assert results.semantic is usable
+    assert (results.fallback is Fallback.STALE_INDEX) is not usable
 
 
 def test_a_reached_limit_says_which_one() -> None:

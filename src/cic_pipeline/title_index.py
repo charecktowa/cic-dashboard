@@ -5,8 +5,6 @@ Ejecutar en la máquina que tiene la llave de DashScope:
     uv run --env-file .env cic-title-index
 """
 
-import os
-import tempfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -14,16 +12,56 @@ from pathlib import Path
 import polars as pl
 
 from cic_dashboard.llm.dashscope import DIMENSION, MAX_BATCH_SIZE, MODEL, DashScopeClient
+from cic_pipeline.storage import publish, snapshot_lock
 from cic_pipeline.title_documents import DATA, collect_title_documents
 
 OUTPUT_NAME = "title_embeddings.parquet"
+# Vectors already paid for in a run that did not finish. Hidden: the app never reads it,
+# the export never prunes it and deploy/sync.sh never copies it.
+CHECKPOINT_NAME = ".title-embeddings-checkpoint.parquet"
+CHECKPOINT_EVERY = 25  # batches
 MAX_CONCURRENT_REQUESTS = 4
+VECTOR_COLUMNS = {"title_id", "embedding", "model", "dimension"}
 EmbeddingBatch = Callable[[list[str]], list[list[float]]]
 
 
 def nothing_to_embed(texts: list[str]) -> list[list[float]]:
     """Stands in for DashScope when every title already has a vector: never called."""
     return [[] for _ in texts]
+
+
+def stored_vectors(path: Path) -> dict[str, list[float]]:
+    """The vectors in `path` made with the current model and dimension, by title_id."""
+    if not path.exists():
+        return {}
+    stored = pl.read_parquet(path)
+    if not VECTOR_COLUMNS.issubset(stored.columns):
+        return {}
+    valid = (
+        stored.filter((pl.col("model") == MODEL) & (pl.col("dimension") == DIMENSION))
+        .select("title_id", "embedding")
+        .unique("title_id")
+    )
+    return dict(valid.iter_rows())
+
+
+def vector_table(vectors: dict[str, list[float]]) -> pl.DataFrame:
+    """Vectors as a table with the model and dimension they were made with."""
+    return pl.DataFrame(
+        {
+            "title_id": list(vectors),
+            "embedding": pl.Series(list(vectors.values()), dtype=pl.List(pl.Float32)),
+        },
+        schema_overrides={"title_id": pl.String},
+    ).with_columns(model=pl.lit(MODEL), dimension=pl.lit(DIMENSION, dtype=pl.Int16))
+
+
+def save_checkpoint(vectors: dict[str, list[float]], data_dir: Path) -> None:
+    """Keeps the vectors paid for so far; the hidden file is replaced whole."""
+    if vectors:
+        staging = data_dir / f"{CHECKPOINT_NAME}.tmp"
+        vector_table(vectors).write_parquet(staging)
+        staging.replace(data_dir / CHECKPOINT_NAME)
 
 
 def build_title_index(
@@ -35,22 +73,22 @@ def build_title_index(
 
     Sin `embed_batch`, DashScope con la llave del entorno, solo si hay títulos sin vector:
     entonces, sin llave, MissingKeyError. Si todos tienen vector, no hace falta la llave.
+
+    Holds snapshot_lock() from reading the titles to publishing: an export cannot replace
+    the snapshot in between and leave an index of titles that are gone. Vectors paid for in
+    a run that fails are kept in CHECKPOINT_NAME and reused by the next run.
     """
+    with snapshot_lock(data_dir):
+        return _build(data_dir, embed_batch)
+
+
+def _build(data_dir: Path, embed_batch: EmbeddingBatch | None) -> pl.DataFrame:
     documents = collect_title_documents(data_dir)
     if documents.is_empty():
         raise ValueError("No hay títulos públicos para indexar")
 
-    output_path = data_dir / OUTPUT_NAME
-    vectors: dict[str, list[float]] = {}
-    if output_path.exists():
-        cached = pl.read_parquet(output_path)
-        if {"title_id", "embedding", "model", "dimension"} <= set(cached.columns):
-            valid = (
-                cached.filter((pl.col("model") == MODEL) & (pl.col("dimension") == DIMENSION))
-                .select("title_id", "embedding")
-                .unique("title_id")
-            )
-            vectors = dict(valid.iter_rows())
+    checkpoint_path = data_dir / CHECKPOINT_NAME
+    vectors = stored_vectors(data_dir / OUTPUT_NAME) | stored_vectors(checkpoint_path)
 
     unique_titles = documents.select("title_id", "title").unique(
         subset="title_id", keep="first", maintain_order=True
@@ -74,18 +112,29 @@ def build_title_index(
             raise ValueError("El proveedor devolvió una cantidad inesperada de vectores")
         return batch, batch_vectors
 
-    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REQUESTS) as pool:
-        for batch_number, (batch, batch_vectors) in enumerate(
-            pool.map(run_batch, batches), start=1
-        ):
-            vectors.update(
-                (title_id, vector)
-                for (title_id, _), vector in zip(batch, batch_vectors, strict=True)
-            )
-            if batch_number % 25 == 0 or batch_number == len(batches):
-                done = min(batch_number * MAX_BATCH_SIZE, len(missing))
-                print(f"Títulos vectorizados: {done:,}/{len(missing):,}")
+    # Only this run's vectors: the published index already keeps the others.
+    paid: dict[str, list[float]] = stored_vectors(checkpoint_path)
+    try:
+        with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REQUESTS) as pool:
+            for batch_number, (batch, batch_vectors) in enumerate(
+                pool.map(run_batch, batches), start=1
+            ):
+                paid.update(
+                    (title_id, vector)
+                    for (title_id, _), vector in zip(batch, batch_vectors, strict=True)
+                )
+                if batch_number % CHECKPOINT_EVERY == 0 or batch_number == len(batches):
+                    done = min(batch_number * MAX_BATCH_SIZE, len(missing))
+                    print(f"Títulos vectorizados: {done:,}/{len(missing):,}")
+                if batch_number % CHECKPOINT_EVERY == 0:
+                    save_checkpoint(paid, data_dir)
+    except BaseException:
+        # Interrupted or failed: what was paid for is not paid again next time.
+        save_checkpoint(paid, data_dir)
+        raise
+    vectors |= paid
 
+    meta = pl.read_parquet(data_dir / "meta.parquet")
     embedded = documents.with_columns(
         embedding=pl.Series(
             [vectors[title_id] for title_id in documents["title_id"].to_list()],
@@ -94,20 +143,15 @@ def build_title_index(
         model=pl.lit(MODEL),
         dimension=pl.lit(DIMENSION, dtype=pl.Int16),
         # La instantánea de la que salieron los vínculos: la app no usa un índice de otra.
-        snapshot=pl.lit(pl.read_parquet(data_dir / "meta.parquet")["snapshot"][0]),
+        snapshot=pl.lit(meta["snapshot"][0]),
+        # And the export itself, which tells apart two exports of the same day.
+        generation=pl.lit(
+            meta["generation"][0] if "generation" in meta.columns else None, dtype=pl.String
+        ),
     ).sort(["title_id", "source", "year", "level", "person", "role"], nulls_last=True)
 
-    data_dir.mkdir(parents=True, exist_ok=True)
-    file_descriptor, staging_name = tempfile.mkstemp(
-        prefix=".title-embeddings-", suffix=".parquet", dir=data_dir
-    )
-    os.close(file_descriptor)
-    staging_path = Path(staging_name)
-    try:
-        embedded.write_parquet(staging_path, compression="zstd")
-        os.replace(staging_path, output_path)
-    finally:
-        staging_path.unlink(missing_ok=True)
+    publish({OUTPUT_NAME.removesuffix(".parquet"): embedded}, data_dir)
+    checkpoint_path.unlink(missing_ok=True)
     return embedded
 
 
