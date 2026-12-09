@@ -64,6 +64,82 @@ def save_checkpoint(vectors: dict[str, list[float]], data_dir: Path) -> None:
         staging.replace(data_dir / CHECKPOINT_NAME)
 
 
+Batch = list[tuple[str, str]]  # (title_id, title)
+BatchResult = tuple[Batch, list[list[float]]]
+
+
+def missing_batches(documents: pl.DataFrame, vectors: dict[str, list[float]]) -> list[Batch]:
+    """The titles without a stored vector, in batches of at most MAX_BATCH_SIZE."""
+    unique_titles = documents.select("title_id", "title").unique(
+        subset="title_id", keep="first", maintain_order=True
+    )
+    missing = [
+        (title_id, title)
+        for title_id, title in unique_titles.iter_rows()
+        if title_id not in vectors
+    ]
+    return [
+        missing[start : start + MAX_BATCH_SIZE] for start in range(0, len(missing), MAX_BATCH_SIZE)
+    ]
+
+
+def run_batch(embed: EmbeddingBatch, batch: Batch) -> BatchResult:
+    """One paid call for `batch`, checked to return one vector per title."""
+    batch_vectors = embed([title for _, title in batch])
+    if len(batch_vectors) != len(batch):
+        raise ValueError("El proveedor devolvió una cantidad inesperada de vectores")
+    return batch, batch_vectors
+
+
+def record(paid: dict[str, list[float]], future: Future[BatchResult]) -> None:
+    """Adds the vectors of a finished batch to `paid`."""
+    batch, batch_vectors = future.result()
+    paid.update(
+        (title_id, vector) for (title_id, _), vector in zip(batch, batch_vectors, strict=True)
+    )
+
+
+def keep_finished(
+    futures: list[Future[BatchResult]], paid: dict[str, list[float]], data_dir: Path
+) -> None:
+    """After a failure: nothing new starts, the batches on their way finish (they are paid
+    for), and every one that worked goes to the checkpoint for the next run."""
+    for future in futures:
+        future.cancel()
+    wait(futures)
+    for future in futures:
+        if not future.cancelled() and future.exception() is None:
+            record(paid, future)
+    save_checkpoint(paid, data_dir)
+
+
+def embed_missing(
+    batches: list[Batch], embed: EmbeddingBatch, paid: dict[str, list[float]], data_dir: Path
+) -> None:
+    """Embeds `batches` concurrently into `paid`, checkpointing as it goes."""
+    titles = sum(map(len, batches))
+    futures: list[Future[BatchResult]] = []
+    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REQUESTS) as pool:
+        try:
+            # Queued inside the try: an interrupt while queuing still keeps what finished.
+            for batch in batches:
+                futures.append(pool.submit(run_batch, embed, batch))
+            # In the order they finish: a failed batch does not hide later ones that worked.
+            for finished, future in enumerate(as_completed(futures), start=1):
+                record(paid, future)
+                if finished % CHECKPOINT_EVERY == 0 or finished == len(batches):
+                    done = min(finished * MAX_BATCH_SIZE, titles)
+                    print(f"Títulos vectorizados: {done:,}/{titles:,}")
+                if finished % CHECKPOINT_EVERY == 0:
+                    save_checkpoint(paid, data_dir)
+        except BaseException:
+            keep_finished(futures, paid, data_dir)
+            raise
+    if batches:
+        # Before publishing, which can fail too (a full disk): the last batches are kept.
+        save_checkpoint(paid, data_dir)
+
+
 def build_title_index(
     data_dir: Path = DATA,
     *,
@@ -90,62 +166,14 @@ def _build(data_dir: Path, embed_batch: EmbeddingBatch | None) -> pl.DataFrame:
     checkpoint_path = data_dir / CHECKPOINT_NAME
     vectors = stored_vectors(data_dir / OUTPUT_NAME) | stored_vectors(checkpoint_path)
 
-    unique_titles = documents.select("title_id", "title").unique(
-        subset="title_id", keep="first", maintain_order=True
-    )
-    missing = [
-        (row["title_id"], row["title"])
-        for row in unique_titles.iter_rows(named=True)
-        if row["title_id"] not in vectors
-    ]
-    batches = [
-        missing[start : start + MAX_BATCH_SIZE] for start in range(0, len(missing), MAX_BATCH_SIZE)
-    ]
+    batches = missing_batches(documents, vectors)
     # The key is only needed when some title has no stored vector yet.
     embed: EmbeddingBatch = embed_batch or (
         DashScopeClient.from_env().embed_texts if batches else nothing_to_embed
     )
-
-    def run_batch(batch: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], list[list[float]]]:
-        batch_vectors = embed([title for _, title in batch])
-        if len(batch_vectors) != len(batch):
-            raise ValueError("El proveedor devolvió una cantidad inesperada de vectores")
-        return batch, batch_vectors
-
     # Only this run's vectors: the published index already keeps the others.
-    paid: dict[str, list[float]] = stored_vectors(checkpoint_path)
-
-    def record(future: Future[tuple[list[tuple[str, str]], list[list[float]]]]) -> None:
-        batch, batch_vectors = future.result()
-        paid.update(
-            (title_id, vector) for (title_id, _), vector in zip(batch, batch_vectors, strict=True)
-        )
-
-    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REQUESTS) as pool:
-        futures = [pool.submit(run_batch, batch) for batch in batches]
-        try:
-            # In the order they finish: a failed batch does not hide later ones that worked.
-            for finished, future in enumerate(as_completed(futures), start=1):
-                record(future)
-                if finished % CHECKPOINT_EVERY == 0 or finished == len(batches):
-                    done = min(finished * MAX_BATCH_SIZE, len(missing))
-                    print(f"Títulos vectorizados: {done:,}/{len(missing):,}")
-                if finished % CHECKPOINT_EVERY == 0:
-                    save_checkpoint(paid, data_dir)
-        except BaseException:
-            # Interrupted or failed: nothing new starts, the batches on their way finish
-            # (they are paid for), and every one that worked is kept for the next run.
-            for future in futures:
-                future.cancel()
-            wait(futures)
-            for future in futures:
-                if not future.cancelled() and future.exception() is None:
-                    record(future)
-            save_checkpoint(paid, data_dir)
-            raise
-    if batches:
-        # Before publishing, which can fail too (a full disk): the last batches are kept.
-        save_checkpoint(paid, data_dir)
+    paid = stored_vectors(checkpoint_path)
+    embed_missing(batches, embed, paid, data_dir)
     vectors |= paid
 
     meta = pl.read_parquet(data_dir / "meta.parquet")
