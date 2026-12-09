@@ -25,6 +25,7 @@ from typing import Any
 import polars as pl
 
 from cic_dashboard.config import REPO_ROOT, data_dir
+from cic_dashboard.domain import HIDDEN_WORK_TYPES
 from cic_dashboard.text import words
 
 DATA = data_dir()
@@ -32,10 +33,6 @@ DATA = data_dir()
 MAPPING = REPO_ROOT / "openalex_authors.csv"
 API = "https://api.openalex.org"
 TOP_WORKS = 25
-# Las tesis que indexa OpenAlex no se publican: ahí el autor suele ser el alumno. La app
-# no incluye este script, así que
-# cic_dashboard.ui.advisor_profile.HIDDEN_WORK_TYPES repite la lista.
-HIDDEN_TYPES = ("dissertation",)
 # Fuentes que son lugares donde se publica. Quedan fuera los repositorios (arXiv, SSRN,
 # LA Referencia) y las plataformas de libros electrónicos (Springer eBooks).
 VENUE_TYPES = ("journal", "conference", "book series")
@@ -182,7 +179,7 @@ def read_mapping() -> list[dict[str, str]]:
 
 def works_filter(ids: list[str]) -> str:
     """Los trabajos de estos autores de OpenAlex, sin los tipos ocultos (tesis)."""
-    return f"author.id:{'|'.join(ids)}" + "".join(f",type:!{t}" for t in HIDDEN_TYPES)
+    return f"author.id:{'|'.join(ids)}" + "".join(f",type:!{t}" for t in HIDDEN_WORK_TYPES)
 
 
 def venue_groups(ids: list[str]) -> list[tuple[str, int]]:

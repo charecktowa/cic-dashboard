@@ -5,11 +5,16 @@ palabras aparecen en títulos del CIC, y un resumen solo puede señalar una obra
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from cic_dashboard import text
-from cic_dashboard.llm.dashscope import chat_json
-from cic_dashboard.search.semantic import Corpus
+from cic_dashboard.search.corpus import Corpus
+
+# (instrucciones, mensaje) -> el objeto JSON que respondió el modelo, como
+# DashScopeClient.chat_json. Se recibe como parámetro: las pruebas pasan uno falso.
+ChatJson = Callable[[str, str], dict[str, Any]]
 
 # Una sugerencia sirve si al menos un par de palabras suyo ("imágenes médicas") aparece en
 # MIN_TITLES títulos o más. Palabras sueltas no bastan: "análisis" o "desarrollo" están en
@@ -54,7 +59,9 @@ def known_words(label: str, corpus: Corpus) -> bool:
     return bool(words) and all(corpus.document_frequency.get(word, 0) for word in words)
 
 
-def neighbor_areas(idea: str, missing: list[str], corpus: Corpus) -> list[Suggestion]:
+def neighbor_areas(
+    chat_json: ChatJson, idea: str, missing: list[str], corpus: Corpus
+) -> list[Suggestion]:
     """Hasta MAX_SUGGESTIONS áreas cercanas a la idea que sí tienen trabajos en el catálogo.
 
     Lanza dashscope.ChatError si el modelo no responde; una respuesta con otra forma,
@@ -121,7 +128,9 @@ class Summary:
     work: int
 
 
-def advisor_summary(idea: str, person: str, works: list[str]) -> Summary | None:
+def advisor_summary(
+    chat_json: ChatJson, idea: str, person: str, works: list[str]
+) -> Summary | None:
     """Un resumen de por qué `person` encaja con la idea, citando `works` por número.
 
     `works` son títulos tal como se le muestran al visitante ("Tesis · título (año)"), y se

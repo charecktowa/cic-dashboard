@@ -3,20 +3,13 @@ import polars as pl
 import streamlit as st
 
 from cic_dashboard import text
-from cic_dashboard.common import (
-    CORAL,
-    LABELS,
-    LANGUAGE_COLORS,
-    TEAL,
-    current_year,
-    explain,
-    footer,
-    load,
-    number,
-    ratio,
-    rising_terms,
-    show,
-)
+from cic_dashboard.config import current_year
+from cic_dashboard.snapshot.analytics import rising_terms
+from cic_dashboard.snapshot.store import load
+from cic_dashboard.ui.charts import show
+from cic_dashboard.ui.format import number, ratio
+from cic_dashboard.ui.theme import CORAL, LABELS, LANGUAGE_COLORS, TEAL
+from cic_dashboard.ui.widgets import explain, footer
 
 # Read on every rerun: the server outlives a New Year.
 this_year = current_year()

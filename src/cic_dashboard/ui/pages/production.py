@@ -2,27 +2,12 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.common import (
-    ALL_LABS,
-    BLUE,
-    CORAL,
-    KIND_COLORS,
-    LABELS,
-    OPENALEX_URL,
-    TEAL,
-    current_year,
-    explain,
-    footer,
-    lab_colors,
-    load,
-    load_optional,
-    number,
-    ratio,
-    show,
-    show_openalex_venues,
-    show_venues,
-    year_axis,
-)
+from cic_dashboard.config import current_year
+from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.ui.charts import show, show_openalex_venues, show_venues, year_axis
+from cic_dashboard.ui.format import number, ratio
+from cic_dashboard.ui.theme import BLUE, CORAL, KIND_COLORS, LABELS, TEAL, lab_colors
+from cic_dashboard.ui.widgets import ALL_LABS, OPENALEX_URL, explain, footer
 
 # Read on every rerun: the server outlives a New Year.
 this_year = current_year()

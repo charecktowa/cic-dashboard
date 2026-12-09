@@ -1,12 +1,8 @@
 """Búsqueda de laboratorios y asesores a partir de una idea de tesis."""
 
 import logging
-import re
 import threading
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from functools import partial
 
@@ -15,44 +11,28 @@ import polars as pl
 import streamlit as st
 
 from cic_dashboard import text
-from cic_dashboard.common import (
-    DATA,
-    LABELS,
-    TEAL_SCALE,
-    count_label,
-    explain,
-    footer,
-    lab_colors,
-    load,
-    match,
-    md_escape,
-    show,
-    snapshot,
-    tidy_titles,
-)
 from cic_dashboard.llm.assistant import Suggestion, Summary, advisor_summary, neighbor_areas
 from cic_dashboard.llm.dashscope import (
     MAX_QUERY_CHARS,
     MAX_RERANK_DOCUMENTS,
-    ChatError,
-    EmbeddingError,
-    RerankError,
-    embed_query,
+    DashScopeClient,
+    DashScopeError,
     is_configured,
-    rerank_titles,
 )
-from cic_dashboard.search.limits import SEARCHES_AT_ONCE, SearchLimiter, client_key
-from cic_dashboard.search.semantic import (
-    EVIDENCE_LIMIT,
-    TitleIndex,
-    apply_rerank,
-    hybrid_rank_titles,
-    lexical_variants,
-    prepare_index,
-    recommend,
-    uncovered_words,
-)
-from cic_dashboard.ui.advisor_profile import profile_dialog
+from cic_dashboard.search import billing, corpus, index, ranking
+from cic_dashboard.search.billing import QuotaExceededError, billed_action
+from cic_dashboard.search.index import TitleIndex
+from cic_dashboard.search.limits import SEARCHES_AT_ONCE, LimitReason, SearchLimiter, client_key
+from cic_dashboard.search.recommend import EVIDENCE_LIMIT
+from cic_dashboard.search.service import Fallback, Results, SearchService
+from cic_dashboard.snapshot.store import load, table_path
+from cic_dashboard.snapshot.titles import tidy_titles
+from cic_dashboard.ui.charts import show
+from cic_dashboard.ui.format import count_label
+from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.profile import profile_dialog
+from cic_dashboard.ui.theme import LABELS, TEAL_SCALE, lab_colors
+from cic_dashboard.ui.widgets import explain, footer
 
 EXAMPLES = {
     "Noticias falsas": "detección de noticias falsas en redes sociales con lenguaje natural",
@@ -63,104 +43,12 @@ EXAMPLES = {
     "Blockchain": "blockchain y contratos inteligentes",
     "Educación": "aprendizaje automático aplicado a la educación",
 }
-
-
-class QuotaExceededError(Exception):
-    """A paid DashScope call would go past a search limit; `reason` says which one."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-@dataclass
-class BilledAction:
-    """One visitor action in progress, and whether it was already counted."""
-
-    charged: bool = False
-
-
-# The visitor action in progress; None outside billed_action().
-_action: ContextVar[BilledAction | None] = ContextVar("billed_action", default=None)
-
-
-@contextmanager
-def billed_action() -> Iterator[None]:
-    """One visitor action (a search, a summary, a suggestion) counts once at most.
-
-    A search can miss two caches (embedding and rerank); both belong to the same action.
-    """
-    token = _action.set(BilledAction())
-    try:
-        yield
-    finally:
-        _action.reset(token)
-
-
-def charge() -> None:
-    """Counts the current action against the limits, or raises QuotaExceededError.
-
-    Called only from inside the cached functions that reach DashScope, right before the
-    call: Streamlit runs them only on a cache miss, so a repeated idea served from the
-    cache costs nothing and uses no quota. Inside billed_action() the action counts once,
-    however many caches it misses; outside it, every call counts.
-    """
-    action = _action.get()
-    if action is not None and action.charged:
-        return
-    limit = search_limiter().allow(visitor())
-    if limit:
-        raise QuotaExceededError(limit)
-    if action is not None:
-        action.charged = True
-
-
-@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
-def cached_query_embedding(query: str) -> list[float]:
-    """Evita repetir la llamada externa si Streamlit vuelve a ejecutar la página."""
-    charge()
-    return embed_query(query)
-
-
-@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
-def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
-    """Evita repetir el reranking cuando Streamlit vuelve a ejecutar la página."""
-    charge()
-    return rerank_titles(query, titles)
-
-
-INDEX_PATH = DATA / "title_embeddings.parquet"
 NO_LAB = "Sin laboratorio en el CIC"
-# Una línea por búsqueda y por ayuda con IA, sin la idea: cuántas hay y cómo se resolvieron.
+# Una línea por ayuda con IA, sin la idea; las búsquedas dejan la suya en SearchService.
 log = logging.getLogger("cic.encuentra")
 
 
-def index_version() -> int | None:
-    """La versión del índice (su fecha de modificación); None si todavía no existe."""
-    return INDEX_PATH.stat().st_mtime_ns if INDEX_PATH.exists() else None
-
-
-# Uno solo y compartido: la versión anterior sale en cuanto cambia el archivo.
-@st.cache_resource(max_entries=1, show_spinner=False)
-def title_index(version: int) -> TitleIndex:
-    """El índice preparado una vez para todas las sesiones; `version` distingue la caché."""
-    return prepare_index(tidy_titles(pl.read_parquet(INDEX_PATH)))
-
-
-@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
-def cached_variants(query: str, version: int) -> dict[str, list[str]]:
-    """Variantes léxicas de la idea en el vocabulario del índice."""
-    return lexical_variants(query, title_index(version).corpus)
-
-
-@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
-def cached_ranking(query: str, version: int) -> pl.DataFrame:
-    """Los títulos que pueden respaldar una recomendación, ya ordenados por la búsqueda híbrida.
-
-    Se calcula una vez por idea: abrir un perfil o cambiar de pestaña no lo repite.
-    """
-    ranked = hybrid_rank_titles(title_index(version), query, cached_query_embedding(query))
-    return ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
+# --- Recursos compartidos por todas las sesiones -------------------------------------------
 
 
 @st.cache_resource
@@ -178,16 +66,171 @@ def search_limiter() -> SearchLimiter:
     return SearchLimiter()
 
 
+def visitor() -> str:
+    """The key the search limits count against: the visitor's IP (see client_key)."""
+    return client_key(st.context.headers, st.context.ip_address)
+
+
+def charge() -> None:
+    """Counts the current visitor action against the limits (see billing.charge)."""
+    billing.charge(search_limiter(), visitor())
+
+
+def index_version() -> int | None:
+    """La versión del índice (su fecha de modificación); None si todavía no existe."""
+    path = table_path("title_embeddings")
+    return path.stat().st_mtime_ns if path.exists() else None
+
+
+# Uno solo y compartido: la versión anterior sale en cuanto cambia el archivo.
+@st.cache_resource(max_entries=1, show_spinner=False)
+def title_index(version: int) -> TitleIndex:
+    """El índice preparado una vez para todas las sesiones; `version` distingue la caché."""
+    return index.prepare_index(tidy_titles(pl.read_parquet(table_path("title_embeddings"))))
+
+
+# --- Llamadas en caché: una idea repetida no vuelve a pagar --------------------------------
+
+
+@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
+def cached_query_embedding(query: str) -> list[float]:
+    """Evita repetir la llamada externa si Streamlit vuelve a ejecutar la página."""
+    charge()
+    return DashScopeClient.from_env().embed_query(query)
+
+
+@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
+def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
+    """Evita repetir el reranking cuando Streamlit vuelve a ejecutar la página."""
+    charge()
+    return DashScopeClient.from_env().rerank_titles(query, titles)
+
+
+# `_index` is the index SearchService already checked, passed in rather than loaded again:
+# while the embedding is on its way, a data sync could replace the file, and the ranking
+# would then use other titles than the ones the results are grouped with. The leading "_"
+# keeps it out of the cache key, which stays (query, version).
+
+
+@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
+def cached_variants(query: str, version: int, _index: TitleIndex) -> dict[str, list[str]]:
+    """Variantes léxicas de la idea en el vocabulario del índice."""
+    return corpus.lexical_variants(query, _index.corpus)
+
+
+@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
+def cached_ranking(query: str, version: int, _index: TitleIndex) -> pl.DataFrame:
+    """Los títulos que pueden respaldar una recomendación, ya ordenados por la búsqueda híbrida.
+
+    Se calcula una vez por idea: abrir un perfil o cambiar de pestaña no lo repite.
+    """
+    vector = cached_query_embedding(query)
+    ranked = ranking.hybrid_rank_titles(_index, query, vector)
+    return ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
+
+
+class StreamlitBackend:
+    """The SemanticBackend of this page: Streamlit caches, a spinner and a search slot."""
+
+    def index_version(self) -> int | None:
+        return index_version()
+
+    def title_index(self, version: int) -> TitleIndex:
+        return title_index(version)
+
+    def variants(self, query: str, version: int, index: TitleIndex) -> dict[str, list[str]]:
+        return cached_variants(query, version, index)
+
+    def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
+        return cached_ranking(query, version, index)
+
+    def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
+        return cached_title_rerank(query, titles)
+
+    def busy(self) -> AbstractContextManager[object]:
+        stack = ExitStack()
+        stack.enter_context(st.spinner("Buscando títulos relacionados…"))
+        stack.enter_context(search_slots())
+        stack.enter_context(billed_action())
+        return stack
+
+
+def search(query: str) -> Results:
+    return SearchService(StreamlitBackend()).search(query)
+
+
+# --- Avisos sobre los resultados -----------------------------------------------------------
+
 UNAVAILABLE = "El modelo no respondió esta vez"
 # Icons shared by several notices on this page.
 INFO_ICON = ":material/info:"
 NO_MATCH_ICON = ":material/search_off:"
+CLOUD_OFF_ICON = ":material/cloud_off:"
 LIMIT_MESSAGES = {
     # El tope es por IP: puede alcanzarlo un salón entero, no solo quien lo ve.
-    "visitante": "Hubo muchas búsquedas desde tu red en la última hora",
-    "hora": "El tablero alcanzó su límite de búsquedas por hora",
-    "día": "El tablero alcanzó su límite de búsquedas del día",
+    LimitReason.CLIENT: "Hubo muchas búsquedas desde tu red en la última hora",
+    LimitReason.HOUR: "El tablero alcanzó su límite de búsquedas por hora",
+    LimitReason.DAY: "El tablero alcanzó su límite de búsquedas del día",
 }
+SEMANTIC_FAILED = (
+    "No se pudo completar la búsqueda semántica. Se muestran los resultados por "
+    "coincidencia de términos."
+)
+# (tipo, texto, ícono) de cada búsqueda por términos que no se debe a un tope.
+FALLBACK_NOTICES = {
+    Fallback.TOO_LONG: (
+        "info",
+        f"Tu idea pasa de {MAX_QUERY_CHARS} caracteres; se usa la búsqueda por términos.",
+        INFO_ICON,
+    ),
+    Fallback.NO_INDEX: (
+        "info",
+        "Aún no se generó el índice semántico; se usa la búsqueda por términos.",
+        INFO_ICON,
+    ),
+    Fallback.NO_KEY: (
+        "info",
+        "DashScope no está configurado en el servidor; se usa la búsqueda por términos.",
+        INFO_ICON,
+    ),
+    Fallback.STALE_INDEX: (
+        "info",
+        "El índice semántico es de otra instantánea de datos; se usa la búsqueda por "
+        "términos hasta reconstruirlo.",
+        ":material/update:",
+    ),
+    Fallback.BAD_INDEX: ("warning", SEMANTIC_FAILED, CLOUD_OFF_ICON),
+    Fallback.PROVIDER: ("warning", SEMANTIC_FAILED, CLOUD_OFF_ICON),
+    Fallback.INTERNAL: ("warning", SEMANTIC_FAILED, CLOUD_OFF_ICON),
+}
+
+
+def notices(results: Results) -> list[tuple[str, str, str]]:
+    """Lo que el visitante debe saber de su búsqueda: (tipo, texto, ícono) para cada aviso."""
+    if results.fallback is Fallback.QUOTA:
+        limit = LIMIT_MESSAGES[results.limit or LimitReason.DAY]
+        info = (
+            f"{limit}; se muestra la búsqueda por términos, que no tiene límite. Vuelve a "
+            "intentar más tarde."
+        )
+        return [("info", info, ":material/hourglass_top:")]
+    if results.fallback is not None:
+        return [FALLBACK_NOTICES[results.fallback]]
+    found = []
+    if not results.reranked:
+        warning = "No se pudo ordenar los títulos con el reranker; se usa el ranking híbrido."
+        found.append(("warning", warning, CLOUD_OFF_ICON))
+    if results.uncovered:
+        missing = ", ".join(f"«{word}»" for word in results.uncovered)
+        info = (
+            f"Ningún título del catálogo menciona {missing}. Las sugerencias se basan en el "
+            "resto de tu idea y en temas parecidos: tómalas como un punto de partida."
+        )
+        found.append(("info", info, NO_MATCH_ICON))
+    return found
+
+
+# --- La caja de la idea y las ayudas con IA ------------------------------------------------
 
 
 def set_idea(new_text: str) -> None:
@@ -214,160 +257,12 @@ class Failure:
     message: str
 
 
-@dataclass(frozen=True)
-class Results:
-    """Lo que encontró una búsqueda enviada. Vive en la sesión: volver a dibujar la página
-    (abrir un perfil, por ejemplo) lo reutiliza y nunca llama otra vez a DashScope."""
-
-    query: str
-    recognized: list[str]
-    labs: pl.DataFrame
-    people: pl.DataFrame
-    variants: dict[str, list[str]]
-    semantic: bool
-    # (tipo, texto, ícono), con tipo "info" o "warning", para mostrar sobre los resultados.
-    notices: list[tuple[str, str, str]]
-    # Las palabras de la idea que ningún título menciona, como las escribió el visitante.
-    uncovered: tuple[str, ...] = ()
-    # Cómo se resolvió, para el log ("semántica", "por términos: tope por hora"…).
-    mode: str = "semántica"
-
-
-def as_written(query: str, term: str) -> str:
-    """El término como lo escribió el visitante, con sus acentos ("odontología")."""
-    for raw in re.findall(r"[\w-]+", query):
-        if text.words(raw) == [term]:
-            return raw
-    return term
-
-
-def recognized_terms(query: str) -> list[str]:
-    """Los términos de la idea que aparecen en el catálogo."""
-    known = set(load("term_df")["term"])
-    return [term for term in text.terms(query) if term in known]
-
-
-def term_results(query: str, notices: list[tuple[str, str, str]], reason: str) -> Results:
-    """La búsqueda local por términos: no llama a ningún servicio. `reason` va al log."""
-    recognized, labs, people = match(query)
-    return Results(
-        query, recognized, labs, people, {}, False, notices, mode=f"por términos: {reason}"
-    )
-
-
-def semantic_failure(query: str, reason: str) -> Results:
-    """The term search, with a warning that the semantic search could not finish."""
-    warning = (
-        "No se pudo completar la búsqueda semántica. Se muestran los resultados por "
-        "coincidencia de términos."
-    )
-    return term_results(query, [("warning", warning, ":material/cloud_off:")], reason)
-
-
-def visitor() -> str:
-    """The key the search limits count against: the visitor's IP (see client_key)."""
-    return client_key(st.context.headers, st.context.ip_address)
-
-
-def search(query: str) -> Results:
-    """run_search() más una línea en el log: cómo se resolvió y cuánto tardó, sin la idea.
-
-    Si algo inesperado falla, la línea dice "falló" y Streamlit registra la traza aparte.
-    """
-    started = time.perf_counter()
-    mode = "falló"
-    try:
-        results = run_search(query)
-        mode = results.mode
-        return results
-    finally:
-        log.info("búsqueda %s en %.1f s", mode, time.perf_counter() - started)
-
-
-def run_search(query: str) -> Results:
-    """Busca una idea enviada. Es la única ruta que puede llamar a DashScope."""
-    if len(query) > MAX_QUERY_CHARS:
-        # The text box limits ideas in the browser only; a crafted request can send more.
-        # Rejected here, before any quota is charged, instead of failing inside DashScope.
-        info = f"Tu idea pasa de {MAX_QUERY_CHARS} caracteres; se usa la búsqueda por términos."
-        return term_results(query, [("info", info, INFO_ICON)], "idea demasiado larga")
-    version = index_version()
-    if version is None:
-        info = "Aún no se generó el índice semántico; se usa la búsqueda por términos."
-        return term_results(query, [("info", info, INFO_ICON)], "sin índice")
-    if not is_configured():
-        info = "DashScope no está configurado en el servidor; se usa la búsqueda por términos."
-        return term_results(query, [("info", info, INFO_ICON)], "sin llave")
-    try:
-        index = title_index(version)
-    except ValueError:
-        # A malformed index is a data problem, not the visitor's: the traceback goes to the
-        # server log and the visitor gets the term search.
-        log.exception("invalid semantic index")
-        return semantic_failure(query, "índice inválido")
-    # Checked before the limiter: a search that will not call DashScope costs no quota.
-    if index.snapshot != snapshot():
-        # Vínculos de otra instantánea: pueden nombrar títulos o personas que ya no están.
-        # Hasta reconstruirlo, la búsqueda por términos.
-        info = (
-            "El índice semántico es de otra instantánea de datos; se usa la búsqueda por "
-            "términos hasta reconstruirlo."
-        )
-        return term_results(
-            query, [("info", info, ":material/update:")], "índice de otra instantánea"
-        )
-    notices: list[tuple[str, str, str]] = []
-    mode = "semántica"
-    try:
-        with st.spinner("Buscando títulos relacionados…"), search_slots(), billed_action():
-            variants = cached_variants(query, version)
-            ranked = cached_ranking(query, version)
-            candidate_titles = tuple(ranked.head(MAX_RERANK_DOCUMENTS)["title"].to_list())
-            try:
-                ranked = apply_rerank(ranked, cached_title_rerank(query, candidate_titles))
-            except RerankError:
-                warning = (
-                    "No se pudo ordenar los títulos con el reranker; se usa el ranking híbrido."
-                )
-                notices.append(("warning", warning, ":material/cloud_off:"))
-                mode = "semántica sin reranker"
-            labs = recommend(index, ranked, group_by="lab")
-            people = recommend(index, ranked, group_by="person")
-    except QuotaExceededError as exceeded:
-        info = (
-            f"{LIMIT_MESSAGES[exceeded.reason]}; se muestra la búsqueda por términos, que no "
-            "tiene límite. Vuelve a intentar más tarde."
-        )
-        return term_results(
-            query, [("info", info, ":material/hourglass_top:")], f"tope ({exceeded.reason})"
-        )
-    except EmbeddingError:
-        return semantic_failure(query, "falla de DashScope")
-    except ValueError:
-        # Not a provider failure: a bug in ranking or grouping. Logged with its traceback so
-        # it is not mistaken for a DashScope outage; the visitor still gets results.
-        log.exception("semantic search failed")
-        return semantic_failure(query, "error interno")
-    uncovered = tuple(
-        as_written(query, term) for term in uncovered_words(query, index.corpus, variants)
-    )
-    if uncovered:
-        missing = ", ".join(f"«{word}»" for word in uncovered)
-        info = (
-            f"Ningún título del catálogo menciona {missing}. Las sugerencias se basan en el "
-            "resto de tu idea y en temas parecidos: tómalas como un punto de partida."
-        )
-        notices.append(("info", info, NO_MATCH_ICON))
-    return Results(
-        query, recognized_terms(query), labs, people, variants, True, notices, uncovered, mode
-    )
-
-
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_neighbors(query: str, uncovered: tuple[str, ...], version: int) -> list[Suggestion]:
     """Las áreas vecinas de una idea; `version` las renueva si cambia el índice."""
     charge()
-    return neighbor_areas(query, list(uncovered), title_index(version).corpus)
+    chat = DashScopeClient.from_env().chat_json
+    return neighbor_areas(chat, query, list(uncovered), title_index(version).corpus)
 
 
 def suggest_neighbors(results: Results) -> None:
@@ -394,7 +289,7 @@ def suggest_neighbors(results: Results) -> None:
         message = f"{LIMIT_MESSAGES[exceeded.reason]}; intenta más tarde"
         st.session_state["neighbors_failure"] = (asked, message)
         return
-    except ChatError:
+    except DashScopeError:
         log.info("áreas cercanas: falla del chat")
         st.session_state["neighbors_failure"] = (asked, UNAVAILABLE)
         return
@@ -406,7 +301,7 @@ def suggest_neighbors(results: Results) -> None:
 def cached_summary(query: str, person: str, works: tuple[str, ...]) -> Summary | None:
     """El resumen de por qué una persona encaja con una idea, una vez por idea y persona."""
     charge()
-    return advisor_summary(query, person, list(works))
+    return advisor_summary(DashScopeClient.from_env().chat_json, query, person, list(works))
 
 
 def forget_summary(key: tuple[str, str, int | None]) -> None:
@@ -451,7 +346,7 @@ def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
         except QuotaExceededError as exceeded:
             log.info("resumen con IA: tope (%s)", exceeded.reason)
             stored[key] = Failure(f"{LIMIT_MESSAGES[exceeded.reason]}; intenta más tarde")
-        except ChatError:
+        except DashScopeError:
             log.info("resumen con IA: falla del chat")
             stored[key] = Failure(UNAVAILABLE)
     summary = stored[key]
@@ -546,7 +441,7 @@ if idea.strip() != query:
         "Los resultados corresponden a la última búsqueda enviada. "
         "Presiona Buscar para actualizarlos."
     )
-for kind, message, icon in results.notices:
+for kind, message, icon in notices(results):
     (st.warning if kind == "warning" else st.info)(message, icon=icon)
 
 # El chat solo se llama si el visitante lo pide: sin clic, no hay costo.

@@ -1,15 +1,7 @@
 import streamlit as st
 
-from cic_dashboard.common import (
-    AUTHOR,
-    AUTHOR_URL,
-    REPO_URL,
-    SOURCE,
-    SOURCE_URL,
-    footer,
-    load,
-    snapshot,
-)
+from cic_dashboard.snapshot.store import load, snapshot_date
+from cic_dashboard.ui.widgets import AUTHOR, AUTHOR_URL, REPO_URL, SOURCE, SOURCE_URL, footer
 
 totals = dict(load("totals").iter_rows())
 
@@ -20,7 +12,7 @@ st.markdown(
 
 Del sitio del **{SOURCE}**, [{SOURCE_URL}]({SOURCE_URL}): perfiles de personal
 investigador, laboratorios, tesis, proyectos, artículos y congresos, consultados el
-**{snapshot():%d/%m/%Y}**. El catálogo tiene {totals["Tesis"]:,} tesis, {totals["Proyectos"]:,}
+**{snapshot_date():%d/%m/%Y}**. El catálogo tiene {totals["Tesis"]:,} tesis, {totals["Proyectos"]:,}
 proyectos y {totals["Artículos y congresos"]:,} artículos y congresos.
 
 Las métricas de citas y los trabajos más citados de cada persona vienen de

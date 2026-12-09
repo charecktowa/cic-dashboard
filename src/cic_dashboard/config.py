@@ -1,5 +1,6 @@
-"""Where the app and the offline scripts find the data snapshot."""
+"""Server settings read from the environment: the data snapshot, the year, the API key."""
 
+import datetime
 import os
 from pathlib import Path
 
@@ -15,3 +16,17 @@ def data_dir() -> Path:
     working directory, where the export would clean up stray parquet files.
     """
     return Path(os.environ.get("CIC_DATA_DIR") or DEFAULT_DATA_DIR)
+
+
+def current_year() -> int:
+    """The calendar year right now.
+
+    A function, not a module constant: the server process lives for weeks, and a constant
+    read at import time would keep the old year after January 1st.
+    """
+    return datetime.date.today().year
+
+
+def dashscope_api_key() -> str | None:
+    """The DashScope key from the server environment; None when it is not set."""
+    return os.environ.get("DASHSCOPE_API_KEY", "").strip() or None

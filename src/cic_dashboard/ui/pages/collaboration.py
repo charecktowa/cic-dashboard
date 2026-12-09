@@ -3,19 +3,11 @@ import plotly.graph_objects as go
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.common import (
-    LABELS,
-    ORANGE_SCALE,
-    explain,
-    footer,
-    lab_code,
-    lab_codes,
-    lab_colors,
-    load,
-    show,
-    translucent,
-    unique_duos,
-)
+from cic_dashboard.snapshot.analytics import unique_duos
+from cic_dashboard.snapshot.store import load
+from cic_dashboard.ui.charts import show
+from cic_dashboard.ui.theme import LABELS, ORANGE_SCALE, lab_code, lab_colors, translucent
+from cic_dashboard.ui.widgets import explain, footer, lab_codes
 
 pairs = load("lab_pairs")
 

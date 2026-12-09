@@ -2,26 +2,19 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.common import (
-    KIND_COLORS,
-    LAB_METRICS,
-    LABELS,
+from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.ui.charts import (
     every_year,
-    explain,
-    fmt_share,
-    footer,
-    lab_colors,
-    load,
-    load_optional,
-    person_colors,
     show,
     show_terms,
     show_venues,
     sparkline_help,
     year_axis,
-    year_range,
 )
-from cic_dashboard.ui.advisor_profile import profile_link
+from cic_dashboard.ui.format import fmt_share
+from cic_dashboard.ui.profile import profile_link
+from cic_dashboard.ui.theme import KIND_COLORS, LABELS, lab_colors, person_colors
+from cic_dashboard.ui.widgets import explain, footer, year_range
 
 lab_stats = load("lab_stats")
 outputs = load("outputs_by_year")
@@ -30,6 +23,15 @@ people = load("people")
 snii = load_optional("snii")
 # Del más alto al más bajo, para leer primero lo que más pesa.
 SNII_ORDER = ["Emérito", "Nivel III", "Nivel II", "Nivel I", "Candidato"]
+
+LAB_METRICS = [
+    "theses",
+    "outputs",
+    "recent_outputs",
+    "projects",
+    "researchers",
+    "outputs_per_researcher",
+]
 
 
 def snii_summary(members: list[str]) -> str | None:
