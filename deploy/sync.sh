@@ -52,8 +52,9 @@ git fetch --quiet origin main
 case "$mode" in
     data)
         echo "→ Datos: data/ completo; cada archivo se coloca de golpe al final."
-        # .export.lock solo sirve en tu máquina, mientras export.py escribe.
-        rsync -av --delay-updates --exclude .export.lock $dry_run data/ "$HOST:$DIR/data/"
+        # Los archivos ocultos solo sirven en tu máquina: el candado de los pasos que
+        # escriben data/, sus carpetas de staging y el punto de control de cic-title-index.
+        rsync -av --delay-updates --exclude '.*' $dry_run data/ "$HOST:$DIR/data/"
         ;;
     config)
         echo "→ Configuración del servidor, del commit $(git rev-parse --short HEAD)."

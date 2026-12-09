@@ -110,9 +110,11 @@ Director 2; no se envían nombres del comité ni datos de estudiantes. Se excluy
 de OpenAlex en esta primera versión porque el Parquet conserva una selección por citas.
 `cic-export` no borra `data/title_embeddings.parquet`. Después de cada exportación vuelve a
 correr `cic-title-index`: reutiliza los vectores ya calculados, solo paga los títulos
-nuevos y actualiza los vínculos con asesores y laboratorios. Si lo olvidas, la página lo nota: el
-índice guarda la fecha de su instantánea y, si no coincide con la de `data/`, usa la búsqueda
-por términos hasta que lo reconstruyas. El archivo se copia al VPS con
+nuevos y actualiza los vínculos con asesores y laboratorios. Si una corrida se corta, los
+vectores ya pagados quedan en `data/.title-embeddings-checkpoint.parquet` y la siguiente los
+reutiliza. Si olvidas reconstruirlo, la página lo nota: el índice guarda la fecha y la
+generación de su exportación y, si no coinciden con las de `data/`, usa la búsqueda por
+términos hasta que lo reconstruyas. El archivo se copia al VPS con
 los demás datos y no se versiona.
 
 Al presionar **Buscar afinidades**, la idea escrita por el visitante se envía a Alibaba Cloud
@@ -379,9 +381,10 @@ Si listó alguno, tu copia local no es la publicada: en lugar del `cp`, trae la 
    deploy/sync.sh
    ```
 
-   `sync.sh` excluye `.export.lock`, que solo sirve en tu máquina mientras `cic-export`
-   escribe; si alguna vez copias `data/` a mano, exclúyelo también
-   (`rsync -av --delay-updates --exclude .export.lock data/ vps:cic-dashboard/data/`).
+   `sync.sh` excluye los archivos ocultos de `data/` (el candado, las carpetas de staging y
+   el punto de control del índice), que solo sirven en tu máquina; si alguna vez copias
+   `data/` a mano, exclúyelos también
+   (`rsync -av --delay-updates --exclude '.*' data/ vps:cic-dashboard/data/`).
    Revisa además que el `.env` del VPS siga teniendo `DASHSCOPE_API_KEY` y `PROXY_NETWORK`,
    sin las credenciales de Postgres ni de OpenAlex. Para ver solo los nombres, sin valores:
    `ssh vps "cut -d= -f1 cic-dashboard/.env"`.
