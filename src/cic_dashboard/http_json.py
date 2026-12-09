@@ -1,7 +1,8 @@
 """JSON over HTTPS with the standard library, retrying failures that usually pass.
 
-The DashScope client uses it. No URL, header or body ever goes into an HttpError: the URL
-may name a private resource and the headers carry the API key.
+The DashScope client and the OpenAlex step use it. No URL, request header or body ever goes
+into an HttpError: the URL may name a private resource and the headers carry the API key.
+The answer's headers do (OpenAlex says there how much of its daily budget is left).
 """
 
 import http.client
@@ -22,7 +23,8 @@ class HttpError(RuntimeError):
     """A request without a usable JSON answer.
 
     `status` is the HTTP status when the server answered; `code` the error code it put in
-    its JSON body, if any; `reason` the exception class when it did not answer at all.
+    its JSON body, if any; `headers` the headers of that answer; `reason` the exception
+    class when it did not answer at all.
     """
 
     def __init__(
@@ -32,12 +34,14 @@ class HttpError(RuntimeError):
         code: str | None = None,
         reason: str | None = None,
         transient: bool = False,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(f"HTTP {status}" if status is not None else reason)
         self.status = status
         self.code = code
         self.reason = reason
         self.transient = transient
+        self.headers: Mapping[str, str] = headers or {}
 
 
 def post_json(
@@ -50,12 +54,27 @@ def post_json(
         headers={**headers, "Content-Type": "application/json"},
         method="POST",
     )
+    return send(request, timeout)
+
+
+def get_json(url: str, *, headers: Mapping[str, str], timeout: float) -> Any:
+    """One GET attempt; returns the decoded JSON answer."""
+    return send(urllib.request.Request(url, headers=dict(headers)), timeout)
+
+
+def send(request: urllib.request.Request, timeout: float) -> Any:
+    """Sends `request` once; any failure becomes an HttpError that says if it may pass."""
     try:
+        # Callers build the URL from a fixed https:// constant, never file:// or another.
         with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
             return json.load(response)
     except urllib.error.HTTPError as error:
-        transient = error.code in RETRY_CODES
-        raise HttpError(status=error.code, code=error_code(error), transient=transient) from None
+        raise HttpError(
+            status=error.code,
+            code=error_code(error),
+            transient=error.code in RETRY_CODES,
+            headers=dict(error.headers.items()) if error.headers else None,
+        ) from None
     except (OSError, http.client.HTTPException, ValueError) as error:
         # Whole families, not a list: OSError covers the network, timeouts and TLS
         # (ssl.SSLError); HTTPException a broken or cut answer. The class name is enough to

@@ -1,4 +1,4 @@
-"""openalex.py habla con la API sin red: urlopen se reemplaza por respuestas fijas."""
+"""cic-openalex habla con la API sin red: urlopen se reemplaza por respuestas fijas."""
 
 import email.message
 import http.client
@@ -13,6 +13,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from cic_dashboard.http_json import HttpError
 from cic_pipeline import openalex
 
 
@@ -51,8 +52,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
     # openalex usa el reloj falso en lugar del módulo time; sin pausa entre llamadas salvo
     # que una prueba la pida.
     monkeypatch.setattr(openalex, "time", fake)
-    monkeypatch.setattr(openalex, "MIN_INTERVAL", 0)
-    monkeypatch.setattr(openalex, "last_request", 0.0)
+    monkeypatch.setattr(openalex, "throttle", openalex.Throttle(0))
     return fake
 
 
@@ -104,7 +104,7 @@ def test_passing_failures_are_retried(api: FakeApi, failure: Exception) -> None:
 
 def test_retries_stop_after_the_backoff(api: FakeApi) -> None:
     api.replies = [http_error(503)] * (len(openalex.BACKOFF) + 1)
-    with pytest.raises(urllib.error.HTTPError):
+    with pytest.raises(HttpError):
         openalex.get("/authors")
     assert len(api.requests) == len(openalex.BACKOFF) + 1
     assert api.sleeps == list(openalex.BACKOFF)
@@ -112,7 +112,7 @@ def test_retries_stop_after_the_backoff(api: FakeApi) -> None:
 
 def test_a_bad_request_is_not_retried(api: FakeApi) -> None:
     api.replies = [http_error(404)]
-    with pytest.raises(urllib.error.HTTPError):
+    with pytest.raises(HttpError):
         openalex.get("/authors/A0")
     assert len(api.requests) == 1
     assert not api.sleeps
@@ -126,7 +126,7 @@ def test_an_exhausted_daily_budget_stops_at_once(api: FakeApi) -> None:
 
 
 def test_calls_are_spaced_out(api: FakeApi, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(openalex, "MIN_INTERVAL", 0.2)
+    monkeypatch.setattr(openalex, "throttle", openalex.Throttle(0.2))
     openalex.get("/authors")
     openalex.get("/authors")
     # El reloj no avanzó entre las dos llamadas: la segunda espera el intervalo completo.
@@ -331,3 +331,43 @@ def test_a_failed_fetch_keeps_the_previous_files(
     assert sorted(p.name for p in tmp_path.glob("openalex_*.parquet")) == [
         "openalex_authors.parquet"
     ]
+
+
+def test_a_failed_write_keeps_all_five_previous_files(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The five tables are read together (a profile joins authors, years and works): a
+    # failure on the third file must not leave two new ones next to three old ones.
+    mapping = tmp_path / "openalex_authors.csv"
+    mapping.write_text(
+        "person,openalex_ids,display_name,works_count,institution,status\n"
+        "Ana López,A9,Ana López,12,Instituto Politécnico Nacional,auto\n"
+    )
+    pl.DataFrame({"person": ["Ana López"], "lab": ["IA"]}).write_parquet(
+        tmp_path / "people.parquet"
+    )
+    names = ["authors", "years", "works", "venues", "cic_venues"]
+    for name in names:
+        pl.DataFrame({"v": [1]}).write_parquet(tmp_path / f"openalex_{name}.parquet")
+    monkeypatch.setattr(openalex, "DATA", tmp_path)
+    monkeypatch.setattr(openalex, "MAPPING", mapping)
+    api.replies = [
+        {"works_count": 12, "cited_by_count": 40},
+        {"group_by": []},
+        {"results": []},
+        {"group_by": []},  # the lab
+        {"group_by": []},  # the whole CIC
+    ]
+    original = pl.DataFrame.write_parquet
+
+    def fail_on_works(frame: pl.DataFrame, path: Path, **kwargs: object) -> None:
+        if Path(path).stem == "openalex_works":
+            raise OSError("disco lleno")
+        original(frame, path)
+
+    monkeypatch.setattr(pl.DataFrame, "write_parquet", fail_on_works)
+    with pytest.raises(OSError, match="disco lleno"):
+        openalex.fetch()
+
+    for name in names:
+        assert pl.read_parquet(tmp_path / f"openalex_{name}.parquet").columns == ["v"], name
