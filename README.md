@@ -18,7 +18,7 @@ asesor. Hecho con Streamlit y Plotly.
 
 ## Qué se publica y qué no
 
-- `export.py` lee la base `cic_scrape` y escribe en `data/` archivos Parquet **agregados**:
+- `cic-export` lee la base `cic_scrape` y escribe en `data/` archivos Parquet **agregados**:
   conteos por año, laboratorio, rol, revista, término o persona investigadora. Las únicas
   excepciones son los títulos de artículos, congresos y proyectos del personal investigador,
   y los de tesis con sus directores y comité. No escribe ids ni datos de estudiantes: el
@@ -64,7 +64,12 @@ src/cic_dashboard/            la app (Streamlit)
   ui/profile/                 el perfil de una persona (página y diálogo), una pestaña por módulo
   ui/pages/                   una página por archivo
 src/cic_pipeline/             solo en tu máquina
-  export.py                   base de datos → data/*.parquet        (cic-export)
+  export/                     base de datos → data/*.parquet        (cic-export)
+    db.py                     el catálogo, leído en una sola transacción de solo lectura
+    people.py stats.py        personas, perfiles, totales y pares de laboratorios
+    venues.py terms.py        revistas y congresos; términos e idioma de cada título
+    titles.py                 los únicos títulos que se publican
+  storage.py                  candado y publicación atómica de data/, para todos los pasos
   title_index.py              títulos públicos → vectores Qwen        (cic-title-index)
   openalex.py                 métricas y trabajos de OpenAlex         (cic-openalex)
   snii.py                     nivel en el padrón del SNII             (cic-snii)
@@ -105,9 +110,11 @@ Director 2; no se envían nombres del comité ni datos de estudiantes. Se excluy
 de OpenAlex en esta primera versión porque el Parquet conserva una selección por citas.
 `cic-export` no borra `data/title_embeddings.parquet`. Después de cada exportación vuelve a
 correr `cic-title-index`: reutiliza los vectores ya calculados, solo paga los títulos
-nuevos y actualiza los vínculos con asesores y laboratorios. Si lo olvidas, la página lo nota: el
-índice guarda la fecha de su instantánea y, si no coincide con la de `data/`, usa la búsqueda
-por términos hasta que lo reconstruyas. El archivo se copia al VPS con
+nuevos y actualiza los vínculos con asesores y laboratorios. Si una corrida se corta, los
+vectores ya pagados quedan en `data/.title-embeddings-checkpoint.parquet` y la siguiente los
+reutiliza. Si olvidas reconstruirlo, la página lo nota: el índice guarda la fecha y la
+generación de su exportación y, si no coinciden con las de `data/`, usa la búsqueda por
+términos hasta que lo reconstruyas. El archivo se copia al VPS con
 los demás datos y no se versiona.
 
 Al presionar **Buscar afinidades**, la idea escrita por el visitante se envía a Alibaba Cloud
@@ -374,9 +381,10 @@ Si listó alguno, tu copia local no es la publicada: en lugar del `cp`, trae la 
    deploy/sync.sh
    ```
 
-   `sync.sh` excluye `.export.lock`, que solo sirve en tu máquina mientras `cic-export`
-   escribe; si alguna vez copias `data/` a mano, exclúyelo también
-   (`rsync -av --delay-updates --exclude .export.lock data/ vps:cic-dashboard/data/`).
+   `sync.sh` excluye los archivos ocultos de `data/` (el candado, las carpetas de staging y
+   el punto de control del índice), que solo sirven en tu máquina; si alguna vez copias
+   `data/` a mano, exclúyelos también
+   (`rsync -av --delay-updates --exclude '.*' data/ vps:cic-dashboard/data/`).
    Revisa además que el `.env` del VPS siga teniendo `DASHSCOPE_API_KEY` y `PROXY_NETWORK`,
    sin las credenciales de Postgres ni de OpenAlex. Para ver solo los nombres, sin valores:
    `ssh vps "cut -d= -f1 cic-dashboard/.env"`.

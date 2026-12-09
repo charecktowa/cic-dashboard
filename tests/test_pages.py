@@ -906,9 +906,10 @@ def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     from cic_pipeline import title_documents
 
     documents = title_documents.collect_title_documents(DATA)
-    width = 4
+    width = dashscope.DIMENSION
+    unit = [1.0] + [0.0] * (width - 1)
     index = documents.with_columns(
-        embedding=pl.Series([[1.0, 0.0, 0.0, 0.0]] * documents.height, dtype=pl.List(pl.Float32)),
+        embedding=pl.Series([unit] * documents.height, dtype=pl.List(pl.Float32)),
         model=pl.lit(dashscope.MODEL),
         dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
         snapshot=pl.lit(store.snapshot_date()),
@@ -919,7 +920,7 @@ def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
 
     def embed(query: str) -> list[float]:
         calls.append(f"embedding: {query}")
-        return [1.0] + [0.0] * (width - 1)
+        return unit
 
     def rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
         calls.append(f"rerank: {query}")

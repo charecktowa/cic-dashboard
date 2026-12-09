@@ -29,7 +29,7 @@ from cic_dashboard.search.corpus import uncovered_words
 from cic_dashboard.search.index import TitleIndex
 from cic_dashboard.search.limits import LimitReason
 from cic_dashboard.snapshot.analytics import match
-from cic_dashboard.snapshot.store import load, snapshot_date
+from cic_dashboard.snapshot.store import load, snapshot_date, snapshot_generation
 
 # One line per search, without the idea: how many there are and how each was resolved.
 log = logging.getLogger("cic.encuentra")
@@ -133,6 +133,18 @@ def term_results(query: str, fallback: Fallback, limit: LimitReason | None = Non
     return Results(query, recognized, labs, people, fallback=fallback, limit=limit)
 
 
+def built_from_this_snapshot(index: TitleIndex) -> bool:
+    """Whether `index` comes from the export now in data/.
+
+    The date alone misses two exports of the same day; the generation tells them apart when
+    both the snapshot and the index have one (older files do not, and only the date counts).
+    """
+    if index.snapshot != snapshot_date():
+        return False
+    generation = snapshot_generation()
+    return generation is None or index.generation is None or index.generation == generation
+
+
 class SearchService:
     """Runs a visitor's search. It is the only path that can call DashScope to search."""
 
@@ -173,7 +185,7 @@ class SearchService:
             return term_results(query, Fallback.BAD_INDEX)
         # Checked before any charge: a search that will not call DashScope costs no quota.
         # An index from another snapshot can name titles or people that are gone.
-        if index.snapshot != snapshot_date():
+        if not built_from_this_snapshot(index):
             return term_results(query, Fallback.STALE_INDEX)
         return self.semantic(query, version, index)
 

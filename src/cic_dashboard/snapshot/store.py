@@ -50,3 +50,9 @@ def load_optional(name: str) -> pl.DataFrame | None:
 def snapshot_date() -> datetime.date:
     """The day the catalog was read."""
     return load("meta")["snapshot"][0]
+
+
+def snapshot_generation() -> str | None:
+    """The export that wrote the snapshot; None in a snapshot older than the column."""
+    meta = load("meta")
+    return meta["generation"][0] if "generation" in meta.columns else None

@@ -1,4 +1,4 @@
-"""Cómo se parte un texto en términos, igual en export.py y en la app.
+"""Cómo se parte un texto en términos, igual en la exportación y en la app.
 
 Un término es una palabra de contenido (sin acentos ni palabras vacías) o un
 par de palabras de contenido consecutivas, como "redes neuronales".

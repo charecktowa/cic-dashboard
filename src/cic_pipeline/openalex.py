@@ -11,22 +11,21 @@ presupuesto diario es mayor; sin ella también alcanza para unas decenas de pers
 """
 
 import csv
-import http.client
-import json
 import os
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections import Counter
 from typing import Any
 
 import polars as pl
 
+from cic_dashboard import http_json
 from cic_dashboard.config import REPO_ROOT, data_dir
 from cic_dashboard.domain import HIDDEN_WORK_TYPES
+from cic_dashboard.http_json import HttpError
 from cic_dashboard.text import words
+from cic_pipeline.storage import publish, snapshot_lock
 
 DATA = data_dir()
 # Versioned at the repository root so manual corrections are never lost.
@@ -44,18 +43,56 @@ FIELDS = ["person", "openalex_ids", "display_name", "works_count", "institution"
 REVIEWED = "corregido"
 # Una llamada cada 0.2 s: lejos del límite de OpenAlex (10 por segundo sin llave, 30 con ella).
 MIN_INTERVAL = 0.2
-# Esperas antes de cada reintento; si el último también falla, el error se propaga.
-BACKOFF = (1, 2, 4, 8)
-# Demasiado rápido (429) o una falla pasajera del servidor: vale la pena reintentar.
-RETRY_CODES = {429, 500, 502, 503, 504}
-# Sin red un momento, o la conexión se corta a media respuesta: también se reintenta.
-TRANSIENT_ERRORS = (
-    urllib.error.URLError,
-    http.client.IncompleteRead,
-    TimeoutError,
-    ConnectionError,
-)
-last_request = 0.0
+# Esperas antes de cada reintento (las de http_json); si el último también falla, el error
+# se propaga. Se reintentan un 429, un 5xx, la red caída o una respuesta cortada.
+BACKOFF = http_json.BACKOFF
+TIMEOUT = 30
+AUTHOR_SCHEMA = {
+    "person": pl.String,
+    "openalex_ids": pl.String,
+    "works_count": pl.Int64,
+    "cited_by_count": pl.Int64,
+    "h_index": pl.Int64,
+    "i10_index": pl.Int64,
+    "topics": pl.String,
+}
+YEAR_SCHEMA = {"person": pl.String, "year": pl.Int64, "works": pl.Int64, "citations": pl.Int64}
+WORK_SCHEMA = {
+    "person": pl.String,
+    "title": pl.String,
+    "year": pl.Int64,
+    "type": pl.String,
+    "venue": pl.String,
+    "doi": pl.String,
+    "cited_by_count": pl.Int64,
+    "is_oa": pl.Boolean,
+}
+
+
+class Throttle:
+    """Spaces calls at least `interval` seconds apart, measured from the previous one."""
+
+    def __init__(self, interval: float) -> None:
+        self.interval = interval
+        self.last = float("-inf")
+
+    def wait(self) -> None:
+        pause = self.last + self.interval - time.monotonic()
+        if pause > 0:
+            time.sleep(pause)
+        self.last = time.monotonic()
+
+
+throttle = Throttle(MIN_INTERVAL)
+
+
+def stop_if_out_of_budget(error: HttpError) -> None:
+    """A 429 with nothing left for today will not pass by retrying: stop at once."""
+    if error.status == 429 and error.headers.get("x-ratelimit-remaining") == "0":
+        raise SystemExit(
+            "Se acabó el presupuesto diario de OpenAlex; se renueva a medianoche UTC. "
+            "Una llave gratuita en OPENALEX_API_KEY lo multiplica."
+        )
 
 
 def get(path: str, **params: str | int) -> dict[str, Any]:
@@ -67,34 +104,23 @@ def get(path: str, **params: str | int) -> dict[str, Any]:
     key = os.environ.get("OPENALEX_API_KEY")
     headers = {"User-Agent": "cic-dashboard", **({"Authorization": f"Bearer {key}"} if key else {})}
     url = f"{API}{path}?{urllib.parse.urlencode(params)}"
-    request = urllib.request.Request(url, headers=headers)
-    for delay in BACKOFF:
-        try:
-            return fetch_json(request)
-        except urllib.error.HTTPError as error:
-            if error.code not in RETRY_CODES:
-                raise
-            if error.code == 429 and error.headers.get("X-RateLimit-Remaining") == "0":
-                raise SystemExit(
-                    "Se acabó el presupuesto diario de OpenAlex; se renueva a medianoche UTC. "
-                    "Una llave gratuita en OPENALEX_API_KEY lo multiplica."
-                ) from error
-        except TRANSIENT_ERRORS:
-            pass
-        time.sleep(delay)
-    return fetch_json(request)
 
+    def attempt() -> dict[str, Any]:
+        throttle.wait()
+        return http_json.get_json(url, headers=headers, timeout=TIMEOUT)
 
-def fetch_json(request: urllib.request.Request) -> dict[str, Any]:
-    """Manda la petición respetando MIN_INTERVAL desde la anterior."""
-    global last_request
-    pause = last_request + MIN_INTERVAL - time.monotonic()
-    if pause > 0:
-        time.sleep(pause)
-    last_request = time.monotonic()
-    # La URL siempre empieza con la constante API (https), nunca con file:// u otro.
-    with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310
-        return json.load(response)
+    try:
+        # time.sleep looked up on each call, so tests can swap the clock.
+        return http_json.with_retries(
+            attempt,
+            retries=len(BACKOFF),
+            sleep=lambda seconds: time.sleep(seconds),
+            on_retry=stop_if_out_of_budget,
+        )
+    except HttpError as error:
+        # The last attempt is not retried, so on_retry never saw it.
+        stop_if_out_of_budget(error)
+        raise
 
 
 def is_ipn(author: dict[str, Any]) -> bool:
@@ -236,7 +262,17 @@ def cic_venue_counts(mapping: list[dict[str, str]]) -> list[dict[str, Any]]:
 
 
 def fetch() -> None:
-    """Métricas, citas por año, revistas y trabajos más citados de los autores revisados."""
+    """Métricas, citas por año, revistas y trabajos más citados de los autores revisados.
+
+    Las cinco tablas se publican juntas, bajo el candado de data/: nunca quedan unas de
+    esta corrida y otras de la anterior.
+    """
+    with snapshot_lock(DATA):
+        publish(fetch_tables(), DATA)
+
+
+def fetch_tables() -> dict[str, pl.DataFrame]:
+    """Las cinco tablas de OpenAlex, con todas las consultas hechas antes de escribir nada."""
     mapping = [row for row in read_mapping() if row["openalex_ids"].strip()]
     authors, years, works, venues = [], [], [], []
     for row in mapping:
@@ -291,23 +327,24 @@ def fetch() -> None:
                 }
             )
         print(f"{person}: {authors[-1]['cited_by_count']:,} citas, {len(listed)} trabajos")
-    # Todas las consultas van antes de escribir: si OpenAlex falla a medias (por ejemplo,
-    # se acaba el presupuesto del día), los archivos anteriores quedan como estaban.
+    # Si OpenAlex falla a medias (por ejemplo, se acaba el presupuesto del día), no se
+    # escribe nada y los archivos anteriores quedan como estaban.
     cic_venues = cic_venue_counts(mapping)
-
-    pl.DataFrame(authors).write_parquet(DATA / "openalex_authors.parquet")
-    pl.DataFrame(years).group_by("person", "year").agg(pl.sum("works", "citations")).write_parquet(
-        DATA / "openalex_years.parquet"
-    )
-    pl.DataFrame(works).write_parquet(DATA / "openalex_works.parquet")
-    pl.DataFrame(
-        venues, schema={"person": pl.String, "venue": pl.String, "works": pl.Int64}
-    ).write_parquet(DATA / "openalex_venues.parquet")
-    pl.DataFrame(
-        cic_venues,
-        schema={"lab": pl.String, "venue": pl.String, "works": pl.Int64},
-    ).write_parquet(DATA / "openalex_cic_venues.parquet")
-    print(f"\n{len(authors)} perfiles de OpenAlex escritos en {DATA}")
+    print(f"\n{len(authors)} perfiles de OpenAlex listos para {DATA}")
+    return {
+        "openalex_authors": pl.DataFrame(authors, schema=AUTHOR_SCHEMA),
+        # With a schema, an empty list still gives the columns the app reads.
+        "openalex_years": pl.DataFrame(years, schema=YEAR_SCHEMA)
+        .group_by("person", "year")
+        .agg(pl.sum("works", "citations")),
+        "openalex_works": pl.DataFrame(works, schema=WORK_SCHEMA),
+        "openalex_venues": pl.DataFrame(
+            venues, schema={"person": pl.String, "venue": pl.String, "works": pl.Int64}
+        ),
+        "openalex_cic_venues": pl.DataFrame(
+            cic_venues, schema={"lab": pl.String, "venue": pl.String, "works": pl.Int64}
+        ),
+    }
 
 
 def main(argv: list[str] | None = None) -> None:

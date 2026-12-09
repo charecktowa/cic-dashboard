@@ -2,13 +2,23 @@
 
 import datetime
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import polars as pl
+import psycopg
 import pytest
 from polars.testing import assert_frame_equal
 
 from cic_pipeline import export
+from cic_pipeline.export import db as export_db
+from cic_pipeline.export import people as export_people
+from cic_pipeline.export import terms as export_terms
+from cic_pipeline.export import titles as export_titles
+from cic_pipeline.export import venues as export_venues
+from cic_pipeline.export.labels import COMMITTEE
+from cic_pipeline.storage import snapshot_lock
 
 
 def test_every_table_is_built(tables: dict[str, pl.DataFrame]) -> None:
@@ -83,8 +93,10 @@ def test_future_items_leave_no_trace(
     }
     changed = []
     for name, frame in export.build(without).items():
+        # Every export gets its own id; the rest of meta must still match.
+        drop = ["generation"] if name == "meta" else []
         try:
-            assert_frame_equal(frame, tables[name], check_row_order=False)
+            assert_frame_equal(frame.drop(drop), tables[name].drop(drop), check_row_order=False)
         except AssertionError:
             changed.append(name)
     assert not changed, f"un elemento futuro todavía cambia: {changed}"
@@ -106,7 +118,7 @@ def test_a_shared_output_counts_once_overall(
 
 def homonyms(rows: list[tuple[int, str]]) -> dict[int, str]:
     people = pl.DataFrame(rows, schema=["person_id", "person"], orient="row")
-    return dict(export.label_homonyms(people).iter_rows())
+    return dict(export_people.label_homonyms(people).iter_rows())
 
 
 def test_homonyms_keep_their_number_between_exports() -> None:
@@ -137,8 +149,8 @@ def test_an_empty_duplicate_profile_does_not_rename_the_advisor() -> None:
     )
     committee = pl.DataFrame({"thesis_id": [10], "person_id": [3]})
     empty = pl.DataFrame({"person_id": []}, schema={"person_id": pl.Int64})
-    active = export.active_people(people, committee, empty)
-    assert dict(export.label_homonyms(active).select("person_id", "person").iter_rows()) == {
+    active = export_people.active_people(people, committee, empty)
+    assert dict(export_people.label_homonyms(active).select("person_id", "person").iter_rows()) == {
         3: "Ana López",
         4: "Luis Pérez",
     }
@@ -151,7 +163,7 @@ def test_active_people_keeps_authors_and_project_members() -> None:
     )
     authors = pl.DataFrame({"product_id": [5], "person_id": [1]})
     members = pl.DataFrame({"project_id": [6], "person_id": [2], "role": ["Colaborador"]})
-    assert export.active_people(people, authors, members)["person_id"].to_list() == [1, 2]
+    assert export_people.active_people(people, authors, members)["person_id"].to_list() == [1, 2]
 
 
 @pytest.mark.parametrize(
@@ -209,7 +221,7 @@ def test_write_cleans_abandoned_staging(tmp_path: Path) -> None:
     abandoned = tmp_path / ".staging-muerta"
     abandoned.mkdir()
     pl.DataFrame({"v": [1]}).write_parquet(abandoned / "meta.parquet")
-    with export.export_lock(tmp_path):
+    with snapshot_lock(tmp_path):
         export.write({"meta": pl.DataFrame({"v": [2]})}, tmp_path)
     assert not abandoned.exists()
 
@@ -300,7 +312,7 @@ def test_project_titles_group_each_project_once() -> None:
             ["project_id", "person_id", "role"],
         ),
     }
-    titles = export.project_titles(d).to_dicts()
+    titles = export_titles.project_titles(d).to_dicts()
     # Luis no tiene laboratorio en el CIC: no aparece.
     assert titles == [
         {
@@ -363,7 +375,7 @@ def test_thesis_titles_match_the_catalog(
             lab,
             roles.get(thesis_id, {}).get("Director 1", [None])[0],
             roles.get(thesis_id, {}).get("Director 2", [None])[0],
-            tuple(sorted(roles.get(thesis_id, {}).get(export.COMMITTEE, []))),
+            tuple(sorted(roles.get(thesis_id, {}).get(COMMITTEE, []))),
             others[thesis_id],
         )
         for thesis_id, title, level, _, lab in catalog["theses"].iter_rows()
@@ -396,7 +408,7 @@ def test_venue_spellings_share_a_key() -> None:
             ],
         }
     )
-    scoped, names = export.keyed_venues(outputs)
+    scoped, names = export_venues.keyed_venues(outputs)
     keys = scoped["venue_key"].to_list()
     assert keys[0] == keys[1] == keys[2] == "journal of intelligent and fuzzy systems"
     # Dentro de una sigla, "&" no se vuelve "and".
@@ -445,7 +457,7 @@ def test_export_without_password_says_where_to_put_it(monkeypatch: pytest.Monkey
     ],
 )
 def test_original_title_drops_a_trailing_translation(title: str, original: str) -> None:
-    assert export.original_title(title) == original
+    assert export_terms.original_title(title) == original
 
 
 def test_title_languages_read_grammar_not_borrowed_terms() -> None:
@@ -463,7 +475,7 @@ def test_title_languages_read_grammar_not_borrowed_terms() -> None:
         # Sin letras no hay con qué decidir.
         "2023": None,
     }
-    assert export.title_languages(list(titles)) == list(titles.values())
+    assert export_terms.title_languages(list(titles)) == list(titles.values())
 
 
 def test_language_counts_every_title_once() -> None:
@@ -483,7 +495,7 @@ def test_language_counts_every_title_once() -> None:
         },
         schema_overrides={"year": pl.Int32},
     )
-    language = export.title_language(docs).sort("source")
+    language = export_terms.title_language(docs).sort("source")
     # Los títulos sin idioma (sin letras o vacíos) no se cuentan.
     assert language.select("source", "level", "english", "titles").rows() == [
         ("Artículo", None, 1, 2),
@@ -501,3 +513,62 @@ def test_language_splits_theses_by_level(
     counted = dict(theses.group_by("level").agg(pl.sum("titles")).iter_rows())
     expected = dict(catalog["theses"].group_by("level").agg(pl.len()).iter_rows())
     assert counted == expected
+
+
+class FakeConnection:
+    """Records how the export opens the database and whether it reads inside a transaction."""
+
+    def __init__(self, **kwargs: object) -> None:
+        self.kwargs = kwargs
+        self.isolation_level: object = None
+        self.read_only = False
+        self.in_transaction = False
+        self.closed = False
+
+    def __enter__(self) -> "FakeConnection":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.closed = True
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        self.in_transaction = True
+        try:
+            yield
+        finally:
+            self.in_transaction = False
+
+
+def test_the_catalog_is_read_in_one_consistent_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A query per connection (autocommit) could mix two states of the catalog if it is
+    # reloaded mid-export: theses from before, participants from after.
+    opened: list[FakeConnection] = []
+    seen: list[tuple[FakeConnection, bool]] = []
+
+    def connect(**kwargs: object) -> FakeConnection:
+        opened.append(FakeConnection(**kwargs))
+        return opened[-1]
+
+    def read_catalog(conn: FakeConnection) -> dict[str, pl.DataFrame]:
+        seen.append((conn, conn.in_transaction))
+        return {}
+
+    monkeypatch.setattr(export_db.psycopg, "connect", connect)
+    monkeypatch.setattr(export_db, "read_catalog", read_catalog)
+    assert export_db.load() == {}
+
+    (conn,) = opened
+    assert seen == [(conn, True)]
+    assert conn.isolation_level == psycopg.IsolationLevel.REPEATABLE_READ
+    assert conn.read_only
+    assert conn.closed
+    assert "statement_timeout=20000" in str(conn.kwargs["options"])
+
+
+def test_meta_tells_exports_apart(catalog: dict[str, pl.DataFrame]) -> None:
+    first, second = (export.build(catalog)["meta"] for _ in range(2))
+    assert first["snapshot"].equals(second["snapshot"])
+    assert first["generation"][0] != second["generation"][0]

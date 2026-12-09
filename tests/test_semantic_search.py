@@ -1,12 +1,18 @@
 """La recuperación y recomendación mantienen las obras como evidencia explícita."""
 
+from functools import partial
+
 import polars as pl
 import pytest
 
+from cic_dashboard.search import index as index_module
 from cic_dashboard.search.corpus import Corpus, bm25_scores, lexical_variants, uncovered_words
-from cic_dashboard.search.index import prepare_index, validate_index
+from cic_dashboard.search.index import validate_index
 from cic_dashboard.search.ranking import apply_rerank, hybrid_rank_titles, rank_titles
 from cic_dashboard.search.recommend import recommend
+
+# The ranking math with short hand-made vectors: the width check is for the model's own.
+prepare_index = partial(index_module.prepare_index, expected_width=2)
 
 
 def index_frame() -> pl.DataFrame:
@@ -403,3 +409,10 @@ def test_related_works_show_their_year_when_known() -> None:
         "Artículo · Detección de tumores (2024)",
         "Tesis · Clasificación de imágenes",
     ]
+
+
+def test_prepare_index_rejects_vectors_narrower_than_the_model() -> None:
+    # Caught when the index is loaded, before a search pays to embed an idea it cannot use.
+    narrow = index_frame()
+    with pytest.raises(ValueError, match="dimensión del modelo"):
+        index_module.prepare_index(narrow)

@@ -41,7 +41,7 @@ jobs:
       - name: Check the lockfile is current
         run: uv lock --check
 
-      # El grupo export trae psycopg: las pruebas usan las funciones de export.py.
+      # El grupo export trae psycopg: las pruebas usan las funciones de cic_pipeline/export/.
       # --no-build: solo wheels, ningún sdist corre su script de build en el runner.
       - name: Install dependencies
         run: uv sync --frozen --all-groups --no-build

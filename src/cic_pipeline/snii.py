@@ -6,7 +6,7 @@ que no vienen de un navegador. Por eso se descarga a mano y este script solo lo 
     https://www.datos.gob.mx/dataset/sistema_nacional_investigadoras_investigadores_snii_s191
     uv run cic-snii ~/Downloads/s191_snii_2s_2025.csv
 
-Corre en tu máquina, después de export.py; el VPS nunca lee el padrón.
+Corre en tu máquina, después de cic-export; el VPS nunca lee el padrón.
 """
 
 import re
@@ -17,6 +17,7 @@ import polars as pl
 
 from cic_dashboard.config import data_dir
 from cic_dashboard.text import words
+from cic_pipeline.storage import publish, snapshot_lock
 
 DATA = data_dir()
 
@@ -125,10 +126,16 @@ def year(date: str | None) -> int | None:
 
 
 def run(path: Path) -> None:
-    people = pl.read_parquet(DATA / "people.parquet").drop_nulls("lab")["person"].to_list()
+    """Links the roster at `path` to the snapshot's people and publishes snii.parquet.
+
+    Under the lock of data/, from reading the people to publishing: an export in between
+    could otherwise leave a link to someone the new snapshot no longer has.
+    """
     roster = pl.read_csv(path, infer_schema_length=0)
-    found, review = match(people, roster)
-    found.with_columns(cut=pl.lit(cut_label(path))).write_parquet(DATA / "snii.parquet")
+    with snapshot_lock(DATA):
+        people = pl.read_parquet(DATA / "people.parquet").drop_nulls("lab")["person"].to_list()
+        found, review = match(people, roster)
+        publish({"snii": found.with_columns(cut=pl.lit(cut_label(path)))}, DATA)
     print(f"{found.height} de {len(people)} personas en el SNII ({cut_label(path)}).")
     # No se asignó nada a estas personas: revísalas a mano en el padrón.
     for line in review:
