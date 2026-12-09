@@ -18,7 +18,7 @@ asesor. Hecho con Streamlit y Plotly.
 
 ## Qué se publica y qué no
 
-- `export.py` lee la base `cic_scrape` y escribe en `data/` archivos Parquet **agregados**:
+- `cic-export` lee la base `cic_scrape` y escribe en `data/` archivos Parquet **agregados**:
   conteos por año, laboratorio, rol, revista, término o persona investigadora. Las únicas
   excepciones son los títulos de artículos, congresos y proyectos del personal investigador,
   y los de tesis con sus directores y comité. No escribe ids ni datos de estudiantes: el
@@ -64,7 +64,12 @@ src/cic_dashboard/            la app (Streamlit)
   ui/profile/                 el perfil de una persona (página y diálogo), una pestaña por módulo
   ui/pages/                   una página por archivo
 src/cic_pipeline/             solo en tu máquina
-  export.py                   base de datos → data/*.parquet        (cic-export)
+  export/                     base de datos → data/*.parquet        (cic-export)
+    db.py                     el catálogo, leído en una sola transacción de solo lectura
+    people.py stats.py        personas, perfiles, totales y pares de laboratorios
+    venues.py terms.py        revistas y congresos; términos e idioma de cada título
+    titles.py                 los únicos títulos que se publican
+  storage.py                  candado y publicación atómica de data/, para todos los pasos
   title_index.py              títulos públicos → vectores Qwen        (cic-title-index)
   openalex.py                 métricas y trabajos de OpenAlex         (cic-openalex)
   snii.py                     nivel en el padrón del SNII             (cic-snii)

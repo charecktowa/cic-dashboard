@@ -1,6 +1,6 @@
 """El CIC en datos: un tablero público para estudiantes del CIC.
 
-Solo lee data/*.parquet, escrito por export.py. No se conecta a ninguna base de
+Solo lee data/*.parquet, escrito por cic-export. No se conecta a ninguna base de
 datos y todas las gráficas se construyen con conteos agregados.
 
     uv run streamlit run src/cic_dashboard/app.py

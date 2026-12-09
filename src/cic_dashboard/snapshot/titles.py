@@ -15,7 +15,7 @@ FOOTNOTE_MARK = r'(?:\s+|([\p{L}\p{N}]{2}|["”]))\*+$'
 def tidy_title(column: str = "title") -> pl.Expr:
     """El título sin las comillas que lo envuelven ni una llamada a nota al pie al final.
 
-    Se limpia al leer y no en export.py: `title_id` es un hash del título tal cual, así que
+    Se limpia al leer y no en la exportación: `title_id` es un hash del título tal cual, así que
     cambiarlo en la instantánea obligaría a volver a calcular sus embeddings. Las comillas
     de adentro, como en «el método "Density Functional Theory"», se quedan.
     """

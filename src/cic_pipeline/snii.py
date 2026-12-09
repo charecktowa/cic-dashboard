@@ -6,7 +6,7 @@ que no vienen de un navegador. Por eso se descarga a mano y este script solo lo 
     https://www.datos.gob.mx/dataset/sistema_nacional_investigadoras_investigadores_snii_s191
     uv run cic-snii ~/Downloads/s191_snii_2s_2025.csv
 
-Corre en tu máquina, después de export.py; el VPS nunca lee el padrón.
+Corre en tu máquina, después de cic-export; el VPS nunca lee el padrón.
 """
 
 import re
