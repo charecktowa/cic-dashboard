@@ -47,6 +47,15 @@ MIN_INTERVAL = 0.2
 # se propaga. Se reintentan un 429, un 5xx, la red caída o una respuesta cortada.
 BACKOFF = http_json.BACKOFF
 TIMEOUT = 30
+AUTHOR_SCHEMA = {
+    "person": pl.String,
+    "openalex_ids": pl.String,
+    "works_count": pl.Int64,
+    "cited_by_count": pl.Int64,
+    "h_index": pl.Int64,
+    "i10_index": pl.Int64,
+    "topics": pl.String,
+}
 YEAR_SCHEMA = {"person": pl.String, "year": pl.Int64, "works": pl.Int64, "citations": pl.Int64}
 WORK_SCHEMA = {
     "person": pl.String,
@@ -79,7 +88,7 @@ throttle = Throttle(MIN_INTERVAL)
 
 def stop_if_out_of_budget(error: HttpError) -> None:
     """A 429 with nothing left for today will not pass by retrying: stop at once."""
-    if error.status == 429 and error.headers.get("X-RateLimit-Remaining") == "0":
+    if error.status == 429 and error.headers.get("x-ratelimit-remaining") == "0":
         raise SystemExit(
             "Se acabó el presupuesto diario de OpenAlex; se renueva a medianoche UTC. "
             "Una llave gratuita en OPENALEX_API_KEY lo multiplica."
@@ -100,13 +109,18 @@ def get(path: str, **params: str | int) -> dict[str, Any]:
         throttle.wait()
         return http_json.get_json(url, headers=headers, timeout=TIMEOUT)
 
-    # time.sleep looked up on each call, so tests can swap the clock.
-    return http_json.with_retries(
-        attempt,
-        retries=len(BACKOFF),
-        sleep=lambda seconds: time.sleep(seconds),
-        on_retry=stop_if_out_of_budget,
-    )
+    try:
+        # time.sleep looked up on each call, so tests can swap the clock.
+        return http_json.with_retries(
+            attempt,
+            retries=len(BACKOFF),
+            sleep=lambda seconds: time.sleep(seconds),
+            on_retry=stop_if_out_of_budget,
+        )
+    except HttpError as error:
+        # The last attempt is not retried, so on_retry never saw it.
+        stop_if_out_of_budget(error)
+        raise
 
 
 def is_ipn(author: dict[str, Any]) -> bool:
@@ -318,7 +332,7 @@ def fetch_tables() -> dict[str, pl.DataFrame]:
     cic_venues = cic_venue_counts(mapping)
     print(f"\n{len(authors)} perfiles de OpenAlex listos para {DATA}")
     return {
-        "openalex_authors": pl.DataFrame(authors),
+        "openalex_authors": pl.DataFrame(authors, schema=AUTHOR_SCHEMA),
         # With a schema, an empty list still gives the columns the app reads.
         "openalex_years": pl.DataFrame(years, schema=YEAR_SCHEMA)
         .group_by("person", "year")

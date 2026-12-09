@@ -413,5 +413,6 @@ def test_related_works_show_their_year_when_known() -> None:
 
 def test_prepare_index_rejects_vectors_narrower_than_the_model() -> None:
     # Caught when the index is loaded, before a search pays to embed an idea it cannot use.
+    narrow = index_frame()
     with pytest.raises(ValueError, match="dimensión del modelo"):
-        index_module.prepare_index(index_frame())
+        index_module.prepare_index(narrow)

@@ -44,7 +44,8 @@ def publish(
     leaves every previous file intact. Call it inside snapshot_lock().
 
     `prune(file_name)` says which other visible .parquet files in `out` to delete, for a
-    step that replaces the whole snapshot. Hidden files (checkpoints) are never pruned.
+    step that replaces the whole snapshot; they go last, once the new files are in place.
+    Hidden files (checkpoints) are never pruned.
     """
     out.mkdir(parents=True, exist_ok=True)
     # A step that died abruptly leaves its staging folder; with the lock held, no other
@@ -55,10 +56,12 @@ def publish(
         staged = [Path(staging) / f"{name}.parquet" for name in tables]
         for path, frame in zip(staged, tables.values(), strict=True):
             frame.write_parquet(path)
-        if prune is not None:
-            fresh = {path.name for path in staged}
-            for old in out.glob("*.parquet"):
-                if not old.name.startswith(".") and old.name not in fresh and prune(old.name):
-                    old.unlink()
         for path in staged:
             path.replace(out / path.name)
+    # Only after every new file is in place: a step that dies before this point leaves an
+    # extra old table, never a missing one.
+    if prune is not None:
+        fresh = {path.name for path in staged}
+        for old in out.glob("*.parquet"):
+            if not old.name.startswith(".") and old.name not in fresh and prune(old.name):
+                old.unlink()

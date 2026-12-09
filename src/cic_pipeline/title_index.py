@@ -6,7 +6,7 @@ Ejecutar en la máquina que tiene la llave de DashScope:
 """
 
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed, wait
 from pathlib import Path
 
 import polars as pl
@@ -114,24 +114,38 @@ def _build(data_dir: Path, embed_batch: EmbeddingBatch | None) -> pl.DataFrame:
 
     # Only this run's vectors: the published index already keeps the others.
     paid: dict[str, list[float]] = stored_vectors(checkpoint_path)
-    try:
-        with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REQUESTS) as pool:
-            for batch_number, (batch, batch_vectors) in enumerate(
-                pool.map(run_batch, batches), start=1
-            ):
-                paid.update(
-                    (title_id, vector)
-                    for (title_id, _), vector in zip(batch, batch_vectors, strict=True)
-                )
-                if batch_number % CHECKPOINT_EVERY == 0 or batch_number == len(batches):
-                    done = min(batch_number * MAX_BATCH_SIZE, len(missing))
+
+    def record(future: Future[tuple[list[tuple[str, str]], list[list[float]]]]) -> None:
+        batch, batch_vectors = future.result()
+        paid.update(
+            (title_id, vector) for (title_id, _), vector in zip(batch, batch_vectors, strict=True)
+        )
+
+    with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REQUESTS) as pool:
+        futures = [pool.submit(run_batch, batch) for batch in batches]
+        try:
+            # In the order they finish: a failed batch does not hide later ones that worked.
+            for finished, future in enumerate(as_completed(futures), start=1):
+                record(future)
+                if finished % CHECKPOINT_EVERY == 0 or finished == len(batches):
+                    done = min(finished * MAX_BATCH_SIZE, len(missing))
                     print(f"Títulos vectorizados: {done:,}/{len(missing):,}")
-                if batch_number % CHECKPOINT_EVERY == 0:
+                if finished % CHECKPOINT_EVERY == 0:
                     save_checkpoint(paid, data_dir)
-    except BaseException:
-        # Interrupted or failed: what was paid for is not paid again next time.
+        except BaseException:
+            # Interrupted or failed: nothing new starts, the batches on their way finish
+            # (they are paid for), and every one that worked is kept for the next run.
+            for future in futures:
+                future.cancel()
+            wait(futures)
+            for future in futures:
+                if not future.cancelled() and future.exception() is None:
+                    record(future)
+            save_checkpoint(paid, data_dir)
+            raise
+    if batches:
+        # Before publishing, which can fail too (a full disk): the last batches are kept.
         save_checkpoint(paid, data_dir)
-        raise
     vectors |= paid
 
     meta = pl.read_parquet(data_dir / "meta.parquet")

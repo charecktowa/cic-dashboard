@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import polars as pl
+import pytest
 
 from cic_pipeline.storage import publish
 
@@ -30,3 +31,19 @@ def test_prune_never_touches_hidden_files(tmp_path: Path) -> None:
     publish({"meta": frame(2)}, tmp_path, prune=lambda name: True)
     assert checkpoint.exists()
     assert visible(tmp_path) == {"meta.parquet"}
+
+
+def test_stale_tables_go_only_after_the_new_ones_are_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Dying while files are moved into place must not leave the snapshot missing a table.
+    frame(1).write_parquet(tmp_path / "stale.parquet")
+    frame(1).write_parquet(tmp_path / "meta.parquet")
+
+    def fail_on_replace(self: Path, target: Path) -> Path:
+        raise OSError("se apagó la máquina")
+
+    monkeypatch.setattr(Path, "replace", fail_on_replace)
+    with pytest.raises(OSError, match="apagó"):
+        publish({"meta": frame(2)}, tmp_path, prune=lambda name: True)
+    assert visible(tmp_path) == {"meta.parquet", "stale.parquet"}

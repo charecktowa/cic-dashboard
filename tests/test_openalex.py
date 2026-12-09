@@ -118,11 +118,21 @@ def test_a_bad_request_is_not_retried(api: FakeApi) -> None:
     assert not api.sleeps
 
 
-def test_an_exhausted_daily_budget_stops_at_once(api: FakeApi) -> None:
-    api.replies = [http_error(429, **{"X-RateLimit-Remaining": "0"})]
+@pytest.mark.parametrize("header", ["X-RateLimit-Remaining", "x-ratelimit-remaining"])
+def test_an_exhausted_daily_budget_stops_at_once(api: FakeApi, header: str) -> None:
+    # HTTP header names ignore case: a proxy may send them in lowercase.
+    api.replies = [http_error(429, **{header: "0"})]
     with pytest.raises(SystemExit, match="presupuesto diario"):
         openalex.get("/authors")
     assert len(api.requests) == 1
+
+
+def test_an_exhausted_budget_on_the_last_attempt_still_says_so(api: FakeApi) -> None:
+    exhausted = http_error(429, **{"X-RateLimit-Remaining": "0"})
+    api.replies = [*[http_error(503)] * len(openalex.BACKOFF), exhausted]
+    with pytest.raises(SystemExit, match="presupuesto diario"):
+        openalex.get("/authors")
+    assert len(api.requests) == len(openalex.BACKOFF) + 1
 
 
 def test_calls_are_spaced_out(api: FakeApi, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -371,3 +381,22 @@ def test_a_failed_write_keeps_all_five_previous_files(
 
     for name in names:
         assert pl.read_parquet(tmp_path / f"openalex_{name}.parquet").columns == ["v"], name
+
+
+def test_no_linked_profiles_still_publish_tables_the_pages_can_read(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mapping = tmp_path / "openalex_authors.csv"
+    mapping.write_text("person,openalex_ids,display_name,works_count,institution,status\n")
+    pl.DataFrame({"person": ["Ana López"], "lab": ["IA"]}).write_parquet(
+        tmp_path / "people.parquet"
+    )
+    monkeypatch.setattr(openalex, "DATA", tmp_path)
+    monkeypatch.setattr(openalex, "MAPPING", mapping)
+    openalex.fetch()
+    published = sorted(tmp_path.glob("openalex_*.parquet"))
+    assert len(published) == 5
+    for path in published:
+        frame = pl.read_parquet(path)
+        assert frame.is_empty()
+        assert "person" in frame.columns or "lab" in frame.columns, path.name

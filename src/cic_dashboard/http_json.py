@@ -23,8 +23,8 @@ class HttpError(RuntimeError):
     """A request without a usable JSON answer.
 
     `status` is the HTTP status when the server answered; `code` the error code it put in
-    its JSON body, if any; `headers` the headers of that answer; `reason` the exception
-    class when it did not answer at all.
+    its JSON body, if any; `headers` the headers of that answer, with lowercase names (HTTP
+    names ignore case); `reason` the exception class when it did not answer at all.
     """
 
     def __init__(
@@ -73,7 +73,8 @@ def send(request: urllib.request.Request, timeout: float) -> Any:
             status=error.code,
             code=error_code(error),
             transient=error.code in RETRY_CODES,
-            headers=dict(error.headers.items()) if error.headers else None,
+            # Lowercased: a dict would otherwise lose the case-insensitive lookup of urllib.
+            headers={name.lower(): value for name, value in (error.headers or {}).items()},
         ) from None
     except (OSError, http.client.HTTPException, ValueError) as error:
         # Whole families, not a list: OSError covers the network, timeouts and TLS
