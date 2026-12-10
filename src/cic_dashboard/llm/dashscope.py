@@ -163,7 +163,7 @@ class DashScopeClient:
             return []
         check_texts(texts, limit=MAX_BATCH_SIZE, what="textos")
         if text_type not in ("query", "document"):
-            raise ValueError("text_type debe ser 'query' o 'document'")
+            raise ValueError("text_type must be 'query' or 'document'")
         parameters: dict[str, Any] = {"text_type": text_type, "dimension": DIMENSION}
         if text_type == "query":
             parameters["instruct"] = QUERY_INSTRUCTION

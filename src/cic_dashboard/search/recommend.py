@@ -47,7 +47,7 @@ def recommend(
     if group_by not in {"person", "lab"}:
         raise ValueError("group_by must be 'person' or 'lab'")
     if limit < 1:
-        raise ValueError("limit debe ser positivo")
+        raise ValueError("limit must be positive")
     schema: dict[str, pl.DataType | type[pl.DataType]] = {
         group_by: pl.String,
         "score": pl.Float64,
