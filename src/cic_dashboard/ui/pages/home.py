@@ -26,7 +26,7 @@ per_year = every_year(
     .agg(pl.sum("outputs")),
     "outputs",
 )
-# Una fila que se parte sola: cinco tarjetas en escritorio, dos por fila en un celular.
+# A row that wraps by itself: five cards on desktop, two per row on a phone.
 with st.container(horizontal=True, gap="small"):
     for metric, value in load("totals").iter_rows():
         sparkline = per_year["outputs"].to_list() if metric == "Artículos y congresos" else None
@@ -87,9 +87,9 @@ def first_row(frame: pl.DataFrame, by: str) -> dict | None:
 
 
 def trend(term: str, label: str) -> str | None:
-    """Cómo cambió un término entre las dos ventanas, como "deep learning subió (12 → 27)".
+    """How a term changed between the two windows, as in "deep learning subió (12 → 27)".
 
-    El verbo sale de los números, así que sigue siendo cierto con otra instantánea.
+    The verb comes from the numbers, so it stays true with another snapshot.
     """
     row = rising.filter(pl.col("term") == term)
     if row.is_empty():
@@ -199,8 +199,8 @@ def falling_fact() -> str | None:
     if falling.is_empty():
         return None
     top = falling.row(0, named=True)
-    # El contraste con lo que reemplaza a las redes neuronales a secas. "large language" es
-    # el par de palabras que se cuenta: los títulos de LLM que lo escriben completo.
+    # The contrast with what replaces plain neural networks. "large language" is the word
+    # pair that is counted: the LLM titles that spell it out.
     contrast = [
         text
         for text in (

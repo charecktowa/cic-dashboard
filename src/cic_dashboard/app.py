@@ -1,7 +1,7 @@
-"""El CIC en datos: un tablero público para estudiantes del CIC.
+"""El CIC en datos: a public dashboard for CIC students.
 
-Solo lee data/*.parquet, escrito por cic-export. No se conecta a ninguna base de
-datos y todas las gráficas se construyen con conteos agregados.
+It only reads data/*.parquet, written by cic-export. It connects to no database,
+and every chart is built from aggregated counts.
 
     uv run streamlit run src/cic_dashboard/app.py
 """
@@ -13,11 +13,11 @@ import streamlit as st
 
 @st.cache_resource
 def configure_logging() -> None:
-    """Lo que registra la app (búsquedas, topes, fallas de DashScope) sale en `docker logs`.
+    """What the app logs (searches, limits, DashScope failures) goes to `docker logs`.
 
-    Va bajo el logger "cic", con fecha y nivel. Una sola vez por proceso: el caché evita que
-    dos sesiones que arrancan a la vez agreguen el handler dos veces. Nunca se registra la
-    idea del visitante ni su IP.
+    It uses the "cic" logger, with timestamp and level. Once per process: the cache keeps two
+    sessions starting at the same time from adding the handler twice. The visitor's idea
+    and IP are never logged.
     """
     handler = logging.StreamHandler()
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))

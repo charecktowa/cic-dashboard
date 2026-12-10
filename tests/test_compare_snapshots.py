@@ -1,4 +1,4 @@
-"""compare_snapshots.py dice qué cambió entre dos instantáneas y qué perfil de OpenAlex dudar."""
+"""compare_snapshots.py reports changes between snapshots and which OpenAlex profile is doubtful."""
 
 import datetime
 import os
@@ -26,13 +26,13 @@ def snapshot(
     projects: tuple[str, ...] = (),
     theses_of: dict[str, int] | None = None,
 ) -> Path:
-    """Una instantánea mínima con las tablas que lee compare_snapshots.py.
+    """A minimal snapshot with the tables compare_snapshots.py reads.
 
-    `theses_of` da el conteo de tesis de algunas personas; los demás conteos valen cero.
+    `theses_of` gives some people's thesis counts; every other count is zero.
     """
     folder.mkdir()
     pl.DataFrame({"snapshot": [DAY], "titles": [0]}).write_parquet(folder / "meta.parquet")
-    pl.DataFrame({"metrica": ["Tesis"], "valor": [len(theses)]}).write_parquet(
+    pl.DataFrame({"metric": ["Tesis"], "value": [len(theses)]}).write_parquet(
         folder / "totals.parquet"
     )
     pl.DataFrame(
@@ -68,12 +68,12 @@ def test_changes_list_what_enters_and_leaves(tmp_path: Path) -> None:
     new = snapshot(
         tmp_path / "new",
         {"Ana": "IA", "Eva": "Robótica", "Externa": None},
-        # Dos tesis distintas con el mismo título: la segunda también entra.
+        # Two different theses with the same title: the second one comes in too.
         theses=("Tesis que sigue", "Tesis que sigue", "Tesis nueva"),
         outputs=(
-            # El catálogo corrigió el año: sale el producto viejo y entra el nuevo.
+            # The catalog fixed the year: the old output goes out and the new one comes in.
             ("Ana", "Un artículo", 2026, "Artículo"),
-            # Un producto sin año también se ve.
+            # An output without a year shows up too.
             ("Eva", "Sin fecha", None, "Congreso"),
         ),
         projects=("Proyecto que sigue", "Proyecto nuevo"),
@@ -81,22 +81,22 @@ def test_changes_list_what_enters_and_leaves(tmp_path: Path) -> None:
 
     changes = by_label(cs.changes(old, new))
 
-    assert (changes["Personas"].added, changes["Personas"].removed) == (["Eva"], ["Luis"])
-    # Un laboratorio nulo (personas externas) no es un laboratorio.
-    assert changes["Laboratorios"].before == 2
-    assert changes["Laboratorios"].added == ["Robótica"]
-    assert changes["Laboratorios"].removed == ["Redes"]
-    assert changes["Tesis"].added == ["Tesis nueva", "Tesis que sigue"]
-    assert changes["Tesis"].removed == ["Tesis vieja"]
-    assert changes["Artículos y congresos"].added == [
+    assert (changes["People"].added, changes["People"].removed) == (["Eva"], ["Luis"])
+    # A null lab (external people) is not a lab.
+    assert changes["Labs"].before == 2
+    assert changes["Labs"].added == ["Robótica"]
+    assert changes["Labs"].removed == ["Redes"]
+    assert changes["Theses"].added == ["Tesis nueva", "Tesis que sigue"]
+    assert changes["Theses"].removed == ["Tesis vieja"]
+    assert changes["Articles and conference papers"].added == [
         "2026 Artículo: Un artículo",
-        "sin año Congreso: Sin fecha",
+        "no year Congreso: Sin fecha",
     ]
-    assert changes["Artículos y congresos"].removed == ["2025 Artículo: Un artículo"]
-    assert changes["Proyectos"].added == ["Proyecto nuevo"]
-    assert changes["Proyectos"].removed == ["Proyecto viejo"]
-    # Sin SNII ni OpenAlex en las carpetas, esas tablas opcionales no se comparan.
-    assert "En el SNII" not in changes
+    assert changes["Articles and conference papers"].removed == ["2025 Artículo: Un artículo"]
+    assert changes["Projects"].added == ["Proyecto nuevo"]
+    assert changes["Projects"].removed == ["Proyecto viejo"]
+    # Without SNII or OpenAlex in the folders, those optional tables are not compared.
+    assert "In the SNII" not in changes
 
 
 def test_optional_tables_are_compared_when_both_snapshots_have_them(tmp_path: Path) -> None:
@@ -105,7 +105,7 @@ def test_optional_tables_are_compared_when_both_snapshots_have_them(tmp_path: Pa
     pl.DataFrame({"person": ["Ana"]}).write_parquet(old / "snii.parquet")
     pl.DataFrame({"person": ["Ana", "Eva"]}).write_parquet(new / "snii.parquet")
 
-    assert by_label(cs.changes(old, new))["En el SNII"].added == ["Eva"]
+    assert by_label(cs.changes(old, new))["In the SNII"].added == ["Eva"]
 
 
 def test_row_counts_leave_a_missing_table_empty(tmp_path: Path) -> None:
@@ -113,24 +113,35 @@ def test_row_counts_leave_a_missing_table_empty(tmp_path: Path) -> None:
     new = snapshot(tmp_path / "new", {"Ana": "IA", "Eva": "IA"})
     pl.DataFrame({"person": ["Ana"]}).write_parquet(new / "snii.parquet")
 
-    counts = {row["tabla"]: row for row in cs.row_counts(old, new).iter_rows(named=True)}
+    counts = {row["table"]: row for row in cs.row_counts(old, new).iter_rows(named=True)}
 
-    assert counts["people"] == {"tabla": "people", "antes": 1, "ahora": 2, "cambio": 1}
-    assert counts["snii"] == {"tabla": "snii", "antes": None, "ahora": 1, "cambio": None}
+    assert counts["people"] == {"table": "people", "before": 1, "after": 2, "change": 1}
+    assert counts["snii"] == {"table": "snii", "before": None, "after": 1, "change": None}
+
+
+def test_totals_compare_a_backup_with_the_old_column_names(tmp_path: Path) -> None:
+    old = snapshot(tmp_path / "old", {"Ana": "IA"}, theses=("Una",))
+    new = snapshot(tmp_path / "new", {"Ana": "IA"}, theses=("Una", "Otra"))
+    # A backup exported before the columns were renamed.
+    pl.DataFrame({"metrica": ["Tesis"], "valor": [1]}).write_parquet(old / "totals.parquet")
+
+    assert cs.totals(old, new).rows(named=True) == [
+        {"metric": "Tesis", "before": 1, "after": 2, "change": 1}
+    ]
 
 
 def test_labs_count_once_however_many_people_they_have(tmp_path: Path) -> None:
     old = snapshot(tmp_path / "old", {"Ana": "IA"})
     new = snapshot(tmp_path / "new", {"Ana": "IA", "Eva": "IA"})
 
-    labs = by_label(cs.changes(old, new))["Laboratorios"]
+    labs = by_label(cs.changes(old, new))["Labs"]
 
     assert (labs.before, labs.after, labs.added) == (1, 1, [])
 
 
 def test_a_product_with_several_authors_enters_once(tmp_path: Path) -> None:
     old = snapshot(tmp_path / "old", {"Ana": "IA", "Eva": "IA"})
-    # output_titles y project_titles repiten la fila por cada autor o integrante del CIC.
+    # output_titles and project_titles repeat the row for each CIC author or member.
     new = snapshot(
         tmp_path / "new",
         {"Ana": "IA", "Eva": "IA"},
@@ -140,13 +151,13 @@ def test_a_product_with_several_authors_enters_once(tmp_path: Path) -> None:
         ),
     )
 
-    outputs = by_label(cs.changes(old, new))["Artículos y congresos"]
+    outputs = by_label(cs.changes(old, new))["Articles and conference papers"]
 
     assert (outputs.after, outputs.added) == (1, ["2026 Artículo: En coautoría"])
 
 
 def test_count_changes_catch_a_new_director_on_the_same_title(tmp_path: Path) -> None:
-    # La tesis no cambia de título, pero ahora la dirige Eva y no Ana.
+    # The thesis keeps its title, but Eva directs it now instead of Ana.
     old = snapshot(tmp_path / "old", {"Ana": "IA", "Eva": "IA"}, theses_of={"Ana": 3, "Eva": 1})
     new = snapshot(tmp_path / "new", {"Ana": "IA", "Eva": "IA"}, theses_of={"Ana": 2, "Eva": 2})
 
@@ -163,12 +174,12 @@ def test_lab_moves_include_leaving_a_lab(tmp_path: Path) -> None:
 
 
 def test_stale_links_find_names_that_left_the_dashboard(tmp_path: Path) -> None:
-    # El catálogo corrigió "Jose" por "José": los vínculos se quedaron con el nombre viejo.
+    # The catalog fixed "Jose" to "José": the links kept the old name.
     new = snapshot(tmp_path / "new", {"José Pérez": "IA", "Ana": "IA"})
     pl.DataFrame({"person": ["Jose Pérez", "Ana"]}).write_parquet(new / "snii.parquet")
     mapping = [
         {"person": "Jose Pérez", "openalex_ids": "A1", "status": "corregido"},
-        # Sin id no hay vínculo que corregir.
+        # Without an id there is no link to fix.
         {"person": "Nadie", "openalex_ids": "", "status": "sin coincidencia"},
     ]
 
@@ -183,28 +194,28 @@ def test_index_status_counts_titles_without_a_vector(
 ) -> None:
     new = tmp_path / "new"
     shutil.copytree(os.environ["CIC_DATA_DIR"], new)
-    assert "corre cic-title-index" in cs.index_status(new)
+    assert "run cic-title-index" in cs.index_status(new)
 
     snapshot_day = pl.read_parquet(new / "meta.parquet")["snapshot"][0]
     index = collect_title_documents(new).with_columns(snapshot=pl.lit(snapshot_day))
     index.write_parquet(new / "title_embeddings.parquet")
-    assert cs.index_status(new).startswith("al día")
+    assert cs.index_status(new).startswith("up to date")
 
-    # Un vínculo nuevo que todavía no tiene vector.
+    # A new link that has no vector yet.
     index.slice(1).write_parquet(new / "title_embeddings.parquet")
-    assert cs.index_status(new).startswith("1 vínculos nuevos o cambiados sin indexar y 0 ")
+    assert cs.index_status(new).startswith("1 new or changed links not indexed and 0 ")
 
-    # Mismo día, mismos títulos, pero el índice guarda un laboratorio viejo.
+    # Same day, same titles, but the index holds an old lab.
     moved = index.with_columns(
         lab=pl.when(pl.int_range(pl.len()) == 0).then(pl.lit("Otro lab")).otherwise("lab")
     )
     moved.write_parquet(new / "title_embeddings.parquet")
-    assert cs.index_status(new).startswith("1 vínculos nuevos o cambiados sin indexar y 1 ")
+    assert cs.index_status(new).startswith("1 new or changed links not indexed and 1 ")
 
-    # Mismo día, pero una exportación posterior quitó un título que sigue en el índice.
+    # Same day, but a later export dropped a title the index still has.
     gone = index.head(1).with_columns(title=pl.lit("Título retirado"))
     pl.concat([index, gone]).write_parquet(new / "title_embeddings.parquet")
-    assert cs.index_status(new).startswith("0 vínculos nuevos o cambiados sin indexar y 1 ")
+    assert cs.index_status(new).startswith("0 new or changed links not indexed and 1 ")
 
 
 def test_report_runs_on_an_exported_snapshot(
@@ -213,25 +224,25 @@ def test_report_runs_on_an_exported_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(openalex, "MAPPING", tmp_path / "sin_mapeo.csv")
+    monkeypatch.setattr(openalex, "MAPPING", tmp_path / "no_mapping.csv")
     data = Path(os.environ["CIC_DATA_DIR"])
 
     cs.main([str(data), str(data)])
 
     out = capsys.readouterr().out
     people = tables["people"].height
-    assert f"== Personas: {people} → {people} (entran 0, salen 0)" in out
-    assert "== Cambian de laboratorio: 0" in out
+    assert f"== People: {people} → {people} (in 0, out 0)" in out
+    assert "== Changed labs: 0" in out
 
 
 def test_a_folder_without_the_tables_is_refused(tmp_path: Path) -> None:
     new = snapshot(tmp_path / "new", {"Ana": "IA"})
-    with pytest.raises(SystemExit, match="faltan meta, totals"):
+    with pytest.raises(SystemExit, match="missing meta, totals"):
         cs.main([str(tmp_path), str(new)])
 
 
 class FakeOpenAlex:
-    """Responde /works por páginas y /authors con una búsqueda fija."""
+    """Answers /works page by page and /authors with a fixed search."""
 
     def __init__(self, works: dict[str, list[list[str]]], authors: list[dict[str, Any]]):
         self.works, self.authors = works, authors
@@ -263,10 +274,10 @@ def test_audit_compares_titles_across_pages_and_split_profiles(
     )
     fake = FakeOpenAlex(
         {
-            # Ana está partida en dos perfiles; uno tiene dos páginas.
+            # Ana is split across two profiles; one has two pages.
             "A1": [["REDES NEURONALES para el Espanol."], ["Otro trabajo"]],
             "A2": [["Analisis de sentimientos"]],
-            # El perfil de Luis es de otra persona con el mismo nombre.
+            # Luis's profile belongs to someone else with the same name.
             "B1": [["Astrofísica de neutrinos"]],
         },
         [],

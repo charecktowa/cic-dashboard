@@ -143,7 +143,7 @@ Antes de aprobarlo:
   `deploy/sync.sh --config`.
 - **Volver a una versión anterior:** con tu llave, no desde *Actions*. GitHub solo despliega
   la punta de `main`, aunque vuelvas a correr una ejecución vieja; regresar es una decisión
-  tuya. Toma el digest del log de aquel despliegue (`→ Desplegando …@sha256:…`) y córrelo:
+  tuya. Toma el digest del log de aquel despliegue (`→ Deploying …@sha256:…`) y córrelo:
 
   ```bash
   ssh vps '~/cic-dashboard/deploy.sh sha256:<digest>'

@@ -1,4 +1,4 @@
-"""El índice de títulos con sus vectores, validado y preparado una vez para todas las búsquedas."""
+"""The title index with its vectors, validated and prepared once for every search."""
 
 import datetime
 from dataclasses import dataclass
@@ -14,36 +14,36 @@ INDEX_COLUMNS = {"title_id", "title", "embedding", "model", "dimension", "source
 
 
 def validate_index(index: pl.DataFrame) -> None:
-    """Falla antes de llamar a la API si el índice no corresponde al modelo actual."""
+    """Fails before calling the API if the index does not match the current model."""
     missing = INDEX_COLUMNS - set(index.columns)
     if missing:
-        raise ValueError(f"Al índice semántico le faltan columnas: {', '.join(sorted(missing))}")
+        raise ValueError(f"The semantic index is missing columns: {', '.join(sorted(missing))}")
     models = set(index["model"].drop_nulls().unique().to_list())
     dimensions = set(index["dimension"].drop_nulls().unique().to_list())
     if models != {MODEL} or dimensions != {DIMENSION}:
-        raise ValueError("El modelo o la dimensión del índice semántico no son compatibles")
+        raise ValueError("The semantic index's model or dimension is not compatible")
 
 
 @dataclass(frozen=True)
 class TitleIndex:
-    """El índice listo para buscar. Lo que no depende de la idea se prepara una vez.
+    """The index ready to search. Whatever does not depend on the idea is prepared once.
 
-    Cada búsqueda solo multiplica la matriz por el vector de la idea y recorre los términos
-    ya calculados: así varias búsquedas simultáneas caben en un contenedor de 512 MB.
+    Each search only multiplies the matrix by the idea's vector and walks the precomputed
+    terms: that is how several simultaneous searches fit in a 512 MB container.
     """
 
     links: pl.DataFrame
     titles: pl.DataFrame
     unit_vectors: np.ndarray
     corpus: Corpus
-    # La instantánea con la que se construyó; None en un índice anterior a esta columna.
+    # The snapshot it was built from; None in an index older than this column.
     snapshot: datetime.date | None = None
     # The export it was built from (meta.generation); None in an index older than the column.
     generation: str | None = None
 
 
 def prepare_index(index: pl.DataFrame, *, expected_width: int = DIMENSION) -> TitleIndex:
-    """Valida el índice y precalcula los vectores unitarios y los términos de cada título.
+    """Validates the index and precomputes the unit vectors and the terms of each title.
 
     `expected_width` is the model's: only tests of the ranking math, with short hand-made
     vectors, pass another.
@@ -53,18 +53,18 @@ def prepare_index(index: pl.DataFrame, *, expected_width: int = DIMENSION) -> Ti
     embeddings = unique["embedding"]
     widths = embeddings.list.len().unique()
     if unique.height and (widths.len() != 1 or widths[0] is None):
-        raise ValueError("Los vectores del índice no tienen todos la misma dimensión")
+        raise ValueError("The index vectors do not all have the same dimension")
     width = widths[0] if unique.height else 0
     if unique.height and width != expected_width:
         # Caught here, before a search pays for the embedding of an idea that could not be
         # compared with these vectors.
-        raise ValueError("Los vectores del índice no tienen la dimensión del modelo")
-    # De Polars a NumPy sin pasar por listas de Python: .to_list() crea un float de Python por
-    # valor, más de 250 MB con el índice real, y el contenedor tiene un límite de 512 MB.
+        raise ValueError("The index vectors do not have the model's dimension")
+    # Polars to NumPy without Python lists: .to_list() creates one Python float per value,
+    # over 250 MB with the real index, and the container is capped at 512 MB.
     matrix = embeddings.list.to_array(width).to_numpy().astype(np.float32).reshape(-1, width)
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     if np.any(norms == 0):
-        raise ValueError("Los embeddings deben tener norma distinta de cero")
+        raise ValueError("Embeddings must have a non-zero norm")
     titles = unique.select("title_id", "title")
     return TitleIndex(
         links=index.select(

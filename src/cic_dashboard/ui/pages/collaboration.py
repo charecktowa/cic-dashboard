@@ -29,7 +29,7 @@ grid = (
     pl.DataFrame({"lab_a": labs_here})
     .join(pl.DataFrame({"lab_b": labs_here}), how="cross")
     .join(counts, on=["lab_a", "lab_b"], how="left")
-    # Sin vínculo queda vacío (NaN), no en cero, para que la celda tome el fondo.
+    # No link stays empty (NaN), not zero, so the cell takes the background color.
     .with_columns(pl.col("items").cast(pl.Float64))
     .pivot(on="lab_b", index="lab_a", values="items")
     .sort("lab_a")
@@ -48,7 +48,7 @@ fig = px.imshow(
     },
     aspect="auto",
 )
-# Las siglas ahorran ancho; el tooltip muestra los nombres completos.
+# Acronyms save width; the tooltip shows the full names.
 fig.update_traces(
     customdata=[[[a, b] for b in labs_here] for a in grid["lab_a"]],
     hovertemplate="<b>%{customdata[0]}</b><br>con %{customdata[1]}<br>"

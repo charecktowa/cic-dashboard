@@ -19,7 +19,7 @@ WORK_TYPES = {
 
 
 def year_span(years: list[int]) -> str:
-    """Los años de un proyecto en corto: [2019, 2021, 2022, 2023] → "2019, 2021–2023"."""
+    """A project's years in short form: [2019, 2021, 2022, 2023] → "2019, 2021–2023"."""
     if not years:
         return "sin año"
     runs: list[list[int]] = []
@@ -32,7 +32,7 @@ def year_span(years: list[int]) -> str:
 
 
 def thesis_lines(theses: pl.DataFrame) -> list[str]:
-    """Tesis como lista Markdown: nivel, quién dirige, el comité y cuántas personas más."""
+    """Theses as a Markdown list: level, who directs, the committee and how many others."""
 
     def names(people: list[str | None]) -> str:
         return ", ".join(md_escape(p) for p in people if p)
@@ -51,7 +51,7 @@ def thesis_lines(theses: pl.DataFrame) -> list[str]:
 
 
 def project_lines(projects: pl.DataFrame) -> list[str]:
-    """Proyectos como lista Markdown, con sus años y el rol de la persona si se conoce."""
+    """Projects as a Markdown list, with their years and the person's role if known."""
     lines = []
     for project in projects.iter_rows(named=True):
         parts = [f"**{md_escape(project['title'])}**", year_span(project["years"])]
@@ -62,7 +62,7 @@ def project_lines(projects: pl.DataFrame) -> list[str]:
 
 
 def catalog_lines(works: pl.DataFrame) -> list[str]:
-    """Títulos del catálogo del CIC como lista Markdown, con año y tipo."""
+    """CIC catalog titles as a Markdown list, with year and kind."""
     lines = []
     for work in works.iter_rows(named=True):
         parts = [f"**{md_escape(work['title'])}**"]
@@ -74,7 +74,7 @@ def catalog_lines(works: pl.DataFrame) -> list[str]:
 
 
 def openalex_lines(works: pl.DataFrame) -> list[str]:
-    """Trabajos de OpenAlex como lista Markdown, con año, tipo, citas y DOI."""
+    """OpenAlex works as a Markdown list, with year, type, citations and DOI."""
     lines = []
     for work in works.iter_rows(named=True):
         parts = [f"**{md_escape(work['title'])}**"]

@@ -1,13 +1,13 @@
-"""Los scripts de deploy/ no despliegan nada que no deban, y deploy.sh se recupera solo.
+"""The deploy/ scripts deploy nothing they should not, and deploy.sh recovers on its own.
 
-Nada aquí toca el VPS ni a docker de verdad: sync.sh se corre en un repositorio temporal
-(sus candados fallan antes de cualquier rsync), y deploy.sh con un `docker` falso que anota
-cada llamada y decide si el contenedor queda sano.
+Nothing here touches the VPS or the real docker: sync.sh runs in a temporary repository
+(its guards fail before any rsync), and deploy.sh with a fake `docker` that records each
+call and decides whether the container is healthy.
 """
 
 import os
 import shutil
-import subprocess  # nosec B404 - corre git y los scripts de deploy/, nada externo.
+import subprocess  # nosec B404 - runs git and the deploy/ scripts, nothing external.
 import time
 from pathlib import Path
 
@@ -24,12 +24,12 @@ def git(repo: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)  # nosec B603 B607
 
 
-# --- sync.sh: lo que copias tú, siempre desde un commit de main ---------------------------
+# --- sync.sh: what you copy, always from a commit on main --------------------------------
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """Un clon en main, al día con su origin, con el script y un archivo de la app."""
+    """A clone on main, up to date with its origin, with the script and an app file."""
     origin, work = tmp_path / "origin.git", tmp_path / "work"
     git(tmp_path, "init", "--bare", "-b", "main", str(origin))
     git(tmp_path, "clone", str(origin), str(work))
@@ -50,7 +50,7 @@ def sync(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
         cwd=repo,
         capture_output=True,
         text=True,
-        # Un destino que no existe: si un candado fallara, rsync tampoco llegaría a ningún lado.
+        # A destination that does not exist: if a guard failed, rsync would not get anywhere either.
         env={"PATH": PATH, "DEPLOY_HOST": "sin-host"},
     )
 
@@ -59,18 +59,18 @@ def test_sync_refuses_a_branch_other_than_main(repo: Path) -> None:
     git(repo, "switch", "-c", "feature/algo")
     result = sync(repo)
     assert result.returncode == 1
-    assert "Sincroniza desde main" in result.stderr
+    assert "Sync from main" in result.stderr
 
 
 def test_sync_refuses_uncommitted_changes(repo: Path) -> None:
-    (repo / "app.py").write_text("print('cambio sin commit')\n")
+    (repo / "app.py").write_text("print('uncommitted change')\n")
     result = sync(repo, "--config")
     assert result.returncode == 1
-    assert "cambios sin commit" in result.stderr
+    assert "uncommitted changes" in result.stderr
 
 
 def test_sync_refuses_a_main_that_differs_from_origin(repo: Path) -> None:
-    (repo / "nuevo.txt").write_text("todavía no está en GitHub\n")
+    (repo / "nuevo.txt").write_text("not on GitHub yet\n")
     git(repo, "add", "nuevo.txt")
     git(repo, "commit", "-m", "local")
     result = sync(repo)
@@ -81,10 +81,10 @@ def test_sync_refuses_a_main_that_differs_from_origin(repo: Path) -> None:
 def test_sync_stops_on_unknown_options(repo: Path) -> None:
     result = sync(repo, "--todo")
     assert result.returncode == 2
-    assert "Opción desconocida" in result.stderr
+    assert "Unknown option" in result.stderr
 
 
-# --- deploy.sh: lo que corre la llave de GitHub en el servidor ----------------------------
+# --- deploy.sh: what GitHub's key runs on the server -------------------------------------
 
 FAKE_DOCKER = """#!/bin/sh
 # Un docker falso: anota cada llamada y guarda qué imagen corre el contenedor.
@@ -99,7 +99,7 @@ case "$*" in
         if [ "$IMAGE" = "${STUB_BROKEN:-}" ]; then rm -f "$state/current"; exit 1; fi
         echo "$IMAGE" > "$state/current" ;;
     "image prune --force") echo "prune" >> "$state/calls" ;;
-    logs*) echo "líneas del log" ;;
+    logs*) echo "log lines" ;;
     *) echo "llamada inesperada: $*" >> "$state/calls"; exit 9 ;;
 esac
 """
@@ -107,7 +107,7 @@ esac
 
 @pytest.fixture
 def server(tmp_path: Path) -> Path:
-    """Un ~/cic-dashboard falso con deploy.sh y un docker falso en el PATH."""
+    """A fake ~/cic-dashboard with deploy.sh and a fake docker on the PATH."""
     home = tmp_path / "cic-dashboard"
     home.mkdir()
     shutil.copy(DEPLOY / "deploy.sh", home / "deploy.sh")
@@ -126,7 +126,7 @@ def deploy(
     broken: str = "",
     forced: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    """Corre deploy.sh; devuelve el resultado y las llamadas a docker que cambian algo."""
+    """Runs deploy.sh; returns the result and the docker calls that change something."""
     if running:
         (server / "current").write_text(running + "\n")
     env = {
@@ -134,7 +134,7 @@ def deploy(
         "STUB_DIR": str(server),
         "STUB_UNHEALTHY": unhealthy,
         "STUB_BROKEN": broken,
-        # Rápido en las pruebas: una sola revisión de salud, a un segundo.
+        # Fast in tests: a single health check, one second in.
         "DEPLOY_HEALTH_TIMEOUT": "1",
         "DEPLOY_HEALTH_INTERVAL": "1",
     }
@@ -154,28 +154,28 @@ def deploy(
         "latest",
         "sha256:",
         "sha256:" + "AB" * 32,  # mayúsculas
-        "sha256:" + "ab" * 31 + "a",  # 63 dígitos
-        "sha256:" + "ab" * 32 + "a",  # 65 dígitos
-        "sha256:" + "ab" * 32 + "\nrm -rf /",  # un digest válido seguido de otra línea
+        "sha256:" + "ab" * 31 + "a",  # 63 digits
+        "sha256:" + "ab" * 32 + "a",  # 65 digits
+        "sha256:" + "ab" * 32 + "\nrm -rf /",  # a valid digest followed by another line
         "sha256:" + "ab" * 32 + "; rm -rf /",
     ],
 )
 def test_deploy_accepts_nothing_but_a_digest(server: Path, digest: str) -> None:
     result, calls = deploy(server, forced=digest)
     assert result.returncode == 2
-    # Rechazado antes de tocar docker.
+    # Rejected before touching docker.
     assert calls == []
 
 
 def test_deploy_runs_the_digest_github_sends(server: Path) -> None:
-    # Con la llave forzada, el digest llega en SSH_ORIGINAL_COMMAND.
+    # With the forced key, the digest arrives in SSH_ORIGINAL_COMMAND.
     result, calls = deploy(server, forced=DIGEST)
     assert result.returncode == 0, result.stderr
     assert calls == [f"up {REPO}@{DIGEST}", "prune"]
 
 
 def test_deploy_takes_the_digest_as_an_argument_too(server: Path) -> None:
-    # Para volver a mano a una versión anterior, con tu propia llave.
+    # To go back to an earlier version by hand, with your own key.
     result, calls = deploy(server, DIGEST)
     assert result.returncode == 0, result.stderr
     assert calls == [f"up {REPO}@{DIGEST}", "prune"]
@@ -185,14 +185,14 @@ def test_an_unhealthy_image_rolls_back_to_the_previous_one(server: Path) -> None
     result, calls = deploy(server, DIGEST, unhealthy=f"{REPO}@{DIGEST}")
     assert result.returncode == 1
     assert calls == [f"up {REPO}@{DIGEST}", f"up {PREVIOUS}"]
-    assert "Volviendo a" in result.stderr and "versión anterior" in result.stderr
-    # El contenedor queda con la imagen de antes.
+    assert "Going back to" in result.stderr and "previous version" in result.stderr
+    # The container is left with the previous image.
     assert (server / "current").read_text().strip() == PREVIOUS
 
 
 def test_a_compose_failure_rolls_back_too(server: Path) -> None:
-    # compose puede fallar después de quitar el contenedor viejo: sin vuelta atrás, el
-    # sitio quedaría caído.
+    # compose can fail after removing the old container: without going back, the site
+    # would stay down.
     result, calls = deploy(server, DIGEST, broken=f"{REPO}@{DIGEST}")
     assert result.returncode == 1
     assert calls == [f"up {REPO}@{DIGEST}", f"up {PREVIOUS}"]
@@ -200,7 +200,7 @@ def test_a_compose_failure_rolls_back_too(server: Path) -> None:
 
 
 def test_rolls_back_to_an_image_built_on_the_server(server: Path) -> None:
-    # El primer despliegue desde GHCR reemplaza la imagen que se construía en el VPS.
+    # The first deploy from GHCR replaces the image that used to be built on the VPS.
     result, calls = deploy(
         server, DIGEST, running="cic-dashboard:latest", unhealthy=f"{REPO}@{DIGEST}"
     )
@@ -214,19 +214,19 @@ def test_without_a_previous_container_a_failure_just_fails(server: Path) -> None
     assert calls == [f"up {REPO}@{DIGEST}"]
 
 
-@pytest.mark.skipif(shutil.which("flock") is None, reason="flock solo está en Linux")
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock is Linux-only")
 def test_a_second_deploy_waits_for_no_one(server: Path) -> None:
-    # Con el candado tomado, un segundo despliegue se niega en lugar de pisar al primero.
+    # With the lock taken, a second deploy refuses instead of trampling the first.
     lock, ready = server / ".deploy.lock", server / "ready"
     holder = subprocess.Popen(  # nosec B603 B607
         ["flock", str(lock), "sh", "-c", 'touch "$0"; sleep 30', str(ready)],
         env={"PATH": os.environ["PATH"]},
     )
     try:
-        # Hasta que el otro proceso avise que ya tiene el candado, por lento que sea el runner.
+        # Until the other process says it holds the lock, however slow the runner is.
         deadline = time.monotonic() + 10
         while not ready.exists():
-            assert time.monotonic() < deadline, "el otro proceso nunca tomó el candado"
+            assert time.monotonic() < deadline, "the other process never took the lock"
             time.sleep(0.05)
         result, calls = deploy(server, DIGEST)
     finally:

@@ -1,4 +1,4 @@
-"""Prepara títulos públicos y sus vínculos para búsqueda semántica."""
+"""Prepares public titles and their links for the semantic search."""
 
 import hashlib
 import unicodedata
@@ -23,21 +23,21 @@ TITLE_DOCUMENT_SCHEMA = {
 
 
 def normalize_title(title: str) -> str:
-    """Normaliza caja y espacios, conservando acentos y puntuación distintiva."""
+    """Normalizes case and whitespace, keeping accents and distinctive punctuation."""
     return " ".join(unicodedata.normalize("NFKC", title).casefold().split())
 
 
 def title_id(title: str) -> str:
-    """Identificador reproducible derivado del título, sin publicar ids del catálogo."""
+    """A reproducible id derived from the title, without publishing catalog ids."""
     return hashlib.sha256(normalize_title(title).encode("utf-8")).hexdigest()
 
 
 def collect_title_documents(data_dir: Path = DATA) -> pl.DataFrame:
-    """Una fila por vínculo público título-persona-fuente, sin nombres de estudiantes.
+    """One row per public title-person-source link, without student names.
 
-    Las tesis se relacionan solo con sus directores; los comités no cuentan como
-    experiencia de dirección. OpenAlex se reserva para una fase posterior porque
-    `openalex_works` solo contiene una selección de trabajos por citas.
+    Theses are linked to their directors only; committees do not count as supervising
+    experience. OpenAlex is left for a later phase because `openalex_works` only holds a
+    selection of works by citations.
     """
     required = ("thesis_titles", "output_titles", "project_titles", "people")
     tables = {name: pl.read_parquet(data_dir / f"{name}.parquet") for name in required}

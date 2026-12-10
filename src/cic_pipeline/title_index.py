@@ -1,6 +1,6 @@
-"""Genera data/title_embeddings.parquet desde la instantánea de títulos públicos.
+"""Builds data/title_embeddings.parquet from the snapshot's public titles.
 
-Ejecutar en la máquina que tiene la llave de DashScope:
+Run it on the machine that has the DashScope key:
 
     uv run --env-file .env cic-title-index
 """
@@ -87,7 +87,7 @@ def run_batch(embed: EmbeddingBatch, batch: Batch) -> BatchResult:
     """One paid call for `batch`, checked to return one vector per title."""
     batch_vectors = embed([title for _, title in batch])
     if len(batch_vectors) != len(batch):
-        raise ValueError("El proveedor devolvió una cantidad inesperada de vectores")
+        raise ValueError("The provider returned an unexpected number of vectors")
     return batch, batch_vectors
 
 
@@ -129,7 +129,7 @@ def embed_missing(
                 record(paid, future)
                 if finished % CHECKPOINT_EVERY == 0 or finished == len(batches):
                     done = min(finished * MAX_BATCH_SIZE, titles)
-                    print(f"Títulos vectorizados: {done:,}/{titles:,}")
+                    print(f"Titles embedded: {done:,}/{titles:,}")
                 if finished % CHECKPOINT_EVERY == 0:
                     save_checkpoint(paid, data_dir)
         except BaseException:
@@ -145,10 +145,11 @@ def build_title_index(
     *,
     embed_batch: EmbeddingBatch | None = None,
 ) -> pl.DataFrame:
-    """Vectoriza títulos únicos y publica la tabla sin dejar archivos parciales.
+    """Embeds unique titles and publishes the table without leaving partial files.
 
-    Sin `embed_batch`, DashScope con la llave del entorno, solo si hay títulos sin vector:
-    entonces, sin llave, MissingKeyError. Si todos tienen vector, no hace falta la llave.
+    Without `embed_batch`, it uses DashScope with the environment's key, only if some title
+    has no vector: then, without a key, MissingKeyError. If every title has a vector, no
+    key is needed.
 
     Holds snapshot_lock() from reading the titles to publishing: an export cannot replace
     the snapshot in between and leave an index of titles that are gone. Vectors paid for in
@@ -161,7 +162,7 @@ def build_title_index(
 def _build(data_dir: Path, embed_batch: EmbeddingBatch | None) -> pl.DataFrame:
     documents = collect_title_documents(data_dir)
     if documents.is_empty():
-        raise ValueError("No hay títulos públicos para indexar")
+        raise ValueError("There are no public titles to index")
 
     checkpoint_path = data_dir / CHECKPOINT_NAME
     vectors = stored_vectors(data_dir / OUTPUT_NAME) | stored_vectors(checkpoint_path)
@@ -184,7 +185,7 @@ def _build(data_dir: Path, embed_batch: EmbeddingBatch | None) -> pl.DataFrame:
         ),
         model=pl.lit(MODEL),
         dimension=pl.lit(DIMENSION, dtype=pl.Int16),
-        # La instantánea de la que salieron los vínculos: la app no usa un índice de otra.
+        # The snapshot the links came from: the app does not use an index from another one.
         snapshot=pl.lit(meta["snapshot"][0]),
         # And the export itself, which tells apart two exports of the same day.
         generation=pl.lit(
@@ -201,9 +202,9 @@ def main() -> None:
     """Entry point of `cic-title-index`."""
     index = build_title_index()
     print(
-        f"Índice listo: {index.height:,} asociaciones, "
-        f"{index['title_id'].n_unique():,} títulos únicos, "
-        f"{OUTPUT_NAME} ({MODEL}, {DIMENSION} dimensiones)."
+        f"Index ready: {index.height:,} links, "
+        f"{index['title_id'].n_unique():,} unique titles, "
+        f"{OUTPUT_NAME} ({MODEL}, {DIMENSION} dimensions)."
     )
 
 

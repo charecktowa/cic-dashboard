@@ -18,36 +18,36 @@ from cic_dashboard.ui.theme import (
     UNTITLED_AXES,
 )
 
-# Marcas en un eje de años y años visibles por omisión: caben en un celular.
+# Ticks on a year axis, and years visible by default: they fit on a phone.
 YEAR_TICKS = 20
-# Un nombre más largo se parte en dos líneas para no robarle ancho a las barras.
+# A longer name is split over two lines so it does not take width from the bars.
 WRAP_AT = 26
-# Alto mínimo por barra cuando hay etiquetas de dos líneas, para que no se encimen.
+# Minimum height per bar when labels take two lines, so they do not overlap.
 WRAPPED_ROW = 42
 
 
 def wrap(label: str) -> str:
-    """Un nombre largo en dos líneas como máximo: WRAPPED_ROW solo deja alto para dos."""
+    """A long name on two lines at most: WRAPPED_ROW only leaves height for two."""
     if len(label) <= WRAP_AT:
         return label
     return "<br>".join(textwrap.wrap(label, WRAP_AT, max_lines=2, placeholder=" …"))
 
 
 def show(fig, **kwargs):
-    """Dibuja una figura de Plotly con el estilo común del tablero."""
+    """Draws a Plotly figure with the dashboard's shared style."""
     fig.update_layout(
         margin={"l": 10, "r": 10, "t": 40, "b": 10},
         legend_title_text="",
         hoverlabel={"align": "left"},
-        # Sin arrastre, deslizar el dedo sobre una gráfica mueve la página en vez de
-        # hacer zoom; los botones + y − de la barra siguen acercando.
+        # Without drag, swiping over a chart scrolls the page instead of zooming;
+        # the toolbar's + and − buttons still zoom.
         dragmode=False,
     )
     for axis in [fig.layout.xaxis, fig.layout.yaxis]:
         if axis.title.text in UNTITLED_AXES:
             axis.title.text = None
-    # En barras horizontales, los nombres largos van en dos líneas; el tooltip
-    # sigue mostrando el nombre completo.
+    # In horizontal bars, long names go on two lines; the tooltip still shows the
+    # full name.
     categories = {
         label
         for trace in fig.data
@@ -62,11 +62,11 @@ def show(fig, **kwargs):
 
 
 def show_venues(rows: pl.DataFrame, n: int) -> int:
-    """Las `n` revistas o congresos con más productos, cada barra apilada por tipo.
+    """The `n` journals or conferences with the most outputs, each bar stacked by kind.
 
-    `rows` trae venue, kind, outputs, first y last. Una misma serie, como Lecture Notes in
-    Computer Science, publica artículos y trabajos de congreso, así que se elige por el
-    total y se dibuja por tipo. Devuelve cuántas revistas dibujó: 0 si no hay ninguna.
+    `rows` has venue, kind, outputs, first and last. One series, such as Lecture Notes in
+    Computer Science, publishes both articles and conference papers, so it is picked by its
+    total and drawn by kind. Returns how many venues it drew: 0 if there are none.
     """
     top = (
         rows.group_by("venue")
@@ -98,9 +98,9 @@ def show_venues(rows: pl.DataFrame, n: int) -> int:
 
 
 def show_openalex_venues(rows: pl.DataFrame, n: int) -> int:
-    """Las `n` revistas o congresos con más trabajos en OpenAlex.
+    """The `n` journals or conferences with the most works in OpenAlex.
 
-    `rows` trae venue y works. Devuelve cuántas revistas dibujó: 0 si no hay ninguna.
+    `rows` has venue and works. Returns how many venues it drew: 0 if there are none.
     """
     top = (
         rows.group_by("venue")
@@ -125,10 +125,10 @@ def show_openalex_venues(rows: pl.DataFrame, n: int) -> int:
 
 
 def show_terms(terms: pl.DataFrame, x: str, height: int) -> None:
-    """Términos distintivos como barras de `x`, de color más intenso cuanto mayor su lift.
+    """Distinctive terms as bars of `x`, colored more intensely the higher their lift.
 
-    `terms` trae term, everywhere, lift y score, como los de signature o distinctive().
-    Cada barra lleva su "×N" escrito: el color ayuda a comparar, la etiqueta da el valor.
+    `terms` has term, everywhere, lift and score, like signature or distinctive().
+    Each bar carries its "×N": the color helps compare, the label gives the value.
     """
     fig = px.bar(
         terms.with_columns(intensity=pl.col("lift").clip(1, LIFT_MAX).log10()),
@@ -143,25 +143,25 @@ def show_terms(terms: pl.DataFrame, x: str, height: int) -> None:
         labels=LABELS,
     )
     fig.update_traces(texttemplate="×%{text:.1f}", textposition="outside", cliponaxis=False)
-    # Un 15 % más de eje: la etiqueta de la barra más larga cabe aun en una columna angosta.
+    # 15% more axis: the longest bar's label fits even in a narrow column.
     fig.update_xaxes(range=[0, terms.select(pl.col(x).max() * 1.15).item()])
     fig.update_layout(height=height, coloraxis_showscale=False)
     show(fig)
 
 
 def year_axis(fig, years: list[int]) -> None:
-    """Una marca legible por año, sin encimarlas en un celular.
+    """One readable tick per year, without overlapping them on a phone.
 
-    Con hasta YEAR_TICKS años se etiqueta cada barra; con más, se salta años de forma
-    uniforme sin pasar de YEAR_TICKS marcas, y el último año siempre lleva la suya.
+    With up to YEAR_TICKS years every bar is labeled; with more, years are skipped evenly
+    without exceeding YEAR_TICKS ticks, and the last year always gets one.
     """
     if not years:
         return
-    # Los saltos cubren de la primera a la penúltima marca; la última es el año final.
+    # The steps cover the first to the second-to-last tick; the last is the final year.
     step = 1 if len(years) <= YEAR_TICKS else math.ceil((len(years) - 1) / (YEAR_TICKS - 1))
     ticks = years[::step]
     if ticks[-1] != years[-1]:
-        # A medio salto o menos de la anterior, las dos etiquetas se encimarían.
+        # Half a step or less from the previous one, the two labels would overlap.
         if len(years) - 1 - years.index(ticks[-1]) <= step / 2:
             ticks.pop()
         ticks.append(years[-1])
@@ -175,10 +175,10 @@ def year_axis(fig, years: list[int]) -> None:
 
 
 def every_year(totals: pl.DataFrame, column: str) -> pl.DataFrame:
-    """Los totales de `column` por año, con los años sin nada en cero.
+    """The totals of `column` per year, with empty years at zero.
 
-    Una gráfica sin eje, como la miniatura de una tarjeta, pegaría dos años separados por
-    un hueco y parecerían seguidos.
+    A chart without an axis, like a card's thumbnail, would join two years separated by a
+    gap and they would look consecutive.
     """
     if totals.is_empty():
         return totals
@@ -192,7 +192,7 @@ def every_year(totals: pl.DataFrame, column: str) -> pl.DataFrame:
 
 
 def sparkline_help(per_year: pl.DataFrame) -> str | None:
-    """Qué años cubre la miniatura de una tarjeta, que no tiene eje."""
+    """Which years a card's thumbnail covers, since it has no axis."""
     if per_year.is_empty():
         return None
     first, last = int(number(per_year["year"].min())), int(number(per_year["year"].max()))

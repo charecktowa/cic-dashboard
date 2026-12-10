@@ -1,4 +1,4 @@
-"""Las obras mejor ordenadas, agrupadas como evidencia por persona o por laboratorio."""
+"""The best-ranked works, grouped as evidence by person or by lab."""
 
 from typing import cast
 
@@ -8,15 +8,15 @@ from cic_dashboard import text
 from cic_dashboard.search.index import TitleIndex
 
 EVIDENCE_LIMIT = 100
-# La profundidad de un asesor suma la relevancia de sus DEPTH obras más afines, la mejor
-# completa, la segunda a la mitad y la tercera a un cuarto: premia a quien trabaja el tema de
-# fondo, sin que gane por tener cientos de títulos ni que dos obras flojas superen a una muy
-# afín (0.50 + 0.49 / 2 < 0.95).
+# An advisor's depth adds the relevance of their DEPTH closest works: the best in full, the
+# second at half and the third at a quarter. It rewards working the topic in depth, without
+# winning by having hundreds of titles or letting two weak works beat a very close one
+# (0.50 + 0.49 / 2 < 0.95).
 DEPTH = 3
 DEPTH_DECAY = 0.5
-# Cuántas obras afines se muestran por asesor o laboratorio.
+# How many related works are shown per advisor or lab.
 RELATED_SHOWN = 5
-# Quién representa una obra con varios integrantes: el papel más directo primero.
+# Who represents a work with several members: the most direct role first.
 ROLE_ORDER = {
     "Director 1": 0,
     "Responsable técnico": 0,
@@ -33,19 +33,19 @@ def recommend(
     group_by: str,
     limit: int = 5,
 ) -> pl.DataFrame:
-    """Agrupa los títulos más relevantes por persona o laboratorio.
+    """Groups the most relevant titles by person or by lab.
 
-    Primero se eligen candidatos: se recorren las obras de la mejor posicionada (el menor
-    `rank`) hacia abajo, y cada obra respalda a un solo grupo nuevo, el de papel más directo
-    (ROLE_ORDER). Así una obra con varios integrantes no llena la lista y los demás pueden
-    entrar por otra obra suya; si sobran lugares, se llenan reutilizando obras. Luego los
-    candidatos se ordenan por profundidad: la relevancia de sus DEPTH obras más afines, con
-    descuento (DEPTH_DECAY) para cada obra después de la mejor, para que quien trabaja el
-    tema de fondo quede arriba de quien tiene una sola obra parecida. La obra que lo hizo
-    candidato queda como evidencia, y sus RELATED_SHOWN obras más afines, en `related`.
+    Candidates are picked first: works are walked from the best-ranked (lowest `rank`) down,
+    and each work backs a single new group, the one with the most direct role (ROLE_ORDER).
+    That way a work with several members does not fill the list, and the others can come in
+    through another of their works; spare places are filled by reusing works. Candidates
+    are then sorted by depth: the relevance of their DEPTH closest works, discounted
+    (DEPTH_DECAY) for each work after the best, so someone who works the topic in depth
+    ranks above someone with a single similar work. The work that made them a candidate
+    stays as evidence, and their RELATED_SHOWN closest works go in `related`.
     """
     if group_by not in {"person", "lab"}:
-        raise ValueError("group_by debe ser 'person' o 'lab'")
+        raise ValueError("group_by must be 'person' or 'lab'")
     if limit < 1:
         raise ValueError("limit debe ser positivo")
     schema: dict[str, pl.DataType | type[pl.DataType]] = {
@@ -63,8 +63,8 @@ def recommend(
     if ranked.is_empty() or index.links.is_empty():
         return pl.DataFrame(schema=schema)
 
-    # Se ordena por papel antes de quitar repetidos: si dos integrantes de un laboratorio
-    # firman la misma obra, ese laboratorio la representa con el papel más directo.
+    # Sorted by role before dropping repeats: if two members of a lab sign the same work,
+    # the lab represents it with the most direct role.
     links = (
         index.links.join(ranked.head(EVIDENCE_LIMIT), on="title_id", how="inner")
         .filter(pl.col(group_by).is_not_null())
@@ -75,7 +75,7 @@ def recommend(
     if links.is_empty():
         return pl.DataFrame(schema=schema)
 
-    # El doble de candidatos de los que se muestran: la profundidad decide quiénes quedan.
+    # Twice as many candidates as are shown: depth decides who stays.
     pool = 2 * limit
     chosen: dict[str, dict] = {}
     for _, work in links.group_by("title_id", maintain_order=True):
@@ -84,7 +84,7 @@ def recommend(
             chosen[newcomer[group_by]] = newcomer
         if len(chosen) == pool:
             break
-    # Lugares libres: quienes solo aparecen en obras ya usadas, en el orden de esas obras.
+    # Spare places: those who only appear in works already used, in those works' order.
     for row in links.iter_rows(named=True):
         if len(chosen) == pool:
             break
@@ -92,9 +92,9 @@ def recommend(
     order = {key: position for position, key in enumerate(chosen)}
 
     extra = {"lab": pl.col("lab").drop_nulls().first()} if group_by == "person" else {}
-    # Una obra cuenta una vez aunque el catálogo la tenga dos veces con otras mayúsculas,
-    # acentos, puntuación o guiones (52 obras lo están): si no, sumaría doble en la
-    # profundidad. "Support-Decisions" y "Support Decisions" son la misma.
+    # A work counts once even if the catalog has it twice with different case, accents,
+    # punctuation or hyphens (52 works do): otherwise it would count twice toward depth.
+    # "Support-Decisions" and "Support Decisions" are the same.
     by_relevance = (
         links.with_columns(work=text.words_expr("title").list.join(" ").str.replace_all("-", " "))
         .sort(["score", "rank"], descending=[True, False])
@@ -109,8 +109,8 @@ def recommend(
         .agg(
             depth=(pl.col("score") * pl.col("weight")).sum(),
             evidence_count=pl.col("work").n_unique().cast(pl.UInt32),
-            # "Artículo · título (2024)": el año, cuando el catálogo lo tiene (las tesis no),
-            # deja ver si la persona sigue trabajando el tema.
+            # "Artículo · título (2024)": the year, when the catalog has it (theses do not),
+            # shows whether the person still works on the topic.
             related=(
                 pl.col("source")
                 + pl.lit(" · ")

@@ -2,28 +2,28 @@
 
 import polars as pl
 
-# Un par de comillas que envuelve todo el título, a veces con un punto después:
-# «"Robot de dos ruedas".» o «“Robot de dos ruedas”».
+# A pair of quotes wrapping the whole title, sometimes followed by a period:
+# «"Robot de dos ruedas".» or «“Robot de dos ruedas”».
 WRAPPING_QUOTES = r'^["“”](.*)["“”]\.?$'
-# Si la primera comilla de adentro cierra, las de afuera no eran pareja: «"A" contra "B"».
+# If the first inner quote closes, the outer ones were not a pair: «"A" contra "B"».
 CLOSES_FIRST = r'^[^"“”]*(?:”|[^\s"“”]")'
-# Una llamada a nota al pie al final, como «Merger *», «CNNs*» o «"Título"*». Tras una
-# sola letra es parte del nombre (el algoritmo A*) y se queda.
+# A trailing footnote marker, as in «Merger *», «CNNs*» or «"Título"*». After a single
+# letter it is part of the name (the A* algorithm) and stays.
 FOOTNOTE_MARK = r'(?:\s+|([\p{L}\p{N}]{2}|["”]))\*+$'
 
 
 def tidy_title(column: str = "title") -> pl.Expr:
-    """El título sin las comillas que lo envuelven ni una llamada a nota al pie al final.
+    """The title without wrapping quotes or a trailing footnote marker.
 
-    Se limpia al leer y no en la exportación: `title_id` es un hash del título tal cual, así que
-    cambiarlo en la instantánea obligaría a volver a calcular sus embeddings. Las comillas
-    de adentro, como en «el método "Density Functional Theory"», se quedan.
+    Cleaned on read, not in the export: `title_id` hashes the raw title, so changing it in
+    the snapshot would force its embeddings to be recomputed. Inner quotes, as in
+    «el método "Density Functional Theory"», stay.
     """
 
     def without_footnote(title: pl.Expr) -> pl.Expr:
         return title.str.replace(FOOTNOTE_MARK, "${1}").str.strip_chars()
 
-    # La nota puede ir fuera de las comillas («"Título" *») o dentro («"Merger *"»).
+    # The marker can sit outside the quotes («"Título" *») or inside them («"Merger *"»).
     title = without_footnote(pl.col(column).str.strip_chars())
     inner = title.str.replace(WRAPPING_QUOTES, "${1}").str.strip_chars()
     paired = title.str.contains(WRAPPING_QUOTES) & ~inner.str.contains(CLOSES_FIRST)
@@ -32,5 +32,5 @@ def tidy_title(column: str = "title") -> pl.Expr:
 
 
 def tidy_titles(frame: pl.DataFrame) -> pl.DataFrame:
-    """La tabla con su columna `title`, si la tiene, pasada por tidy_title()."""
+    """The table with its `title` column, if any, passed through tidy_title()."""
     return frame.with_columns(tidy_title()) if "title" in frame.columns else frame

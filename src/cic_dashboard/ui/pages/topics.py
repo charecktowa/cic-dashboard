@@ -57,7 +57,7 @@ if hits.is_empty():
 else:
     dated = hits.drop_nulls("year").group_by("term", "year").agg(pl.sum("titles"))
     if not dated.is_empty():
-        # Los años sin coincidencias cuentan como cero para que las líneas no salten.
+        # Years without matches count as zero so the lines do not jump.
         all_years = pl.DataFrame(
             {"year": range(int(number(dated["year"].min())), int(number(dated["year"].max())) + 1)},
             schema={"year": pl.Int32},
@@ -167,7 +167,7 @@ st.subheader("¿Español o inglés?")
 language = load("language")
 theses_lang = language.filter(pl.col("source") == "Tesis")
 thesis_share = ratio(theses_lang["english"].sum(), theses_lang["titles"].sum())
-# Cada nivel y, arriba, todas las tesis juntas (también las que no registran nivel).
+# Each level and, on top, all theses together (including those with no level).
 by_level = (
     pl.concat([theses_lang.drop_nulls("level"), theses_lang.with_columns(level=pl.lit(ALL_THESES))])
     .group_by("level")
@@ -182,8 +182,8 @@ by_level = (
 left, right = st.columns([1, 4])
 left.metric("Tesis en inglés", f"{thesis_share:.0%}", border=True)
 with right:
-    # Los títulos van fuera de la gráfica: Plotly no los parte en líneas y en un celular
-    # se cortarían o se encimarían con la leyenda.
+    # Titles go outside the chart: Plotly does not wrap them, and on a phone they would
+    # be cut off or overlap the legend.
     st.markdown("**Todas las tesis, por idioma del título**")
     fig = px.bar(
         by_level,
@@ -207,7 +207,7 @@ with right:
     )
     fig.update_layout(height=240, legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"})
     fig.update_yaxes(title=None)
-    # Horizontales y dentro de su segmento: en uno angosto Plotly las giraría o las sacaría.
+    # Horizontal and inside their segment: in a narrow one Plotly would rotate or move them out.
     fig.update_traces(textposition="inside", textangle=0, insidetextanchor="middle")
     show(fig)
 
@@ -223,7 +223,7 @@ fig = px.line(
     x="year",
     y="share",
     color="source",
-    # Sin orden fijo, la leyenda y los colores cambiaban de una carga a otra.
+    # Without a fixed order, the legend and colors changed from one load to the next.
     category_orders={"source": sorted(by_year["source"].unique())},
     markers=True,
     line_shape="spline",

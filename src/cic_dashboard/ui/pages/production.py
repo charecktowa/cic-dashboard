@@ -30,7 +30,7 @@ left, right = st.columns(2)
 years = left.slider("Años", first_year, this_year, (max(first_year, this_year - 20), this_year))
 kinds = sorted(outputs["kind"].unique())
 picked_kinds = right.multiselect("Tipo", kinds, default=kinds)
-# En su propio renglón: en una columna angosta, "Laboratorio" quedaba cortado.
+# On its own row: in a narrow column, "Laboratorio" was cut off.
 split = st.segmented_control("Separar por", ["Tipo", "Laboratorio"], default="Tipo", required=True)
 
 scoped = outputs.filter(pl.col("year").is_between(*years) & pl.col("kind").is_in(picked_kinds))
@@ -48,8 +48,8 @@ if split == "Tipo":
     )
 else:
     by_year = scoped.drop_nulls("lab").group_by("year", "lab").agg(pl.sum("outputs"))
-    # Con un solo año, cada área es un punto sin ancho y la gráfica sale vacía: se apilan
-    # barras. Con más años, a un laboratorio sin productos un año Plotly le pone cero.
+    # With a single year, each area is a point with no width and the chart comes out empty:
+    # stack bars instead. With more years, Plotly gives a lab with no outputs that year a zero.
     chart = px.area if by_year["year"].n_unique() > 1 else px.bar
     fig = chart(
         by_year.sort("year", "lab"),
@@ -192,7 +192,7 @@ elif not show_openalex_venues(openalex_venues.filter(in_lab), venue_top):
     )
 with_venue = venues.filter(pl.col("lab").is_null())["outputs"].sum()
 all_outputs = dict(load("totals").iter_rows())["Artículos y congresos"]
-# Las mismas personas que openalex.cic_venue_counts(): el personal con laboratorio.
+# The same people as openalex.cic_venue_counts(): staff with a lab.
 staff = load("people").drop_nulls("lab").select("person")
 authors = load_optional("openalex_authors")
 linked = 0 if authors is None else authors.join(staff, on="person").height

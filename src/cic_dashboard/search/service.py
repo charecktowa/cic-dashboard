@@ -32,7 +32,7 @@ from cic_dashboard.snapshot.analytics import match
 from cic_dashboard.snapshot.store import load, snapshot_date, snapshot_generation
 
 # One line per search, without the idea: how many there are and how each was resolved.
-log = logging.getLogger("cic.encuentra")
+log = logging.getLogger("cic.finder")
 
 
 class Fallback(StrEnum):
@@ -41,14 +41,14 @@ class Fallback(StrEnum):
     The values are what the server log shows.
     """
 
-    TOO_LONG = "idea demasiado larga"
-    NO_INDEX = "sin índice"
-    NO_KEY = "sin llave"
-    BAD_INDEX = "índice inválido"
-    STALE_INDEX = "índice de otra instantánea"
-    QUOTA = "tope"
-    PROVIDER = "falla de DashScope"
-    INTERNAL = "error interno"
+    TOO_LONG = "idea too long"
+    NO_INDEX = "no index"
+    NO_KEY = "no key"
+    BAD_INDEX = "invalid index"
+    STALE_INDEX = "index from another snapshot"
+    QUOTA = "limit"
+    PROVIDER = "DashScope failure"
+    INTERNAL = "internal error"
 
 
 @dataclass(frozen=True)
@@ -81,10 +81,10 @@ class Results:
     def mode(self) -> str:
         """How the search was resolved, for the server log."""
         if self.fallback is Fallback.QUOTA:
-            return f"por términos: tope ({self.limit})"
+            return f"by terms: limit ({self.limit})"
         if self.fallback is not None:
-            return f"por términos: {self.fallback}"
-        return "semántica" if self.reranked else "semántica sin reranker"
+            return f"by terms: {self.fallback}"
+        return "semantic" if self.reranked else "semantic without reranker"
 
 
 class SemanticBackend(Protocol):
@@ -154,16 +154,16 @@ class SearchService:
     def search(self, query: str) -> Results:
         """run() plus one log line: how it was resolved and how long it took, without the idea.
 
-        If something unexpected fails, the line says "falló" and the traceback is logged apart.
+        If something unexpected fails, the line says "failed" and the traceback is logged apart.
         """
         started = time.perf_counter()
-        mode = "falló"
+        mode = "failed"
         try:
             results = self.run(query)
             mode = results.mode
             return results
         finally:
-            log.info("búsqueda %s en %.1f s", mode, time.perf_counter() - started)
+            log.info("search: %s in %.1f s", mode, time.perf_counter() - started)
 
     def run(self, query: str) -> Results:
         """The semantic search when the index, the key and the limits allow it."""

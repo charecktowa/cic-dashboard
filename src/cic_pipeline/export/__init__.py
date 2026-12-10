@@ -1,13 +1,12 @@
-"""Construye la instantánea del tablero: archivos Parquet del catálogo CIC.
+"""Builds the dashboard snapshot: Parquet files from the CIC catalog.
 
-Todo lo que escribe este script está agregado: conteos por año, laboratorio,
-rol, revista o término. Las únicas excepciones son los títulos de artículos,
-congresos y proyectos del personal investigador, y los de tesis con sus
-directores y comité. No sale ningún id ni nombre de estudiante (el catálogo no
-guarda al alumno), así que la carpeta data/ se puede copiar a un servidor
-público.
+Everything this script writes is aggregated: counts per year, lab, role, venue or
+term. The only exceptions are the titles of the research staff's articles,
+conference papers and projects, and thesis titles with their directors and
+committee. No id or student name leaves (the catalog does not store the
+student), so the data/ folder can be copied to a public server.
 
-Se ejecuta donde la base de datos es accesible:
+It runs where the database is reachable:
 
     uv run --env-file .env --group export cic-export
 """
@@ -29,24 +28,24 @@ from cic_pipeline.storage import publish, snapshot_lock
 
 # Same override as the app and the other scripts.
 OUT = data_dir()
-# Tablas de data/ que escriben otros scripts después de exportar: openalex.py,
-# title_index.py y snii.py. Una exportación nueva no las borra; el índice de títulos,
-# además, guarda los vectores que title_index.py reutiliza para no volver a pagarlos, y
-# snii.parquet sale de un padrón que se descarga a mano.
+# data/ tables that other scripts write after the export: openalex.py, title_index.py and
+# snii.py. A new export does not delete them; the title index also holds the vectors
+# title_index.py reuses so they are not paid for twice, and snii.parquet comes from a
+# roster downloaded by hand.
 OTHER_WRITERS = ("openalex_", "title_embeddings", "snii")
 
 
 def build(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
-    """Todas las tablas agregadas a partir de las tablas a nivel de registro."""
-    # Un año futuro es un error de captura: no debe mover totales ni tendencias. Sus
-    # laboratorios, autores y equipos también se van, o seguirían contando en pares y temas.
+    """Every aggregated table, built from the record-level tables."""
+    # A future year is a data-entry error: it must not move totals or trends. Its labs,
+    # authors and teams go too, or they would still count in pairs and topics.
     known = pl.col("year").is_null() | (pl.col("year") <= current_year())
     outputs = d["outputs"].filter(known)
     projects = d["projects"].filter(known)
     kept, kept_projects = outputs.select("product_id"), projects.select("project_id")
     output_authors = d["output_authors"].join(kept, on="product_id", how="semi")
     project_members = d["project_members"].join(kept_projects, on="project_id", how="semi")
-    # Los homónimos se numeran ya sin lo futuro y sin perfiles vacíos (ver active_people).
+    # Namesakes are numbered after dropping future rows and empty profiles (see active_people).
     people = label_homonyms(
         active_people(d["people"], d["participations"], output_authors, project_members)
     )
@@ -110,19 +109,21 @@ def write(tables: dict[str, pl.DataFrame], out: Path) -> None:
 def main() -> None:
     if not PG["password"]:
         raise SystemExit(
-            "Falta POSTGRES_PASSWORD. Copia .env.example a .env, escribe ahí la contraseña de "
-            f"tu base {PG['dbname']} y corre con `uv run --env-file .env --group export "
-            "cic-export` (ver README)."
+            "POSTGRES_PASSWORD is missing. Copy .env.example to .env, put the password of "
+            f"your {PG['dbname']} database there and run `uv run --env-file .env --group export "
+            "cic-export` (see the README)."
         )
     with snapshot_lock(OUT):
         tables = build(load())
         write(tables, OUT)
     for name, frame in tables.items():
-        print(f"{name:>18}: {frame.height:>7,} filas")
-    print(f"Instantánea escrita en {OUT} ({datetime.date.today()})")
+        print(f"{name:>18}: {frame.height:>7,} rows")
+    print(f"Snapshot written to {OUT} ({datetime.date.today()})")
     if OUT.resolve() != DEFAULT_DATA_DIR.resolve():
         # deploy/sync.sh publishes data/ only: say so before someone syncs the old snapshot.
-        print(f"Aviso: CIC_DATA_DIR apunta a {OUT}; deploy/sync.sh publica data/, no esta carpeta.")
+        print(
+            f"Note: CIC_DATA_DIR points to {OUT}; deploy/sync.sh publishes data/, not this folder."
+        )
 
 
 if __name__ == "__main__":

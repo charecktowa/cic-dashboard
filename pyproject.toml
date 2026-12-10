@@ -1,7 +1,7 @@
 [project]
 name = "cic-dashboard"
 version = "0.1.0"
-description = "El CIC en datos: tablero público de la investigación del CIC para estudiantes"
+description = "El CIC en datos: a public dashboard of CIC research for students"
 readme = "README.md"
 authors = [
     { name = "A. Gutiérrez Alfaro", email = "charecktowa@pm.me" }
@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-# Solo en tu máquina: el VPS no instala el proyecto ni estos comandos.
+# On your machine only: the VPS installs neither the project nor these commands.
 cic-export = "cic_pipeline.export:main"
 cic-openalex = "cic_pipeline.openalex:main"
 cic-snii = "cic_pipeline.snii:main"
@@ -27,7 +27,7 @@ requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-# Dos paquetes en una distribución: la app y el pipeline que corre en tu máquina.
+# Two packages in one distribution: the app and the pipeline that runs on your machine.
 module-name = ["cic_dashboard", "cic_pipeline"]
 
 [dependency-groups]
@@ -38,8 +38,8 @@ dev = [
     "pytest>=9",
     "ruff>=0.17.2",
 ]
-# Solo la máquina que construye la instantánea habla con Postgres y clasifica el idioma
-# de cada título; el VPS no instala ninguno de los dos.
+# Only the machine that builds the snapshot talks to Postgres and classifies each title's
+# language; the VPS installs neither.
 export = [
     "lingua-language-detector>=2.1",
     "psycopg[binary]>=3.3.6",
@@ -53,7 +53,7 @@ target-version = "py313"
 select = ["E", "F", "I", "UP", "B", "SIM", "N", "PD"]
 
 [tool.ruff.lint.isort]
-# Explícito: la detección automática depende del directorio desde donde corre ruff.
+# Explicit: auto-detection depends on the directory ruff runs from.
 known-first-party = ["cic_dashboard", "cic_pipeline"]
 
 [tool.mypy]
@@ -65,7 +65,7 @@ mypy_path = "src"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-# El código propio siempre debe resolverse; nunca debe volverse `Any` en silencio.
+# Our own code must always resolve; it must never silently become `Any`.
 module = ["cic_dashboard.*", "cic_pipeline.*"]
 ignore_missing_imports = false
 
@@ -75,7 +75,7 @@ exclude_dirs = ["tests", ".venv"]
 [tool.pytest]
 minversion = "9.0"
 testpaths = ["tests"]
-# Los paquetes viven en src/ (también instalados en modo editable por uv sync).
+# The packages live in src/ (also installed in editable mode by uv sync).
 pythonpath = ["src"]
 addopts = ["--import-mode=importlib", "-ra"]
 strict = true

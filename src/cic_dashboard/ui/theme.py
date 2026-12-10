@@ -2,26 +2,26 @@
 
 from cic_dashboard.snapshot.store import load
 
-# Tonos intermedios: se leen igual sobre el fondo claro y sobre el oscuro.
+# Mid tones: they read the same on the light and the dark background.
 TEAL, BLUE, ORANGE, CORAL = "#2a9d8f", "#4a90d9", "#f4a261", "#e76f51"
 PURPLE = "#9b7fd9"
 ROLE_COLORS = {"Director 1": TEAL, "Director 2": BLUE, "Comité tutorial": ORANGE}
 KIND_COLORS = {"Artículo": BLUE, "Congreso": CORAL}
-# El naranja es más oscuro que ORANGE: junto al verde azulado se distinguen también con
-# daltonismo, en el modo claro y en el oscuro.
+# This orange is darker than ORANGE: next to the teal, the two stay distinct for
+# color-blind readers too, in light and dark mode.
 LANGUAGE_COLORS = {"Español": TEAL, "Inglés": "#d95926"}
-# Escalas sin extremos casi blancos ni casi negros, que desaparecerían en un modo u otro.
+# Scales without near-white or near-black ends, which would vanish in one mode or the other.
 TEAL_SCALE = ["#7ccfc0", "#1f8a7e"]
 ORANGE_SCALE = ["#f6b17a", "#c2410c"]
-# "Veces más que el promedio" va de ×2 a ×30 y más, con la mitad de los términos bajo ×10:
-# el color sigue su logaritmo, de ×1 a ×LIFT_MAX, para que ×2, ×5 y ×20 se distingan. El
-# rango es fijo para que un mismo valor tenga el mismo tono en cualquier laboratorio.
+# "Times the average" runs from ×2 to ×30 and beyond, with half the terms under ×10: the
+# color follows its logarithm, from ×1 to ×LIFT_MAX, so ×2, ×5 and ×20 look different. The
+# range is fixed so a given value has the same shade in every lab.
 LIFT_SCALE = ["#9fd8cd", "#2a9d8f", "#17675e"]
 LIFT_MAX = 30
-# Ocho tonos para distinguir personas, en un orden donde cada par vecino se distingue
-# también con daltonismo, sobre el fondo claro y el oscuro. Un laboratorio tiene hasta 12
-# personas: de la novena en adelante se repiten, ocho filas más abajo y con su nombre al
-# lado, así que nadie depende solo del color.
+# Eight shades to tell people apart, ordered so each neighboring pair stays distinct for
+# color-blind readers too, on the light and dark background. A lab has up to 12 people:
+# from the ninth on they repeat, eight rows further down and with the name beside them,
+# so nobody depends on color alone.
 PERSON_COLORS = [
     "#3987e5",
     "#d95926",
@@ -32,10 +32,9 @@ PERSON_COLORS = [
     "#9085e9",
     "#e66767",
 ]
-# Un color fijo por laboratorio del CIC. Tonos intermedios y separados entre sí (ΔE ≥ 21)
-# para que se distingan sobre el fondo claro y el oscuro y entre pantallas sin calibración.
-# Van por nombre y no por posición: si el catálogo agrega o renombra un laboratorio, los
-# demás conservan el suyo.
+# A fixed color per CIC lab. Mid tones, well apart from each other (ΔE ≥ 21), so they stay
+# distinct on the light and dark background and across uncalibrated screens. They go by
+# name, not position: if the catalog adds or renames a lab, the others keep theirs.
 LAB_COLORS = {
     "Ciberseguridad": "#2a9d8f",
     "Ciencia de Datos y Tecnología de Software": "#4a90d9",
@@ -53,7 +52,7 @@ LAB_COLORS = {
     "Simulación y Modelado": "#c77dff",
     "Sistemas Inteligentes para la Automatización": "#c46a1b",
 }
-# El botón de PNG es inofensivo; la selección por caja o lazo no aporta aquí.
+# The PNG button is harmless; box or lasso selection adds nothing here.
 PLOT_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d"]}
 
 LABELS = {
@@ -91,18 +90,18 @@ LABELS = {
     "director_1": "Tesis como Director 1",
     "score": "Puntaje",
 }
-# Los ejes de categorías se explican solos; su etiqueta solo se usa en los tooltips.
+# Category axes explain themselves; their label is only used in tooltips.
 UNTITLED_AXES = {"Laboratorio", "Término", "Persona", "Colega", "Revista o congreso", "Año"}
-# Siglas para ejes estrechos, como el mapa de calor en un celular.
+# Acronyms for narrow axes, such as the heatmap on a phone.
 LAB_CODE_OVERRIDES = {"Ciberseguridad": "Ciber", "Ciencias de la Información Cuántica": "CIQ"}
 LAB_CODE_SKIP = {"de", "del", "la", "las", "el", "los", "en", "para", "a"}
 
 
 def assign_lab_colors(labs: list[str]) -> dict[str, str]:
-    """El color de LAB_COLORS para cada laboratorio conocido.
+    """The LAB_COLORS color for each known lab.
 
-    Uno nuevo toma, en orden alfabético, un color que no use ningún otro laboratorio
-    presente; los colores solo se repiten si hay más laboratorios que colores.
+    A new lab takes, in alphabetical order, a color no other present lab uses; colors
+    only repeat when there are more labs than colors.
     """
     colors = {lab: LAB_COLORS[lab] for lab in labs if lab in LAB_COLORS}
     palette = list(LAB_COLORS.values())
@@ -113,23 +112,23 @@ def assign_lab_colors(labs: list[str]) -> dict[str, str]:
 
 
 def lab_colors() -> dict[str, str]:
-    """Un color estable por laboratorio: el mismo en todas las gráficas de la app."""
+    """A stable color per lab: the same in every chart of the app."""
     return assign_lab_colors(load("lab_stats")["lab"].to_list())
 
 
 def person_colors(people: list[str]) -> dict[str, str]:
-    """Un color por persona, en el orden dado: vecinas en la lista, colores distinguibles."""
+    """One color per person, in the given order: neighbors on the list get distinct colors."""
     return {person: PERSON_COLORS[i % len(PERSON_COLORS)] for i, person in enumerate(people)}
 
 
 def translucent(color: str, alpha: float) -> str:
-    """Un color "#rrggbb" como rgba, por ejemplo para las bandas de un Sankey."""
+    """A "#rrggbb" color as rgba, for example for a Sankey's bands."""
     red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
     return f"rgba({red}, {green}, {blue}, {alpha})"
 
 
 def lab_code(lab: str) -> str:
-    """Siglas de un laboratorio: "Robótica y Mecatrónica" → "RyM"."""
+    """A lab's acronym: "Robótica y Mecatrónica" → "RyM"."""
     if lab in LAB_CODE_OVERRIDES:
         return LAB_CODE_OVERRIDES[lab]
     words = [w for w in lab.split() if w.lower() not in LAB_CODE_SKIP]

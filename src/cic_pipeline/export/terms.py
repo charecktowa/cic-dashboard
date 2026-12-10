@@ -9,16 +9,16 @@ from cic_dashboard.text import is_content, words_expr
 from cic_pipeline.export.labels import COMMITTEE
 
 SIGNATURE_TERMS = 15
-# Los términos raros dicen poco y son lo más parecido a la huella de un solo título.
+# Rare terms say little and are the closest thing to a single title's fingerprint.
 MIN_TERM_TITLES = 3
 
-# Los títulos del CIC están en español o en inglés: con solo esos dos candidatos, Lingua
-# no confunde un título corto con otro idioma parecido.
+# CIC titles are in Spanish or English: with only those two candidates, Lingua does not
+# mistake a short title for a similar language.
 LANGUAGES = {Language.SPANISH: "es", Language.ENGLISH: "en"}
-# Una traducción al final, entre paréntesis o corchetes y de cuatro palabras o más, como en
-# "Geocodificación de microblogs (Geocoding of microblogs based on ontologies)". El idioma es
-# el de la parte original; un paréntesis corto o a media frase, como "(fuzzy controller)",
-# es del título.
+# A trailing translation in parentheses or brackets, four words or longer, as in
+# "Geocodificación de microblogs (Geocoding of microblogs based on ontologies)". The language
+# is the original part's; a short or mid-sentence parenthesis, like "(fuzzy controller)",
+# belongs to the title.
 WORD_IN_BRACKETS = r"[^\s()\[\]]+"
 TRANSLATION = re.compile(
     rf"\s*[(\[]\s*{WORD_IN_BRACKETS}(?:\s+{WORD_IN_BRACKETS}){{3,}}\s*[)\]]\s*$"
@@ -26,7 +26,7 @@ TRANSLATION = re.compile(
 
 
 def documents(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
-    """Cada título como documento, con sus laboratorios y sus personas."""
+    """Each title as a document, with its labs and its people."""
     docs = pl.concat(
         [
             d["theses"].select(
@@ -59,8 +59,8 @@ def documents(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
             d["project_labs"].select(doc_id=pl.format("project-{}", "project_id"), lab="lab"),
         ]
     ).unique()
-    # Los temas de una persona salen de las tesis que dirige (no del comité),
-    # de sus artículos y congresos, y de sus proyectos.
+    # A person's topics come from the theses they direct (not the committee ones),
+    # their articles and conference papers, and their projects.
     doc_people = pl.concat(
         [
             d["participations"]
@@ -78,19 +78,19 @@ def documents(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
 
 
 def original_title(title: str) -> str:
-    """El título sin la traducción que a veces lleva al final."""
+    """The title without the translation it sometimes carries at the end."""
     return TRANSLATION.sub("", title) or title
 
 
 def title_languages(titles: list[str]) -> list[str | None]:
-    """ "es" o "en" para cada título; None si no tiene con qué decidir, como "2023"."""
+    """'es' or 'en' for each title; None if there is nothing to decide by, as in '2023'."""
     detector = LanguageDetectorBuilder.from_languages(*LANGUAGES).build()
     found = detector.detect_languages_in_parallel_of([original_title(t) for t in titles])
     return [LANGUAGES.get(language) if language else None for language in found]
 
 
 def title_language(docs: pl.DataFrame) -> pl.DataFrame:
-    """Títulos en inglés y títulos con idioma, por fuente, año y nivel (solo las tesis)."""
+    """English titles and titles with a language, per source, year and level (theses only)."""
     titled = docs.drop_nulls("title")
     return (
         titled.with_columns(
@@ -109,10 +109,10 @@ def term_tables(
     people: pl.DataFrame,
     kept: pl.DataFrame,
 ) -> dict[str, pl.DataFrame]:
-    """Conteos de títulos por término, nunca los títulos."""
+    """Title counts per term, never the titles."""
     tokens = docs.select("doc_id", word=words_expr("title")).explode("word").drop_nulls("word")
 
-    # Las palabras conservan su orden, así que las vecinas forman pares.
+    # Words keep their order, so neighbors form pairs.
     content = tokens.filter(pl.col("word").map_elements(is_content, return_dtype=pl.Boolean))
     pairs = (
         content.with_columns(following=pl.col("word").shift(-1).over("doc_id"))
@@ -145,8 +145,8 @@ def term_tables(
     lab_titles = doc_labs.group_by("lab").agg(titles=pl.len())
     person_titles = person_docs.group_by("person").agg(titles=pl.n_unique("doc_id"))
 
-    # Términos distintivos: frecuentes en un laboratorio y raros en el resto,
-    # puntuados como títulos × log(lift) para que un término exclusivo no sature.
+    # Distinctive terms: frequent in one lab and rare elsewhere, scored as
+    # titles × log(lift) so an exclusive term does not saturate.
     signature = (
         doc_terms.join(doc_labs, on="doc_id")
         .group_by("lab", "term")

@@ -1,4 +1,4 @@
-"""Búsqueda de laboratorios y asesores a partir de una idea de tesis."""
+"""Finding labs and advisors from a thesis idea."""
 
 import logging
 import threading
@@ -44,25 +44,25 @@ EXAMPLES = {
     "Educación": "aprendizaje automático aplicado a la educación",
 }
 NO_LAB = "Sin laboratorio en el CIC"
-# Una línea por ayuda con IA, sin la idea; las búsquedas dejan la suya en SearchService.
-log = logging.getLogger("cic.encuentra")
+# One line per AI helper call, without the idea; searches log theirs in SearchService.
+log = logging.getLogger("cic.finder")
 
 
-# --- Recursos compartidos por todas las sesiones -------------------------------------------
+# --- Resources shared by every session ------------------------------------------------------
 
 
 @st.cache_resource
 def search_slots() -> threading.BoundedSemaphore:
-    """Cuántas búsquedas semánticas corren a la vez; las demás esperan su turno.
+    """How many semantic searches run at once; the rest wait their turn.
 
-    Solo las búsquedas lo usan: cuida memoria y CPU, y las llamadas al chat no ocupan ninguna.
+    Only searches use it: it protects memory and CPU, and chat calls use neither.
     """
     return threading.BoundedSemaphore(SEARCHES_AT_ONCE)
 
 
 @st.cache_resource
 def search_limiter() -> SearchLimiter:
-    """Un solo contador para todas las sesiones del proceso."""
+    """A single counter for every session in the process."""
     return SearchLimiter()
 
 
@@ -77,31 +77,31 @@ def charge() -> None:
 
 
 def index_version() -> int | None:
-    """La versión del índice (su fecha de modificación); None si todavía no existe."""
+    """The index version (its modification time); None if it does not exist yet."""
     path = table_path("title_embeddings")
     return path.stat().st_mtime_ns if path.exists() else None
 
 
-# Uno solo y compartido: la versión anterior sale en cuanto cambia el archivo.
+# One shared copy: the previous version is evicted as soon as the file changes.
 @st.cache_resource(max_entries=1, show_spinner=False)
 def title_index(version: int) -> TitleIndex:
-    """El índice preparado una vez para todas las sesiones; `version` distingue la caché."""
+    """The index prepared once for every session; `version` keys the cache."""
     return index.prepare_index(tidy_titles(pl.read_parquet(table_path("title_embeddings"))))
 
 
-# --- Llamadas en caché: una idea repetida no vuelve a pagar --------------------------------
+# --- Cached calls: a repeated idea is not paid for again -------------------------------------
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_query_embedding(query: str) -> list[float]:
-    """Evita repetir la llamada externa si Streamlit vuelve a ejecutar la página."""
+    """Avoids repeating the external call when Streamlit reruns the page."""
     charge()
     return DashScopeClient.from_env().embed_query(query)
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
-    """Evita repetir el reranking cuando Streamlit vuelve a ejecutar la página."""
+    """Avoids repeating the reranking when Streamlit reruns the page."""
     charge()
     return DashScopeClient.from_env().rerank_titles(query, titles)
 
@@ -114,15 +114,15 @@ def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_variants(query: str, version: int, _index: TitleIndex) -> dict[str, list[str]]:
-    """Variantes léxicas de la idea en el vocabulario del índice."""
+    """Lexical variants of the idea in the index vocabulary."""
     return corpus.lexical_variants(query, _index.corpus)
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_ranking(query: str, version: int, _index: TitleIndex) -> pl.DataFrame:
-    """Los títulos que pueden respaldar una recomendación, ya ordenados por la búsqueda híbrida.
+    """The titles that can back a recommendation, already ordered by the hybrid search.
 
-    Se calcula una vez por idea: abrir un perfil o cambiar de pestaña no lo repite.
+    Computed once per idea: opening a profile or switching tabs does not repeat it.
     """
     vector = cached_query_embedding(query)
     ranked = ranking.hybrid_rank_titles(_index, query, vector)
@@ -159,7 +159,7 @@ def search(query: str) -> Results:
     return SearchService(StreamlitBackend()).search(query)
 
 
-# --- Avisos sobre los resultados -----------------------------------------------------------
+# --- Notices about the results -----------------------------------------------------------------
 
 UNAVAILABLE = "El modelo no respondió esta vez"
 # Icons shared by several notices on this page.
@@ -167,7 +167,7 @@ INFO_ICON = ":material/info:"
 NO_MATCH_ICON = ":material/search_off:"
 CLOUD_OFF_ICON = ":material/cloud_off:"
 LIMIT_MESSAGES = {
-    # El tope es por IP: puede alcanzarlo un salón entero, no solo quien lo ve.
+    # The limit is per IP: a whole classroom can reach it, not just the viewer.
     LimitReason.CLIENT: "Hubo muchas búsquedas desde tu red en la última hora",
     LimitReason.HOUR: "El tablero alcanzó su límite de búsquedas por hora",
     LimitReason.DAY: "El tablero alcanzó su límite de búsquedas del día",
@@ -176,7 +176,7 @@ SEMANTIC_FAILED = (
     "No se pudo completar la búsqueda semántica. Se muestran los resultados por "
     "coincidencia de términos."
 )
-# (tipo, texto, ícono) de cada búsqueda por términos que no se debe a un tope.
+# (kind, text, icon) for each term search that is not caused by a limit.
 FALLBACK_NOTICES = {
     Fallback.TOO_LONG: (
         "info",
@@ -206,7 +206,7 @@ FALLBACK_NOTICES = {
 
 
 def notices(results: Results) -> list[tuple[str, str, str]]:
-    """Lo que el visitante debe saber de su búsqueda: (tipo, texto, ícono) para cada aviso."""
+    """What the visitor should know about their search: (kind, text, icon) for each notice."""
     if results.fallback is Fallback.QUOTA:
         limit = LIMIT_MESSAGES[results.limit or LimitReason.DAY]
         info = (
@@ -230,14 +230,14 @@ def notices(results: Results) -> list[tuple[str, str, str]]:
     return found
 
 
-# --- La caja de la idea y las ayudas con IA ------------------------------------------------
+# --- The idea box and the AI helpers ------------------------------------------------------------
 
 
 def set_idea(new_text: str) -> None:
-    """Escribe en la caja de la idea desde el código, como un ejemplo o una sugerencia.
+    """Writes into the idea box from code, such as an example or a suggestion.
 
-    La caja está dentro de un formulario, y ahí el navegador no muestra un valor cambiado
-    desde la sesión. Con una clave nueva, Streamlit la dibuja otra vez con el texto nuevo.
+    The box is inside a form, where the browser does not show a value changed from the
+    session. With a new key, Streamlit draws it again with the new text.
     """
     st.session_state["idea_text"] = new_text
     st.session_state["idea_version"] = st.session_state.get("idea_version", 0) + 1
@@ -252,70 +252,70 @@ def use_example() -> None:
 
 @dataclass(frozen=True)
 class Failure:
-    """Un resumen que no se pudo pedir (un tope o una falla del chat): se puede reintentar."""
+    """A summary that could not be requested (a limit or a chat failure): it can be retried."""
 
     message: str
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_neighbors(query: str, uncovered: tuple[str, ...], version: int) -> list[Suggestion]:
-    """Las áreas vecinas de una idea; `version` las renueva si cambia el índice."""
+    """The nearby areas of an idea; `version` refreshes them when the index changes."""
     charge()
     chat = DashScopeClient.from_env().chat_json
     return neighbor_areas(chat, query, list(uncovered), title_index(version).corpus)
 
 
 def suggest_neighbors(results: Results) -> None:
-    """Pide al chat las áreas vecinas, si caben en los topes, y las guarda en la sesión.
+    """Asks the chat for nearby areas, if the limits allow, and stores them in the session.
 
-    Solo una respuesta del modelo queda guardada. Un tope o una falla quedan como aviso, y
-    el botón sigue ahí para reintentar.
+    Only a model answer is stored. A limit or a failure is kept as a notice, and the button
+    stays there to retry.
     """
     st.session_state.pop("neighbors_failure", None)
     version = index_version()
-    # Con la versión del índice: si el catálogo cambia, la misma idea se pregunta de nuevo.
+    # With the index version: if the catalog changes, the same idea is asked again.
     asked = (results.query, version)
     if version is None:
-        log.info("áreas cercanas: sin índice")
+        log.info("nearby areas: no index")
         st.session_state["neighbors_failure"] = (asked, UNAVAILABLE)
         return
     try:
-        # Sin spinner: un callback dibuja arriba de la página, no junto al botón. Sin turno
-        # del semáforo: el chat solo espera la red, y no debe hacer esperar a las búsquedas.
+        # No spinner: a callback draws at the top of the page, not next to the button. No
+        # semaphore turn: the chat only waits on the network and must not hold up searches.
         with billed_action():
             found = cached_neighbors(results.query, results.uncovered, version)
     except QuotaExceededError as exceeded:
-        log.info("áreas cercanas: tope (%s)", exceeded.reason)
+        log.info("nearby areas: limit (%s)", exceeded.reason)
         message = f"{LIMIT_MESSAGES[exceeded.reason]}; intenta más tarde"
         st.session_state["neighbors_failure"] = (asked, message)
         return
     except DashScopeError:
-        log.info("áreas cercanas: falla del chat")
+        log.info("nearby areas: chat failure")
         st.session_state["neighbors_failure"] = (asked, UNAVAILABLE)
         return
-    log.info("áreas cercanas: %d sugerencias", len(found))
+    log.info("nearby areas: %d suggestions", len(found))
     st.session_state["neighbors"] = (asked, found)
 
 
 @st.cache_data(ttl=3600, max_entries=256, show_spinner=False)
 def cached_summary(query: str, person: str, works: tuple[str, ...]) -> Summary | None:
-    """El resumen de por qué una persona encaja con una idea, una vez por idea y persona."""
+    """The summary of why a person fits an idea, once per idea and person."""
     charge()
     return advisor_summary(DashScopeClient.from_env().chat_json, query, person, list(works))
 
 
 def forget_summary(key: tuple[str, str, int | None]) -> None:
-    """Borra un resumen fallido de la sesión: la próxima vez se pide de nuevo."""
+    """Clears a failed summary from the session: the next time it is requested again."""
     st.session_state["summaries"].pop(key, None)
 
 
 def render_fit(query: str, person: str, works: tuple[str, ...]) -> None:
-    """Por qué esta persona encaja con la idea. Solo aparece en su perfil abierto desde aquí.
+    """Why this person fits the idea. Only shown in their profile when opened from here.
 
-    Va en un desplegable cerrado: en un teléfono no tapa la ficha que sigue abajo, y el chat
-    solo se llama si el visitante lo abre. Se guarda en la sesión: interactuar dentro del
-    diálogo no vuelve a llamar al chat ni a contar en los topes. Un tope o una falla también
-    se guardan, como Failure, pero con un botón para reintentar.
+    It sits in a closed expander: on a phone it does not cover the card below, and the chat
+    is only called if the visitor opens it. It is kept in the session: interacting inside
+    the dialog does not call the chat again or count toward the limits. A limit or a failure
+    is kept too, as a Failure, but with a button to retry.
     """
     fit = st.expander(
         "Por qué podría encajar con tu idea · resumen con IA",
@@ -330,28 +330,28 @@ def render_fit(query: str, person: str, works: tuple[str, ...]) -> None:
 
 
 def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
-    """El contenido del desplegable: pide el resumen una vez y lo muestra."""
+    """The expander's content: requests the summary once and shows it."""
     stored: dict[tuple[str, str, int | None], Summary | Failure | None] = (
         st.session_state.setdefault("summaries", {})
     )
-    # Con la versión del índice: si el catálogo cambia, las obras afines también.
+    # With the index version: if the catalog changes, so do the related works.
     key = (query, person, index_version())
     if key not in stored:
         try:
-            # Sin turno del semáforo: el chat solo espera la red (de 3 a 5 s, o hasta el
-            # tiempo límite) y no debe hacer esperar a las búsquedas semánticas.
+            # No semaphore turn: the chat only waits on the network (3 to 5 s, or up to the
+            # timeout) and must not hold up semantic searches.
             with st.spinner("Resumiendo por qué encaja con tu idea…"), billed_action():
                 stored[key] = cached_summary(query, person, works)
-            log.info("resumen con IA: %s", "listo" if stored[key] else "sin resumen confiable")
+            log.info("AI summary: %s", "ready" if stored[key] else "no reliable summary")
         except QuotaExceededError as exceeded:
-            log.info("resumen con IA: tope (%s)", exceeded.reason)
+            log.info("AI summary: limit (%s)", exceeded.reason)
             stored[key] = Failure(f"{LIMIT_MESSAGES[exceeded.reason]}; intenta más tarde")
         except DashScopeError:
-            log.info("resumen con IA: falla del chat")
+            log.info("AI summary: chat failure")
             stored[key] = Failure(UNAVAILABLE)
     summary = stored[key]
     if isinstance(summary, Summary):
-        # Texto plano: lo escribió un modelo y no debe interpretarse como formato.
+        # Plain text: a model wrote it and it must not be rendered as formatting.
         st.text(summary.text)
         st.caption("Obra seleccionada")
         st.text(f"[{summary.work}] {works[summary.work - 1]}")
@@ -371,12 +371,12 @@ def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
             args=(key,),
         )
     else:
-        # El modelo respondió, pero sin un resumen que cite sus obras: no se reintenta.
+        # The model answered, but without a summary citing the works: no retry.
         st.caption("No se pudo generar un resumen confiable para esta persona.")
 
 
 def search_neighbor(query: str) -> None:
-    """Lanza la búsqueda de un área vecina como si el visitante la hubiera escrito."""
+    """Runs a nearby area's search as if the visitor had typed it."""
     set_idea(query)
     st.session_state["pending_search"] = query
 
@@ -404,7 +404,7 @@ with st.form("finder"):
         height=90,
         max_chars=MAX_QUERY_CHARS,
     )
-    # El aviso va antes del botón: nada sale del servidor sin que el visitante lo haya leído.
+    # The notice comes before the button: nothing leaves the server before the visitor reads it.
     if index_version() is not None and is_configured():
         st.caption(
             "Tu idea pasa por un modelo de lenguaje (Qwen, en Alibaba Cloud) para buscar y, si "
@@ -444,7 +444,7 @@ if idea.strip() != query:
 for kind, message, icon in notices(results):
     (st.warning if kind == "warning" else st.info)(message, icon=icon)
 
-# El chat solo se llama si el visitante lo pide: sin clic, no hay costo.
+# The chat is only called if the visitor asks: no click, no cost.
 if results.semantic and results.uncovered:
     current = (query, index_version())
     asked, neighbors = st.session_state.get("neighbors", ((), []))
@@ -507,8 +507,8 @@ else:
     st.stop()
 
 chart_labels = {**LABELS, "matched": "Obra más afín" if semantic else LABELS["matched"]}
-# Una sola lectura para la gráfica y las tarjetas: load() relee la tabla si su archivo
-# cambia, y con dos lecturas un cambio a media página las haría decir laboratorios distintos.
+# One read for the chart and the cards: load() rereads the table if its file changes,
+# and with two reads a change mid-page could make them name different labs.
 profiles = load("people")
 left, right = st.columns(2, gap="large")
 with left:
@@ -533,9 +533,9 @@ with left:
         show(fig)
 with right:
     st.subheader("Personas afines")
-    # El color es el laboratorio de adscripción, el de la tarjeta de abajo y el del resto de
-    # la app. recommend() trae el de la obra más afín, que en una tesis codirigida puede ser
-    # otro. Sin laboratorio, una etiqueta: Plotly Express omite las barras con color nulo.
+    # The color is the person's home lab, the one on the card below and in the rest of the
+    # app. recommend() brings the closest work's lab, which in a co-directed thesis can be
+    # another. Without a lab, a label: Plotly Express drops bars with a null color.
     home = dict(profiles.select("person", "lab").iter_rows())
     top_people = (
         people.head(5)
@@ -560,8 +560,8 @@ with right:
             labels=chart_labels,
             category_orders={"person": people.head(5)["person"].to_list()},
         )
-        # La leyenda va arriba: abajo se encimaba con el título del eje, y una "y" negativa
-        # no sirve para toda altura, porque es fracción de una gráfica que crece por persona.
+        # The legend goes on top: at the bottom it overlapped the axis title, and a negative "y"
+        # does not work for every height, since it is a fraction of a chart that grows per person.
         fig.update_layout(
             height=45 * top_people.height + 100,
             legend={"orientation": "h", "y": 1.02, "yanchor": "bottom"},
@@ -587,7 +587,7 @@ for start in range(0, len(people_rows), 2):
                 st.text(f"{row['evidence_source']}: {row['evidence_title']}")
                 total = row["evidence_count"]
                 with st.expander(f"Obras afines ({total})", icon=":material/library_books:"):
-                    # Texto plano: un título con * o _ no debe volverse formato.
+                    # Plain text: a title with * or _ must not turn into formatting.
                     st.text("\n".join(f"• {work}" for work in row["related"]))
                     if total > len(row["related"]):
                         st.caption(
@@ -601,8 +601,8 @@ for start in range(0, len(people_rows), 2):
                 key=f"open-{row['person']}",
                 icon=":material/open_in_full:",
             ):
-                # El resumen con IA solo existe con obras afines, es decir, en la búsqueda
-                # semántica; desde la búsqueda por términos, el perfil de siempre.
+                # The AI summary only exists with related works, that is, in the semantic
+                # search; from the term search, the usual profile.
                 fit = (
                     partial(render_fit, query, row["person"], tuple(row["related"]))
                     if semantic

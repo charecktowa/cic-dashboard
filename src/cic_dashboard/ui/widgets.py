@@ -12,22 +12,22 @@ ALL_LABS = "Todos los laboratorios"
 AUTHOR = "Andrea Gutiérrez"
 AUTHOR_URL = "https://github.com/charecktowa"
 REPO_URL = "https://github.com/charecktowa/cic-dashboard"
-# El aviso del sitio del CIC pide citar la fuente completa y su dirección electrónica.
+# The CIC site's notice asks for the full source and its web address to be cited.
 SOURCE = "Centro de Investigación en Computación (CIC) del Instituto Politécnico Nacional"
 SOURCE_URL = "https://www.cic.ipn.mx"
 OPENALEX_URL = "https://openalex.org"
 
 
 def lab_codes(labs: list[str]) -> None:
-    """Desplegable con las siglas de estos laboratorios, para las gráficas que las usan."""
+    """Expander with these labs' acronyms, for the charts that use them."""
     with st.expander("Siglas de los laboratorios", icon=":material/abc:"):
         st.markdown("\n".join(f"- **{lab_code(lab)}**: {lab}" for lab in sorted(labs)))
 
 
 def year_range(years: pl.Series, key: str) -> tuple[int, int]:
-    """Deslizador de años sobre `years`, de inicio en los últimos YEAR_TICKS años.
+    """Year slider over `years`, starting on the last YEAR_TICKS years.
 
-    Con un solo año no hay nada que elegir y no se dibuja.
+    With a single year there is nothing to choose and it is not drawn.
     """
     first, last = int(number(years.min())), int(number(years.max()))
     if first < last:

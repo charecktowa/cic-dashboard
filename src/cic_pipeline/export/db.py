@@ -12,7 +12,7 @@ PG: dict[str, Any] = {
     "host": os.environ.get("POSTGRES_HOST", "localhost"),
     "port": int(os.environ.get("POSTGRES_PORT", "5432")),
     "user": os.environ.get("POSTGRES_USER", "theiss"),
-    # Sin valor por defecto: la contraseña vive en .env, nunca en el código.
+    # No default: the password lives in .env, never in the code.
     "password": os.environ.get("POSTGRES_PASSWORD"),
     "dbname": os.environ.get("POSTGRES_DB", "cic_scrape"),
 }
@@ -45,15 +45,15 @@ def load() -> dict[str, pl.DataFrame]:
 
 
 def read_catalog(conn: psycopg.Connection) -> dict[str, pl.DataFrame]:
-    """Tablas a nivel de registro, leídas con `conn`."""
-    # Algunos nombres repiten el prefijo ("Laboratorio Laboratorio de ...").
+    """Record-level tables, read through `conn`."""
+    # Some names repeat the prefix ("Laboratorio Laboratorio de ...").
     short_lab = pl.col("lab").str.replace(r"^(Laboratorio\s+)+(de\s+|del\s+)?", "")
     labs = query(conn, "SELECT id AS lab_id, name AS lab FROM catalog.laboratory").with_columns(
         lab=short_lab
     )
     lab_name = labs.select("lab_id", "lab")
 
-    # Sin numerar a los homónimos: build() lo hace con las personas que sí aparecen.
+    # Namesakes are not numbered here: build() does it with the people who do appear.
     people = query(
         conn,
         """
@@ -78,8 +78,8 @@ def read_catalog(conn: psycopg.Connection) -> dict[str, pl.DataFrame]:
     ).with_columns(pl.col("level").replace_strict(LEVELS, default=None))
     theses = theses.join(lab_name, on="lab_id", how="left")
 
-    # Una fila por (tesis, persona) con su rol más fuerte: la lista del comité
-    # en la página de la tesis también nombra a los directores.
+    # One row per (thesis, person) with their strongest role: the committee list on
+    # the thesis page also names the directors.
     participations = query(
         conn,
         """

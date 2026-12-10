@@ -1,34 +1,34 @@
 name: CI
 
 on:
-  # Las ramas se revisan en su pull request; main otra vez después de cada merge.
+  # Branches are checked in their pull request; main again after every merge.
   push:
     branches: [main]
   pull_request:
-  # "Run workflow" en Actions: reconstruye main con la imagen base más reciente (parches de
-  # Python y Debian) y la despliega, también con tu aprobación.
+  # "Run workflow" in Actions: rebuilds main on the latest base image (Python and Debian
+  # patches) and deploys it, also with your approval.
   workflow_dispatch:
 
-# En un PR, un push más nuevo cancela la ejecución en curso. En main cada ejecución va en su
-# propio grupo: un despliegue que espera tu aprobación no detiene el CI del siguiente merge.
-# Los despliegues se ordenan aparte, en el grupo deploy-production del job deploy.
+# In a PR, a newer push cancels the running run. On main each run gets its own group:
+# a deploy waiting for your approval does not hold up the next merge's CI.
+# Deploys are ordered separately, in the deploy job's deploy-production group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Mínimo privilegio: los jobs solo leen el repositorio; publish pide además escribir en
-# GHCR, y deploy no pide nada.
+# Least privilege: jobs only read the repository; publish also asks to write to
+# GHCR, and deploy asks for nothing.
 permissions:
   contents: read
 
 jobs:
   quality:
     runs-on: ubuntu-latest
-    # Tarda menos de un minuto; un runner atorado falla aquí y no a las 6 horas por omisión.
+    # It takes under a minute; a stuck runner fails here, not after the default 6 hours.
     timeout-minutes: 10
     steps:
       - name: Checkout
-        # Fijada a un commit y no a una etiqueta: una etiqueta se puede mover.
+        # Pinned to a commit, not a tag: a tag can move.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -41,8 +41,8 @@ jobs:
       - name: Check the lockfile is current
         run: uv lock --check
 
-      # El grupo export trae psycopg: las pruebas usan las funciones de cic_pipeline/export/.
-      # --no-build: solo wheels, ningún sdist corre su script de build en el runner.
+      # The export group brings psycopg: the tests use cic_pipeline/export/'s functions.
+      # --no-build: wheels only, so no sdist runs its build script on the runner.
       - name: Install dependencies
         run: uv sync --frozen --all-groups --no-build
 
@@ -58,12 +58,12 @@ jobs:
       - name: Bandit
         run: uv run --no-sync --no-build bandit -r . -x ./.venv,./tests -c pyproject.toml
 
-      # Sin base de datos ni data/: las pruebas inventan un catálogo y lo pasan
-      # por export.build(), el mismo camino que siguen los datos reales.
+      # No database and no data/: the tests make up a catalog and pass it
+      # through export.build(), the same path the real data follows.
       - name: Tests
         run: uv run --no-sync --no-build pytest
 
-  # La imagen debe construirse sola, sin los paquetes de la máquina.
+  # The image must build on its own, without the machine's packages.
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -76,7 +76,7 @@ jobs:
       - name: Build image
         run: docker build -t cic-dashboard:ci .
 
-  # Solo main, y solo si pasó todo lo anterior: un PR nunca publica ni despliega.
+  # Only main, and only if everything above passed: a PR never publishes or deploys.
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [quality, docker]
@@ -84,7 +84,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      packages: write # Publicar la imagen en ghcr.io; ningún otro job lo tiene.
+      packages: write # Publish the image to ghcr.io; no other job has this.
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     env:
@@ -95,14 +95,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # Sin acciones de terceros: solo la CLI de docker que ya trae el runner.
+      # No third-party actions: only the docker CLI the runner already has.
       - name: Log in to GHCR
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 
-      # source liga la imagen al repositorio; revision, al commit de main.
+      # source links the image to the repository; revision, to the main commit.
       - name: Build and push
         id: push
         run: |
@@ -115,41 +115,41 @@ jobs:
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
           echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
 
-      # El token de docker login queda en el disco del runner; se borra al terminar.
+      # docker login's token stays on the runner's disk; it is removed at the end.
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
 
-  # Se despliega el digest recién publicado, no una etiqueta que pudiera moverse.
+  # The digest just published is deployed, not a tag that could move.
   deploy:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Los secretos del VPS solo existen en este environment: solo acepta main y espera la
-    # aprobación de quien lo administra antes de correr.
+    # The VPS secrets exist only in this environment: it only accepts main and waits for
+    # its administrator's approval before running.
     environment: production
     permissions: {}
-    # Nunca dos despliegues a la vez, y uno empezado no se cancela a medias.
+    # Never two deploys at once, and one that started is not cancelled halfway.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
     steps:
-      # Las ejecuciones de main corren en paralelo y la fila no respeta el orden de los
-      # commits: sin esto, un merge viejo (o el reintento de uno) podría desplegarse encima de
-      # uno nuevo. Siempre, sin excepciones: volver atrás se hace a mano con tu llave (ver
-      # deploy/README.md). git ls-remote no necesita token: el repositorio es público.
+      # Runs on main go in parallel and the queue does not follow commit order: without
+      # this, an old merge (or a retry of one) could deploy on top of a newer one. Always,
+      # no exceptions: going back is done by hand with your key (see
+      # deploy/README.md). git ls-remote needs no token: the repository is public.
       - name: Deploy only the newest main
         run: |
           head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)"
           if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::error::main ya va en ${head:0:7}; se despliega esa ejecución, no esta (${GITHUB_SHA:0:7})."
+            echo "::error::main is already at ${head:0:7}; that run deploys, not this one (${GITHUB_SHA:0:7})."
             exit 1
           fi
 
-      # La llave solo puede correr deploy.sh (authorized_keys lo fuerza), y ese script solo
-      # acepta un digest. La huella del servidor viene de un secreto: una desconocida corta
-      # la conexión. Si la imagen nueva no queda sana, deploy.sh vuelve a la anterior y este
-      # paso falla.
+      # The key can only run deploy.sh (authorized_keys forces it), and that script only
+      # accepts a digest. The server's fingerprint comes from a secret: an unknown one cuts
+      # the connection. If the new image is not healthy, deploy.sh goes back to the previous
+      # one and this step fails.
       - name: Deploy over SSH
         env:
           DIGEST: ${{ needs.publish.outputs.digest }}

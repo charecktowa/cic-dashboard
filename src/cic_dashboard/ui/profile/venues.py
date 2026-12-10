@@ -7,12 +7,12 @@ from cic_dashboard.snapshot.store import load_optional
 from cic_dashboard.ui.charts import show_openalex_venues, show_venues
 from cic_dashboard.ui.widgets import OPENALEX_URL
 
-# Revistas y congresos que se listan en "Dónde publica".
+# Journals and conferences listed in "Dónde publica".
 VENUES_SHOWN = 15
 
 
 def render_venues(person: str) -> None:
-    """Dónde publica, según el catálogo del CIC y según OpenAlex."""
+    """Where they publish, according to the CIC catalog and to OpenAlex."""
     st.markdown("**Según el catálogo del CIC**")
     render_catalog_venues(person)
     st.markdown("**Según OpenAlex**")
@@ -20,7 +20,7 @@ def render_venues(person: str) -> None:
 
 
 def render_catalog_venues(person: str) -> None:
-    """Las revistas y congresos donde más publica, según el catálogo del CIC."""
+    """The journals and conferences where they publish most, according to the CIC catalog."""
     venues = load_optional("person_venues")
     if venues is None:
         st.caption("Esta instantánea de datos todavía no incluye las revistas de cada persona.")
@@ -36,7 +36,7 @@ def render_catalog_venues(person: str) -> None:
 
 
 def render_openalex_venues(person: str) -> None:
-    """Las revistas y congresos con más de sus trabajos en OpenAlex."""
+    """The journals and conferences with most of their works in OpenAlex."""
     venues = load_optional("openalex_venues")
     shown = (
         show_openalex_venues(venues.filter(pl.col("person") == person), VENUES_SHOWN)

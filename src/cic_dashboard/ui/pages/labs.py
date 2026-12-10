@@ -21,7 +21,7 @@ outputs = load("outputs_by_year")
 signature = load("signature")
 people = load("people")
 snii = load_optional("snii")
-# Del más alto al más bajo, para leer primero lo que más pesa.
+# Highest to lowest, so what weighs most is read first.
 SNII_ORDER = ["Emérito", "Nivel III", "Nivel II", "Nivel I", "Candidato"]
 
 LAB_METRICS = [
@@ -35,9 +35,9 @@ LAB_METRICS = [
 
 
 def snii_summary(members: list[str]) -> str | None:
-    """Cuántas personas del laboratorio están en el SNII y en qué niveles, sin nombrarlas.
+    """How many people in the lab are in the SNII and at which levels, without naming them.
 
-    None si no hay padrón o nadie del laboratorio coincide con él.
+    None if there is no roster or nobody in the lab matches it.
     """
     if snii is None:
         return None
@@ -77,8 +77,8 @@ fig = px.bar(
     orientation="h",
     color="lab",
     color_discrete_map=lab_colors(),
-    # Un color por laboratorio parte las barras en series: sin esto Plotly las
-    # ordenaría por serie y no por el ranking.
+    # One color per lab splits the bars into series: without this Plotly would
+    # order them by series, not by the ranking.
     category_orders={"lab": ranked["lab"].to_list()},
     hover_data={
         "lab": False,
@@ -171,7 +171,7 @@ with tab_people:
             y="person",
             facet_col="what",
             orientation="h",
-            # Un color por persona: sus dos barras, en filas alineadas, se leen como suyas.
+            # One color per person: their two bars, on aligned rows, read as theirs.
             color="person",
             color_discrete_map=person_colors(members["person"].to_list()),
             labels={**LABELS, "n": "", "what": ""},

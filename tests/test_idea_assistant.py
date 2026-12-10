@@ -1,4 +1,4 @@
-"""Las ayudas del chat se verifican contra el catálogo antes de mostrarse."""
+"""The chat helpers are checked against the catalog before they are shown."""
 
 from typing import Any
 
@@ -14,7 +14,7 @@ CORPUS = Corpus.of(
 
 
 class Chat:
-    """Un chat falso: responde `answer` y anota lo que se le preguntó."""
+    """A fake chat: answers `answer` and records what it was asked."""
 
     def __init__(self, answer: dict[str, Any]) -> None:
         self.answer = answer
@@ -30,17 +30,17 @@ def test_neighbor_areas_keep_only_what_the_catalog_covers() -> None:
         {
             "sugerencias": [
                 {"tema": "Imágenes médicas", "busqueda": "segmentación de imágenes médicas"},
-                # El catálogo no tiene trabajos de esto: no se sugiere.
+                # The catalog has no works on this: not suggested.
                 {"tema": "Prótesis dentales", "busqueda": "diseño de prótesis dentales"},
                 {"tema": "Radiografías", "busqueda": "clasificación de radiografías"},
-                # Repite la palabra sin trabajos: tampoco.
+                # It repeats the word without works: not either.
                 {
                     "tema": "Odontología",
                     "busqueda": "segmentación de imágenes médicas en odontología",
                 },
-                # Solo palabras sueltas comunes, ningún par con títulos: tampoco.
+                # Only common single words, no pair with titles: not either.
                 {"tema": "Análisis", "busqueda": "clasificación con redes y segmentación"},
-                # La búsqueda tiene trabajos, pero la etiqueta promete algo que no: tampoco.
+                # The query has works, but the label promises something that does not: not either.
                 {"tema": "Imágenes dentales", "busqueda": "segmentación de imágenes médicas"},
                 {"tema": "De la", "busqueda": "segmentación de imágenes médicas"},
             ]
@@ -87,7 +87,7 @@ def test_advisor_summary_cites_the_given_works_by_number() -> None:
     summary = assistant.advisor_summary(chat, "diagnóstico dental", "Persona 1", WORKS)
     assert summary == assistant.Summary(text, 2)
     ((instructions, prompt),) = chat.asked
-    # Las obras van numeradas desde 1, en el orden en que se muestran.
+    # Works are numbered from 1, in the order they are shown.
     assert "[1] Tesis · Segmentación de radiografías" in prompt
     assert "[2] Artículo · Clasificación de imágenes (2024)" in prompt
     assert "3 a 5 oraciones" in instructions
@@ -96,17 +96,17 @@ def test_advisor_summary_cites_the_given_works_by_number() -> None:
 @pytest.mark.parametrize(
     "answer",
     [
-        # Cita una obra que no está en la lista.
+        # It cites a work that is not on the list.
         {"resumen": "Trabaja imágenes [3].", "obra": 1},
         # No cita ninguna.
         {"resumen": "Trabaja imágenes médicas.", "obra": 1},
-        # Una cita válida no salva a otra con otro formato.
+        # A valid citation does not save another with a different format.
         {"resumen": "Trabaja imágenes [1] y radiografías [2, 99].", "obra": 1},
         {"resumen": "Trabaja imágenes [1] y radiografías [1-3].", "obra": 1},
         {"resumen": "Trabaja imágenes [1] y radiografías [obra 2].", "obra": 1},
-        # Otras cifras Unicode tampoco: la lista se numera con 1, 2, 3.
+        # Other Unicode digits neither: the list is numbered 1, 2, 3.
         {"resumen": "Trabaja imágenes [1] y radiografías [٢].", "obra": 1},
-        # La obra elegida no existe, o no es un número.
+        # The chosen work does not exist, or is not a number.
         {"resumen": "Trabaja imágenes [1].", "obra": 5},
         {"resumen": "Trabaja imágenes [1].", "obra": "1"},
         {"resumen": "Trabaja imágenes [1].", "obra": True},

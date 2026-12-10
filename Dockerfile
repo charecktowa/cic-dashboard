@@ -10,17 +10,17 @@ ENV UV_COMPILE_BYTECODE=1 \
 RUN useradd --create-home --uid 1000 app
 WORKDIR /app
 
-# Solo las dependencias de la app: el grupo export (psycopg) se queda fuera.
-# --no-build: solo wheels, ningún sdist corre su script de build en la imagen.
+# Only the app's dependencies: the export group (psycopg) stays out.
+# --no-build: wheels only, so no sdist runs its build script in the image.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-build
 
 COPY .streamlit ./.streamlit
-# Solo el paquete de la app: src/cic_pipeline (export, OpenAlex, SNII) corre en tu máquina.
+# Only the app package: src/cic_pipeline (export, OpenAlex, SNII) runs on your machine.
 COPY src/cic_dashboard ./src/cic_dashboard
 
 USER app
-# Sin instalar el proyecto: el paquete se importa desde src/.
+# The project is not installed: the package is imported from src/.
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH=/app/src
 EXPOSE 8501

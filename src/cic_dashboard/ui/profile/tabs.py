@@ -28,12 +28,12 @@ WORK_COLORS = {
     "Comités tutoriales": ORANGE,
     "Proyectos": PURPLE,
 }
-# Proyectos a la vista en la pestaña "Proyectos"; el resto, en un desplegable.
+# Projects visible in the "Proyectos" tab; the rest go in an expander.
 PROJECTS_SHOWN = 10
 
 
 def render_overview(person: str, profile: dict) -> None:
-    """A qué dedica su trabajo, sus tesis por nivel y rol, y sus publicaciones del CIC."""
+    """What their work is about, their theses by level and role, and their CIC publications."""
     left, right = st.columns(2, gap="large")
     with left:
         st.markdown("**¿A qué dedica su trabajo?**")
@@ -67,9 +67,9 @@ def render_overview(person: str, profile: dict) -> None:
         if mix.is_empty():
             st.caption("Sin tesis en el catálogo.")
         else:
-            # Los niveles en el mismo orden para todas las personas, como en Asesores; si
-            # no, el primero sería el de la primera fila. La leyenda va arriba: abajo se
-            # encimaba con el título «Nivel».
+            # Levels in the same order for everyone, as in Asesores; otherwise the first
+            # would be the first row's. The legend goes on top: at the bottom it
+            # overlapped the «Nivel» title.
             levels = sorted(load("advisor_roles")["level"].unique())
             fig = px.bar(
                 mix,
@@ -88,7 +88,7 @@ def render_overview(person: str, profile: dict) -> None:
 
 
 def render_by_year(person: str, per_year: pl.DataFrame) -> None:
-    """Artículos y congresos por año, con el deslizador de años."""
+    """Articles and conference papers per year, with the year slider."""
     if per_year.is_empty():
         st.caption("Sin artículos ni congresos con año en el catálogo.")
     else:
@@ -113,7 +113,7 @@ def render_by_year(person: str, per_year: pl.DataFrame) -> None:
 
 
 def render_theses(person: str) -> None:
-    """Las tesis en que participa, por rol, con sus directores y su comité."""
+    """The theses they take part in, by role, with their directors and committee."""
     theses = load_optional("thesis_titles")
     if theses is None:
         st.caption("Esta instantánea de datos todavía no incluye los títulos de tesis.")
@@ -139,7 +139,7 @@ def render_theses(person: str) -> None:
 
 
 def render_projects(person: str) -> None:
-    """Los proyectos de investigación de una persona, los más recientes primero."""
+    """A person's research projects, most recent first."""
     projects = load_optional("project_titles")
     if projects is None:
         st.caption("Esta instantánea de datos todavía no incluye los títulos de proyectos.")
@@ -159,7 +159,7 @@ def render_projects(person: str) -> None:
 
 
 def render_topics(person: str) -> None:
-    """Sus temas característicos y con quién coincide en tesis."""
+    """Their distinctive topics and who they share theses with."""
     left, right = st.columns(2, gap="large")
     with left:
         st.markdown("**Temas característicos**")
@@ -188,7 +188,7 @@ def render_topics(person: str) -> None:
 
 
 def render_catalog_titles(person: str) -> None:
-    """Las 5 publicaciones más recientes del catálogo del CIC y, desplegables, hasta 30."""
+    """The 5 most recent publications in the CIC catalog and, in an expander, up to 30."""
     titles = load_optional("output_titles")
     works = (
         titles.filter(pl.col("person") == person).sort("year", descending=True, nulls_last=True)
