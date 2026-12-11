@@ -414,6 +414,12 @@ with st.form("finder"):
         )
     submitted = st.form_submit_button("Buscar afinidades", type="primary", icon=":material/search:")
 
+# The box's text outlives the box. Streamlit forgets a widget's state when its page is not
+# shown, and `value` only counts when the box is created: without this, coming back to the
+# page brought back the last example (or nothing) while the results were for what the
+# visitor typed, and Buscar then searched that. With a key, `value` never resets a live box.
+st.session_state["idea_text"] = idea
+
 if submitted:
     if not idea.strip():
         st.info("Escribe tu idea o elige un ejemplo antes de buscar.", icon=":material/edit:")

@@ -1416,6 +1416,26 @@ def test_an_example_fills_the_idea_box() -> None:
 
 
 @pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("example", [None, "Robots"])
+def test_the_idea_box_keeps_the_last_search_after_leaving_the_page(example: str | None) -> None:
+    # Streamlit forgets a widget's state when its page is not shown. The box came back with
+    # the last example (or empty) while the results were for what the visitor typed, and
+    # Buscar then searched that, or with an empty box hid the results.
+    app = open_page("encuentra")
+    if example:
+        app.pills(key="example").set_value(example).run()
+    search_finder(app, "redes neuronales")
+    app.switch_page("ui/pages/labs.py").run()
+    app.switch_page("ui/pages/finder.py").run()
+    assert not app.exception, app.exception
+    assert app.text_area[0].value == "redes neuronales"
+    assert "Laboratorios afines" in [s.value for s in app.subheader]
+    # Searching again from here searches the same idea, not an old one.
+    next(b for b in app.form_submit_button if b.label == "Buscar afinidades").click().run()
+    assert app.session_state["results"].query == "redes neuronales"
+
+
+@pytest.mark.usefixtures("tables")
 def test_ai_helpers_do_not_take_search_slots(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
