@@ -13,7 +13,7 @@ import polars as pl
 
 from cic_dashboard.llm.dashscope import DIMENSION, MAX_BATCH_SIZE, MODEL, DashScopeClient
 from cic_pipeline.storage import publish, snapshot_lock
-from cic_pipeline.title_documents import DATA, collect_title_documents
+from cic_pipeline.title_documents import DATA, DOCUMENT_ORDER, collect_title_documents
 
 OUTPUT_NAME = "title_embeddings.parquet"
 # Vectors already paid for in a run that did not finish. Hidden: the app never reads it,
@@ -191,7 +191,7 @@ def _build(data_dir: Path, embed_batch: EmbeddingBatch | None) -> pl.DataFrame:
         generation=pl.lit(
             meta["generation"][0] if "generation" in meta.columns else None, dtype=pl.String
         ),
-    ).sort(["title_id", "source", "year", "level", "person", "role"], nulls_last=True)
+    ).sort(DOCUMENT_ORDER, nulls_last=True)
 
     publish({OUTPUT_NAME.removesuffix(".parquet"): embedded}, data_dir)
     checkpoint_path.unlink(missing_ok=True)

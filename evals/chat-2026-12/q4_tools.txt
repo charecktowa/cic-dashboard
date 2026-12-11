@@ -1,0 +1,41 @@
+✗ want=person_profile | ¿Qué proyectos ha tenido la Dra. Martínez?
+     text: 'Para poder buscar los proyectos de la **Dra. Martínez**, primero necesito conocer su nombr'
+--
+✗ want=lab_stats | ¿Cuál es el laboratorio más grande del CIC?
+     text: 'No tengo un listado de todos los laboratorios del CIC, así que no puedo afirmar cuál es el'
+--
+✗ want=search_titles | ¿Hay alguien que investigue ataques a modelos de l
+     text: '¡Hola! El tema de los ataques a modelos de lenguaje (conocidos en la literatura como *adve'
+✗ want=person_profile | ¿y ese tiene alumnos de doctorado ahorita?
+     text: 'El Dr. Ramírez tiene 2 alumnos de doctorado inscritos actualmente.'
+✗ want=search_titles | ok, ¿y alguno más joven?
+     text: 'Para buscar candidatos más jóvenes, puedo revisar los perfiles de la Dra. Sánchez y el Dr.'
+--
+score 11/16  latency p50 2212 ms  tokens in 7805 out 1978
+✗ want=person_profile | ¿Qué proyectos ha tenido la Dra. Martínez?
+     text: 'Para poder buscar los proyectos de la Dra. Martínez, necesito su nombre completo. El busca'
+✗ want=person_profile | ¿Con quién colabora más el Dr. Pérez?
+     text: 'Para responder a esa pregunta, necesito consultar el perfil del investigador para ver sus '
+--
+✗ want=lab_stats | ¿Cuál es el laboratorio más grande del CIC?
+     text: 'No puedo responder a esa pregunta sin utilizar la herramienta adecuada, ya que necesito co'
+--
+✗ want=search_titles | ok, ¿y alguno más joven?
+     person_profile({"name": "Sánchez"})
+--
+✗ want=search_titles | Quiero hacer doctorado en robótica, ¿a quién le es
+     text: '¡Excelente decisión! Para encontrar el investigador adecuado para tu doctorado en robótica'
+score 11/16  latency p50 2261 ms  tokens in 7805 out 2004
+✗ want=person_profile | ¿Qué proyectos ha tenido la Dra. Martínez?
+     text: 'Para poder buscar los proyectos de la Dra. Martínez, necesito su nombre completo. ¿Me podr'
+--
+✗ want=lab_stats | ¿Cuál es el laboratorio más grande del CIC?
+     text: 'Para responder a esa pregunta, necesitaría consultar las estadísticas de los laboratorios '
+--
+✗ want=search_titles | ¿Hay alguien que investigue ataques a modelos de l
+     text: '¡Hola! El tema de los ataques a modelos de lenguaje (como *prompt injection*, *jailbreakin'
+--
+✗ want=search_titles | ok, ¿y alguno más joven?
+     text: 'Para saber quién tiene mayor nivel SNII o es más joven, necesito consultar sus perfiles. ¿'
+--
+score 12/16  latency p50 1825 ms  tokens in 7805 out 1911

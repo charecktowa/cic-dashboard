@@ -104,3 +104,47 @@ def _write_tables(
         ("people", people),
     ):
         frame.write_parquet(data_dir / f"{name}.parquet")
+
+
+def test_documents_come_out_in_one_order_only(tmp_path: Path) -> None:
+    # Three spellings of one title share a title_id, and one spelling is in two labs; before
+    # the full sort they tied and came out in whatever order unique() left them.
+    titles = ["Redes  Neuronales", "redes neuronales", "REDES NEURONALES", "redes neuronales"]
+    _write_tables(
+        tmp_path,
+        thesis_titles=pl.DataFrame(
+            {
+                "title": titles,
+                "level": ["Maestría"] * 4,
+                "lab": ["Lab B", "Lab Z", "Lab C", "Lab A"],
+                "director_1": ["Advisor A"] * 4,
+                "director_2": [None] * 4,
+                "committee": [[], [], [], []],
+                "others": [0] * 4,
+            },
+            schema_overrides={"director_2": pl.String, "committee": pl.List(pl.String)},
+        ),
+        output_titles=pl.DataFrame(
+            schema={"person": pl.String, "title": pl.String, "year": pl.Int64, "kind": pl.String}
+        ),
+        project_titles=pl.DataFrame(
+            schema={
+                "person": pl.String,
+                "title": pl.String,
+                "years": pl.List(pl.Int64),
+                "role": pl.String,
+            }
+        ),
+        people=pl.DataFrame({"person": ["Advisor A"], "lab": ["Lab A"]}),
+    )
+    # Same title_id, source, level, person and role: the title breaks the tie, then the lab
+    # (the last two rows share the title exactly). unique() shuffles ties at random, so one
+    # call can pass by luck with a key missing; twenty calls almost never do.
+    expected = [
+        ("REDES NEURONALES", "Lab C"),
+        ("Redes  Neuronales", "Lab B"),
+        ("redes neuronales", "Lab A"),
+        ("redes neuronales", "Lab Z"),
+    ]
+    for _ in range(20):
+        assert collect_title_documents(tmp_path).select("title", "lab").rows() == expected

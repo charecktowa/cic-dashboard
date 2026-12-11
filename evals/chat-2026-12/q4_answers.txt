@@ -1,0 +1,96 @@
+
+### qwen4-35b-a3b | ¿Quién trabaja en segmentación de imágenes médicas? | 8 results | 2245 ms
+{'cites': 6, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 87}
+**Juan Humberto Sossa Azuela** tiene publicaciones en congresos sobre segmentación aplicada a imágenes médicas, como segmentación de arterias y venas retinianas [1][8] y segmentación semántica de tumores mamarios en ultrasonido [2].
+
+**Edgardo Manuel Felipe Riverón** trabaja en identificación y segmentación de hiperintensidades de sustancia blanca en imágenes de resonancia magnética [5], así como en métodos de segmentación de color evaluados con imágenes sintéticas [7].
+
+**Jesús Alberto Martínez Castro** también aparece vinculado al artículo sobre identificación automática y segmentación de hiperintensidades de sustancia blanca en resonancia magnética [6].
+
+### qwen4-35b-a3b | Busco asesor para una tesis de maestría sobre detección de m | 16 results | 2818 ms
+{'cites': 11, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 119}
+**Asesores disponibles para tesis de maestría en detección de malware o intrusiones:**
+
+El **laboratorio Ciberseguridad** del CIC cuenta con los asesores más directamente relacionados:
+
+- **Raúl Acosta Bermejo**: ha dirigido tesis sobre detección evolutiva de malware [4], generación de malware con LLMs [5], ataques a *federated learning* para detección de malware [3] y conjuntos de datos de intrusiones [6].
+- **Eleazar Aguirre Anaya**: ha dirigido tesis sobre evaluación de intrusiones persistentes [7][8], generación de malware [1] y conjuntos de datos SYNDRA de intrusiones multietapa [6].
+
+Ambos comparten dirección en varias tesis [1][4][6]. Para temas de intrusiones, Eleazar Aguirre Anaya tiene mayor trayectoria; para detección de malware, Raúl Acosta Bermejo es la opción principal. Te sugiero contactarles para consultar disponibilidad.
+
+### qwen4-35b-a3b | Quiero hacer doctorado en robótica, ¿con quién me conviene h | 17 results | 3042 ms
+{'cites': 12, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 113}
+Basándome en los resultados, estos asesores muestran actividad reciente en robótica:
+
+- **Juan Humberto Sossa Azuela**: dirige múltiples tesis en robótica [1][2][3][5][8] y tiene un artículo de 2026 sobre robots inteligentes [11].
+- **Carlos Fernando Aguilar Ibáñez**: dirige tesis sobre control de humanoides [7] y publicó sobre robots cartesianos en 2024 [15].
+- **Jesús Yaljá Montiel Pérez**: co-dirige tesis [3] y publicó sobre teleoperación de robots humanoides en 2024 [16].
+- **Rolando Quintero Téllez** y **Ana María Magdalena Saldaña Pérez**: coautores en robótica quirúrgica autónoma (2026) [9][13].
+
+Te sugiero contactar directamente a **Juan Humberto Sossa Azuela**, quien presenta mayor volumen de dirección en robótica. Para confirming disponibilidad para doctorado, acude al CIC directamente.
+
+### qwen4-35b-a3b | ¿Quién hace procesamiento de lenguaje natural? | 16 results | 2222 ms
+{'cites': 19, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 92}
+Varios investigadores del CIC trabajan en **Procesamiento de Lenguaje Natural**:
+
+- **Grigori Sidorov** [2][5][11][13]
+- **Alexander Gelbukh** [5][10]
+- **Ildar Batyrshin** [6][8][12]
+- **Francisco Hiram Calvo Castro** [1][7][9][15]
+
+Del laboratorio **Ciencias Cognitivas Computacionales** destacan:
+
+- **José Eduardo Valdez Rodriguez** [3][4]
+- **Edgardo Manuel Felipe Riverón** [1]
+
+Otros autores con publicaciones en el área son **Ana María Magdalena Saldaña Pérez** [14], **José Giovanni Guzmán Lugo** [16] y **Ponciano Jorge Escamilla Ambrosio** [2].
+
+Si buscas un tema específico dentro de PLN (por ejemplo, análisis de sentimientos o lenguas de bajos recursos), puedo orientarte mejor.
+
+### qwen4-35b-a3b | ¿Hay alguien en el CIC trabajando con blockchain? | 10 results | 3113 ms
+{'cites': 12, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 146}
+**Sí**, en el CIC hay varios investigadores con trabajo activo en blockchain:
+
+- **Gina Gallegos García** es la más activa en estos resultados: participa en tesis de maestría [1][2], artículos sobre protocolos criptográficos de consenso en blockchain para IoT [5][6] y esquemas de firma umbral [8], además de congresos sobre urnas digitales basadas en blockchain [9]. Pertenece al laboratorio de Ciberseguridad.
+- **Moisés Salinas Rosales** co-dirige una tesis sobre esquemas de firma umbral ciega para transacciones en blockchain [1] y co-autoriza un artículo sobre este tema [10].
+- **Mario Eduardo Rivero Ángeles** co-dirige una tesis sobre transmisión de datos en blockchain para monitoreo de salud [2].
+- **Grigori Sidorov** y **José Luis Oropeza Rodríguez** tienen un artículo de 2026 sobre seguridad, privacidad y escalabilidad en sistemas IoT habilitados por blockchain [3][4].
+- **Eleazar Aguirre Anaya** presentó en congreso una urna digital electoral basada en blockchain [7].
+
+### qwen4-35b-a3b | ¿Quién trabaja en agricultura de precisión con drones? | 12 results | 2948 ms
+{'cites': 6, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 134}
+**Resultado parcial.** Ninguno de los resultados cubre exactamente *agricultura de precisión con drones* como tema unificado, pero hay dos frentes relacionados:
+
+- **Drones:** Mario Eduardo Rivero Ángeles dirige una tesis doctoral sobre *redes celulares asistidas por drones* con aprendizaje de máquina [1]. Juan Humberto Sossa Azuela participa en tesis sobre visión para navegación autónoma de dron de ala fija [4] y estabilización de posición de dron [3]. Carlos Fernando Aguilar Ibáñez tiene un artículo sobre drones dirigido a científicos y makers [10].
+
+- **Agricultura + machine learning:** Antonio Alarcón Paredes y Cornelio Yáñez Márquez coautoraron un artículo de 2025 sobre clasificadores de ML aplicados a conjuntos de datos agrícolas [5][6], aunque no se menciona uso de drones.
+
+Para una búsqueda más precisa, sugiere reformular la consulta incluyendo términos como "teledetección agrícola" o "agricultura inteligente".
+
+### qwen4-35b-a3b | ¿Quién investiga bioinformática de proteínas? | 11 results | 2827 ms
+{'cites': 9, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 121}
+**Investigadores del CIC con líneas en bioinformática de proteínas:**
+
+- **Cornelio Yáñez Márquez** (laboratorio Cómputo Inteligente): dirige varias tesis sobre clasificación de estructuras proteicas, modelos asociativos aplicados a bioinformática, predicción de interacciones proteína-proteína y sistemas predictores de estructuras secundarias [1][3][5][6].
+- **Jesús Alberto Martínez Castro** (Simulación y Modelado): tesis doctoral sobre simulación de interacciones proteína-proteína con *Density Functional Theory* [2] y ponencia sobre detección de *hot spots* en interfaces proteína-proteína [9].
+- **Rene Luna García** (Inteligencia Artificial): tesis sobre evaluación de energía potencial para proteínas en GPU [4].
+- **Juan Carlos Chimal Eguía** (Ciencias Matemáticas y Computacionales): tesis sobre simulación computacional para detección de la proteína hemaglutinina [7].
+- **José Luis Oropeza Rodríguez**: artículo reciente sobre predicción de interacciones ligando-proteína [8].
+
+### qwen4-35b-a3b | Compara a Grigori Sidorov y Francisco Hiram Calvo Castro com | 12 results | 3566 ms
+{'cites': 20, 'bad_cites': [], 'names_not_in_ctx': [], 'urls': [], 'words': 126}
+## Comparación como posibles asesores de doctorado
+
+**Tesis dirigidas a nivel doctorado:** Sidorov ha dirigido **109 tesis de doctorado**, frente a **51** de Calvo Castro [1][7]. Ambos tienen amplia experiencia directiva (250 y 183 tesis en total, respectivamente) [1][7].
+
+**Producción académica general:** Sidorov registra 231 artículos y 202 congresos; Calvo Castro, 147 artículos y 85 congresos [1][7].
+
+**Proyectos:** Sidorov tiene 42 proyectos; Calvo, 33 [1][7].
+
+**Trayectoria:** Sidorov está activo desde **1989**; Calvo desde **2002** [1][7].
+
+**Áreas temáticas recientes:**
+- **Sidorov**: PLN, detección de ciberataques, noticias falsas, embeddings, ideación suicida, detección de sobredosis en textos [2][3][4][5][6].
+- **Calvo Castro**: visión por computadora, generaciónde noticias con LLMs, interpretabilidad, clasificación médica en mamogramas [8][9][10][11][12].
+
+Ambos son candidatos viables. La elección dependerá de la afinidad temática del proyecto de doctorado.
