@@ -60,7 +60,7 @@ jobs:
         run: uv run --no-sync --no-build lint-imports
 
       - name: Bandit
-        run: uv run --no-sync --no-build bandit -r . -x ./.venv,./tests -c pyproject.toml
+        run: uv run --no-sync --no-build bandit -r . -x ./.venv,./tests,./evals -c pyproject.toml
 
       # No database and no data/: the tests make up a catalog and pass it
       # through export.build(), the same path the real data follows.

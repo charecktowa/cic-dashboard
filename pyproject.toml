@@ -48,6 +48,8 @@ export = [
 
 [tool.ruff]
 line-length = 100
+# evals/ holds one-off test scripts kept as a record (see its README), not maintained code.
+extend-exclude = ["evals"]
 target-version = "py313"
 
 [tool.ruff.lint]
@@ -61,7 +63,7 @@ known-first-party = ["cic_dashboard", "cic_pipeline"]
 python_version = "3.13"
 ignore_missing_imports = true
 warn_unused_ignores = true
-exclude = ["^\\.venv/", "^\\.claude/"]
+exclude = ["^\\.venv/", "^\\.claude/", "^evals/"]
 mypy_path = "src"
 explicit_package_bases = true
 
@@ -71,7 +73,7 @@ module = ["cic_dashboard.*", "cic_pipeline.*"]
 ignore_missing_imports = false
 
 [tool.bandit]
-exclude_dirs = ["tests", ".venv"]
+exclude_dirs = ["tests", ".venv", "evals"]
 
 [tool.pytest]
 minversion = "9.0"

@@ -104,3 +104,44 @@ def _write_tables(
         ("people", people),
     ):
         frame.write_parquet(data_dir / f"{name}.parquet")
+
+
+def test_documents_come_out_in_one_order_only(tmp_path: Path) -> None:
+    # Two spellings of one title share a title_id; before the full sort they tied and came
+    # out in whatever order unique() left them, which changed between runs.
+    spellings = ["Redes  Neuronales", "redes neuronales", "REDES NEURONALES"]
+    _write_tables(
+        tmp_path,
+        thesis_titles=pl.DataFrame(
+            {
+                "title": spellings,
+                "level": ["Maestría"] * 3,
+                "lab": ["Lab B", "Lab A", "Lab C"],
+                "director_1": ["Advisor A"] * 3,
+                "director_2": [None] * 3,
+                "committee": [[], [], []],
+                "others": [0] * 3,
+            },
+            schema_overrides={"director_2": pl.String, "committee": pl.List(pl.String)},
+        ),
+        output_titles=pl.DataFrame(
+            schema={"person": pl.String, "title": pl.String, "year": pl.Int64, "kind": pl.String}
+        ),
+        project_titles=pl.DataFrame(
+            schema={
+                "person": pl.String,
+                "title": pl.String,
+                "years": pl.List(pl.Int64),
+                "role": pl.String,
+            }
+        ),
+        people=pl.DataFrame({"person": ["Advisor A"], "lab": ["Lab A"]}),
+    )
+    documents = collect_title_documents(tmp_path)
+    # Same title_id, source, level, person and role: the title, then the lab, break the tie.
+    assert documents["title"].to_list() == [
+        "REDES NEURONALES",
+        "Redes  Neuronales",
+        "redes neuronales",
+    ]
+    assert documents["lab"].to_list() == ["Lab C", "Lab B", "Lab A"]

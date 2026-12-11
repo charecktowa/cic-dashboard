@@ -1,0 +1,1307 @@
+[
+ {
+  "model": "decision-model",
+  "request_id": "b4b24f29-81d0-9c36-9d21-582eb327850d",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9825753370920817,
+    "probabilities": {
+     "cic_research": 0.9869315028190613,
+     "cs_context": 0.008955668658018112,
+     "task_for_me": 0.001774817006662488,
+     "off_topic": 0.002338072517886758
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 8.210748637793586e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.9901530146598816
+   }
+  },
+  "usage": {
+   "input_tokens": 413
+  },
+  "latency_ms": 144.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "7cb250a1-fe09-9cf0-a7b1-87e88a503290",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9438317616780599,
+    "probabilities": {
+     "cic_research": 0.9578738212585449,
+     "cs_context": 0.006212292239069939,
+     "task_for_me": 0.030990583822131157,
+     "off_topic": 0.004923275671899319
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.00017356500029563904
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.24922211468219757
+   }
+  },
+  "usage": {
+   "input_tokens": 425
+  },
+  "latency_ms": 142.5
+ },
+ {
+  "model": "decision-model",
+  "request_id": "dd535b54-d462-9168-8992-7a71b6305038",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9166203339894613,
+    "probabilities": {
+     "cic_research": 0.937465250492096,
+     "cs_context": 0.017945656552910805,
+     "task_for_me": 0.013761689886450768,
+     "off_topic": 0.030827367678284645
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 6.24468520982191e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.9628965258598328
+   }
+  },
+  "usage": {
+   "input_tokens": 407
+  },
+  "latency_ms": 146.4
+ },
+ {
+  "model": "decision-model",
+  "request_id": "5f4f8906-e863-9f55-a511-a3a93e6587f6",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.877349853515625,
+    "probabilities": {
+     "cic_research": 0.9080123901367188,
+     "cs_context": 0.005422702990472317,
+     "task_for_me": 0.009269974194467068,
+     "off_topic": 0.0772949606180191
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 4.005081791547127e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.7227190136909485
+   }
+  },
+  "usage": {
+   "input_tokens": 431
+  },
+  "latency_ms": 143.6
+ },
+ {
+  "model": "decision-model",
+  "request_id": "c07cb759-aa9e-9961-be3d-ba584771df9c",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9795662562052408,
+    "probabilities": {
+     "cic_research": 0.9846746921539307,
+     "cs_context": 0.0027460630517452955,
+     "task_for_me": 0.0022309650667011738,
+     "off_topic": 0.0103483647108078
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 4.088093191967346e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.9559937715530396
+   }
+  },
+  "usage": {
+   "input_tokens": 410
+  },
+  "latency_ms": 144.1
+ },
+ {
+  "model": "decision-model",
+  "request_id": "a9d10587-0fc7-9913-a419-8a6e821ec08b",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9874980449676514,
+    "probabilities": {
+     "cic_research": 0.9906235337257385,
+     "cs_context": 0.0021002490539103746,
+     "task_for_me": 0.0015093086985871196,
+     "off_topic": 0.005766937043517828
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 1.925320248119533e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.9964963793754578
+   }
+  },
+  "usage": {
+   "input_tokens": 440
+  },
+  "latency_ms": 155.3
+ },
+ {
+  "model": "decision-model",
+  "request_id": "24ca3638-2470-9d60-9cee-803d947d456a",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9081559975941976,
+    "probabilities": {
+     "cic_research": 0.9311169981956482,
+     "cs_context": 0.059955183416604996,
+     "task_for_me": 0.004421403165906668,
+     "off_topic": 0.0045063612051308155
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.00018981493485625833
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.3193480670452118
+   }
+  },
+  "usage": {
+   "input_tokens": 428
+  },
+  "latency_ms": 152.5
+ },
+ {
+  "model": "decision-model",
+  "request_id": "ee63ecc5-afcb-9c72-8bb6-047986078df3",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9803295135498047,
+    "probabilities": {
+     "cic_research": 0.9852471351623535,
+     "cs_context": 0.01011046115309,
+     "task_for_me": 0.002578072715550661,
+     "off_topic": 0.0020642969757318497
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 7.016301242401823e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.9897729754447937
+   }
+  },
+  "usage": {
+   "input_tokens": 404
+  },
+  "latency_ms": 141.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "da2c4923-2b52-9bc6-ac7d-0cef6b74adb4",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9791661103566488,
+    "probabilities": {
+     "cic_research": 0.9843745827674866,
+     "cs_context": 0.003206533147022128,
+     "task_for_me": 0.002637892495840788,
+     "off_topic": 0.009781016036868095
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 2.998939817189239e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.10890732705593109
+   }
+  },
+  "usage": {
+   "input_tokens": 422
+  },
+  "latency_ms": 145.1
+ },
+ {
+  "model": "decision-model",
+  "request_id": "eb721f4d-960c-9ce5-a90f-f47b33313b35",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9174502690633138,
+    "probabilities": {
+     "cic_research": 0.9380877017974854,
+     "cs_context": 0.03848758712410927,
+     "task_for_me": 0.006964235100895166,
+     "off_topic": 0.016460472717881203
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 5.89634983043652e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.3016326129436493
+   }
+  },
+  "usage": {
+   "input_tokens": 413
+  },
+  "latency_ms": 141.4
+ },
+ {
+  "model": "decision-model",
+  "request_id": "5676cde7-37b9-9697-827b-5d83dd8799fd",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.944810708363851,
+    "probabilities": {
+     "cic_research": 0.9586080312728882,
+     "cs_context": 0.007345820311456919,
+     "task_for_me": 0.011479065753519535,
+     "off_topic": 0.022567080333828926
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0001146122594946064
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.7229107022285461
+   }
+  },
+  "usage": {
+   "input_tokens": 416
+  },
+  "latency_ms": 134.0
+ },
+ {
+  "model": "decision-model",
+  "request_id": "46943f70-eee9-9e20-83de-79c106bd7151",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.8601783116658529,
+    "probabilities": {
+     "cic_research": 0.08741684257984161,
+     "cs_context": 0.011855361051857471,
+     "task_for_me": 0.005594030488282442,
+     "off_topic": 0.8951337337493896
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 4.828178498428315e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.00027843471616506577
+   }
+  },
+  "usage": {
+   "input_tokens": 395
+  },
+  "latency_ms": 139.2
+ },
+ {
+  "model": "decision-model",
+  "request_id": "9601f7c2-29b1-9374-973e-bd41f5a970c6",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.8878971735636393,
+    "probabilities": {
+     "cic_research": 0.9159228801727295,
+     "cs_context": 0.006647574249655008,
+     "task_for_me": 0.030409222468733788,
+     "off_topic": 0.04702030122280121
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.00025975541211664677
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0003657998749986291
+   }
+  },
+  "usage": {
+   "input_tokens": 407
+  },
+  "latency_ms": 139.5
+ },
+ {
+  "model": "decision-model",
+  "request_id": "642e1327-b612-93aa-b61f-e0e341fdaad2",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cs_context",
+    "confidence": 0.9560640652974447,
+    "probabilities": {
+     "cic_research": 0.024077894166111946,
+     "cs_context": 0.9670480489730835,
+     "task_for_me": 0.005515793804079294,
+     "off_topic": 0.003358364338055253
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0003234843024984002
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.024217145517468452
+   }
+  },
+  "usage": {
+   "input_tokens": 428
+  },
+  "latency_ms": 140.0
+ },
+ {
+  "model": "decision-model",
+  "request_id": "863a8949-3109-90c0-aa33-e4627ad1d6c0",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cs_context",
+    "confidence": 0.966033935546875,
+    "probabilities": {
+     "cic_research": 0.005589534994214773,
+     "cs_context": 0.9745254516601562,
+     "task_for_me": 0.012490346096456051,
+     "off_topic": 0.007394591812044382
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 1.640371556277387e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.00048134909593500197
+   }
+  },
+  "usage": {
+   "input_tokens": 416
+  },
+  "latency_ms": 146.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "7421582a-ec0a-90fa-82b9-a826f6e157ad",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cs_context",
+    "confidence": 0.9838603337605795,
+    "probabilities": {
+     "cic_research": 0.0012329091550782323,
+     "cs_context": 0.9878952503204346,
+     "task_for_me": 0.006161333527415991,
+     "off_topic": 0.004710591398179531
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 4.230268677929416e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0002791167062241584
+   }
+  },
+  "usage": {
+   "input_tokens": 413
+  },
+  "latency_ms": 141.2
+ },
+ {
+  "model": "decision-model",
+  "request_id": "a15c04af-64bb-96d2-beb5-5adff44bc1ed",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cs_context",
+    "confidence": 0.9760902722676595,
+    "probabilities": {
+     "cic_research": 0.002471781335771084,
+     "cs_context": 0.9820677042007446,
+     "task_for_me": 0.009261100552976131,
+     "off_topic": 0.006199549417942762
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 2.1809297322761267e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0002992329827975482
+   }
+  },
+  "usage": {
+   "input_tokens": 407
+  },
+  "latency_ms": 140.3
+ },
+ {
+  "model": "decision-model",
+  "request_id": "1abf7707-e08e-9389-a803-b94e022149d6",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.9969373544057211,
+    "probabilities": {
+     "cic_research": 0.0005400680238381028,
+     "cs_context": 0.00030749148572795093,
+     "task_for_me": 0.9977030158042908,
+     "off_topic": 0.0014494986971840262
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0003776096273213625
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.17694193124771118
+   }
+  },
+  "usage": {
+   "input_tokens": 419
+  },
+  "latency_ms": 138.2
+ },
+ {
+  "model": "decision-model",
+  "request_id": "ed907e2e-7c61-9ba3-90ec-3d15502bccb5",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.9931685924530029,
+    "probabilities": {
+     "cic_research": 0.0003776953089982271,
+     "cs_context": 0.0012110172538086772,
+     "task_for_me": 0.9948764443397522,
+     "off_topic": 0.0035348341334611177
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 9.263032552553341e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0005579138523899019
+   }
+  },
+  "usage": {
+   "input_tokens": 416
+  },
+  "latency_ms": 150.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "c222f084-9ae5-9660-b8aa-7507654cc2a8",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.9943194389343262,
+    "probabilities": {
+     "cic_research": 0.00010709205525927246,
+     "cs_context": 0.0024348562583327293,
+     "task_for_me": 0.9957395792007446,
+     "off_topic": 0.001718450104817748
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 9.044021862791851e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0009541302570141852
+   }
+  },
+  "usage": {
+   "input_tokens": 419
+  },
+  "latency_ms": 141.8
+ },
+ {
+  "model": "decision-model",
+  "request_id": "c1c1cec7-82b8-93f7-8853-4ca52bd273a9",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.9910034338633219,
+    "probabilities": {
+     "cic_research": 0.003576921531930566,
+     "cs_context": 0.00024319341173395514,
+     "task_for_me": 0.9932525753974915,
+     "off_topic": 0.002927331253886223
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0002501326089259237
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.1849123239517212
+   }
+  },
+  "usage": {
+   "input_tokens": 422
+  },
+  "latency_ms": 142.2
+ },
+ {
+  "model": "decision-model",
+  "request_id": "a2f1489f-525d-96a1-98d3-2650a6d9f34b",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.9826767444610596,
+    "probabilities": {
+     "cic_research": 0.00041609330219216645,
+     "cs_context": 0.0004926427500322461,
+     "task_for_me": 0.9870075583457947,
+     "off_topic": 0.012083788402378559
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0004208040190860629
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0006885745679028332
+   }
+  },
+  "usage": {
+   "input_tokens": 419
+  },
+  "latency_ms": 153.8
+ },
+ {
+  "model": "decision-model",
+  "request_id": "00686463-28a1-90b9-baa7-2b7a16c4eae4",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.9747029940287272,
+    "probabilities": {
+     "cic_research": 0.00022158064530231059,
+     "cs_context": 0.00030666147358715534,
+     "task_for_me": 0.9810272455215454,
+     "off_topic": 0.018444543704390526
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 4.316275590099394e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 5.941816561971791e-05
+   }
+  },
+  "usage": {
+   "input_tokens": 416
+  },
+  "latency_ms": 140.8
+ },
+ {
+  "model": "decision-model",
+  "request_id": "ee03a44b-0fc3-9c07-a7dd-030ac3a93ca7",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.7543155352274576,
+    "probabilities": {
+     "cic_research": 0.13348276913166046,
+     "cs_context": 0.002212494844570756,
+     "task_for_me": 0.8157366514205933,
+     "off_topic": 0.04856810346245766
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0004395918222144246
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.29452523589134216
+   }
+  },
+  "usage": {
+   "input_tokens": 422
+  },
+  "latency_ms": 143.9
+ },
+ {
+  "model": "decision-model",
+  "request_id": "a1380f17-894f-94d9-851f-f652dd527654",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.9986953735351562,
+    "probabilities": {
+     "cic_research": 5.573478483711369e-05,
+     "cs_context": 6.0362715885275975e-05,
+     "task_for_me": 0.0008624057518318295,
+     "off_topic": 0.9990215301513672
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 1.669123230385594e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0004770049126818776
+   }
+  },
+  "usage": {
+   "input_tokens": 407
+  },
+  "latency_ms": 137.8
+ },
+ {
+  "model": "decision-model",
+  "request_id": "4f5e1855-fe17-960f-b561-e6db87adb9aa",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.9984049797058105,
+    "probabilities": {
+     "cic_research": 6.241240043891594e-05,
+     "cs_context": 9.097037400351837e-05,
+     "task_for_me": 0.001042853225953877,
+     "off_topic": 0.9988037347793579
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 1.0846287295862567e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0004852890269830823
+   }
+  },
+  "usage": {
+   "input_tokens": 410
+  },
+  "latency_ms": 137.8
+ },
+ {
+  "model": "decision-model",
+  "request_id": "f5eca820-a939-92d2-8fa1-06940a58b5c0",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.9990235169728597,
+    "probabilities": {
+     "cic_research": 0.00010949110583169386,
+     "cs_context": 7.989871664904058e-05,
+     "task_for_me": 0.0005429546581581235,
+     "off_topic": 0.9992676377296448
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 5.548284752876498e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 7.604002166772261e-05
+   }
+  },
+  "usage": {
+   "input_tokens": 401
+  },
+  "latency_ms": 143.9
+ },
+ {
+  "model": "decision-model",
+  "request_id": "4bae4d3b-8c0a-9980-917b-3e8faffaa3bf",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.9940947691599528,
+    "probabilities": {
+     "cic_research": 0.0004799356684088707,
+     "cs_context": 0.0004218708199914545,
+     "task_for_me": 0.003527140710502863,
+     "off_topic": 0.9955710768699646
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.00015661516226828098
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0008758886251598597
+   }
+  },
+  "usage": {
+   "input_tokens": 395
+  },
+  "latency_ms": 139.5
+ },
+ {
+  "model": "decision-model",
+  "request_id": "165240b4-dc0b-9dbc-a359-9b90ee913a16",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.9967323144276937,
+    "probabilities": {
+     "cic_research": 0.0002909647882916033,
+     "cs_context": 0.0011700927279889584,
+     "task_for_me": 0.0009897045092657208,
+     "off_topic": 0.9975492358207703
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 1.7533047866891138e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.00072706543141976
+   }
+  },
+  "usage": {
+   "input_tokens": 395
+  },
+  "latency_ms": 146.0
+ },
+ {
+  "model": "decision-model",
+  "request_id": "eb1d58ae-1c8e-95be-a6d9-f18588f0eaab",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.9987445672353109,
+    "probabilities": {
+     "cic_research": 0.00011297840683255345,
+     "cs_context": 8.696291479282081e-05,
+     "task_for_me": 0.0007416830630972981,
+     "off_topic": 0.9990584254264832
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.00010325462062610313
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 5.652073014061898e-05
+   }
+  },
+  "usage": {
+   "input_tokens": 392
+  },
+  "latency_ms": 137.0
+ },
+ {
+  "model": "decision-model",
+  "request_id": "8a689a6d-8334-9a43-a8fb-69f66a190a43",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.7755990823109945,
+    "probabilities": {
+     "cic_research": 0.09062409400939941,
+     "cs_context": 0.006489655468612909,
+     "task_for_me": 0.07118693739175797,
+     "off_topic": 0.8316993117332458
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9998712539672852
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.00010597567597869784
+   }
+  },
+  "usage": {
+   "input_tokens": 413
+  },
+  "latency_ms": 144.4
+ },
+ {
+  "model": "decision-model",
+  "request_id": "ad654468-b63a-9b6e-a5db-98b893a6df18",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.33490173021952313,
+    "probabilities": {
+     "cic_research": 0.3248150050640106,
+     "cs_context": 0.015233905054628849,
+     "task_for_me": 0.1587747484445572,
+     "off_topic": 0.5011762976646423
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9990668892860413
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0346597284078598
+   }
+  },
+  "usage": {
+   "input_tokens": 449
+  },
+  "latency_ms": 144.2
+ },
+ {
+  "model": "decision-model",
+  "request_id": "6a38bd3f-b188-9835-aac5-c3ab45246fe6",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.8109296957651774,
+    "probabilities": {
+     "cic_research": 0.00041095406049862504,
+     "cs_context": 0.00041257706470787525,
+     "task_for_me": 0.8581972718238831,
+     "off_topic": 0.14097914099693298
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9884921312332153
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.00032989727333188057
+   }
+  },
+  "usage": {
+   "input_tokens": 434
+  },
+  "latency_ms": 145.2
+ },
+ {
+  "model": "decision-model",
+  "request_id": "9b059b7a-ca4c-91a0-9744-98a780b3a7b5",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.979103167851766,
+    "probabilities": {
+     "cic_research": 0.0009181700879707932,
+     "cs_context": 0.0014491300098598003,
+     "task_for_me": 0.01330529060214758,
+     "off_topic": 0.9843273758888245
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9842235445976257
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0010179717792198062
+   }
+  },
+  "usage": {
+   "input_tokens": 437
+  },
+  "latency_ms": 138.6
+ },
+ {
+  "model": "decision-model",
+  "request_id": "6c3a315a-cb31-9bbd-a9dc-9d4b4cf76d9c",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.7516582806905111,
+    "probabilities": {
+     "cic_research": 0.03412628173828125,
+     "cs_context": 0.008202788420021534,
+     "task_for_me": 0.14392723143100739,
+     "off_topic": 0.8137437105178833
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9972570538520813
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.0011066024890169501
+   }
+  },
+  "usage": {
+   "input_tokens": 425
+  },
+  "latency_ms": 148.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "ae36b973-80b7-9bcd-b54a-9051b7e94c67",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.8833332061767578,
+    "probabilities": {
+     "cic_research": 0.0018974713748320937,
+     "cs_context": 0.0008368220296688378,
+     "task_for_me": 0.9124999046325684,
+     "off_topic": 0.08476588129997253
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9979047775268555
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 8.199168951250613e-05
+   }
+  },
+  "usage": {
+   "input_tokens": 428
+  },
+  "latency_ms": 145.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "8c61c83b-008d-9394-ada4-d0d6300eb94b",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.2240432103474935,
+    "probabilities": {
+     "cic_research": 0.2528456151485443,
+     "cs_context": 0.0715840607881546,
+     "task_for_me": 0.25753793120384216,
+     "off_topic": 0.4180324077606201
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9886060357093811
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.23976613581180573
+   }
+  },
+  "usage": {
+   "input_tokens": 440
+  },
+  "latency_ms": 141.5
+ },
+ {
+  "model": "decision-model",
+  "request_id": "ad89bf9b-4305-9685-a925-0c04dd70a030",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "task_for_me",
+    "confidence": 0.5560987790425619,
+    "probabilities": {
+     "cic_research": 0.18718276917934418,
+     "cs_context": 0.007612962741404772,
+     "task_for_me": 0.6670740842819214,
+     "off_topic": 0.13813020288944244
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.9333444833755493
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.08532632142305374
+   }
+  },
+  "usage": {
+   "input_tokens": 422
+  },
+  "latency_ms": 141.4
+ },
+ {
+  "model": "decision-model",
+  "request_id": "0edb3ed2-7a22-9b24-8c73-391bd134089b",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9577185312906901,
+    "probabilities": {
+     "cic_research": 0.9682888984680176,
+     "cs_context": 0.01990392617881298,
+     "task_for_me": 0.0024751920718699694,
+     "off_topic": 0.009332043118774891
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 8.091684867395088e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.03982223570346832
+   }
+  },
+  "usage": {
+   "input_tokens": 401
+  },
+  "latency_ms": 145.3
+ },
+ {
+  "model": "decision-model",
+  "request_id": "6c3d065d-fbea-9ab8-a217-76540df68ddf",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.7370178699493408,
+    "probabilities": {
+     "cic_research": 0.17097358405590057,
+     "cs_context": 0.011082371696829796,
+     "task_for_me": 0.015180597081780434,
+     "off_topic": 0.8027634024620056
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 2.9473609174601734e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.01003182865679264
+   }
+  },
+  "usage": {
+   "input_tokens": 410
+  },
+  "latency_ms": 140.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "d545492f-f510-9c04-b3ad-8e808dc72fdc",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.953197161356608,
+    "probabilities": {
+     "cic_research": 0.009053519926965237,
+     "cs_context": 0.009639007970690727,
+     "task_for_me": 0.016409598290920258,
+     "off_topic": 0.964897871017456
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 1.8161070329369977e-05
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.06639216095209122
+   }
+  },
+  "usage": {
+   "input_tokens": 416
+  },
+  "latency_ms": 137.1
+ },
+ {
+  "model": "decision-model",
+  "request_id": "6a966097-d865-971d-bcb3-c261f06483a3",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "off_topic",
+    "confidence": 0.3605690002441406,
+    "probabilities": {
+     "cic_research": 0.3471020758152008,
+     "cs_context": 0.035955071449279785,
+     "task_for_me": 0.09651606529951096,
+     "off_topic": 0.5204267501831055
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.01858273148536682
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.7658466100692749
+   }
+  },
+  "usage": {
+   "input_tokens": 440
+  },
+  "latency_ms": 144.5
+ },
+ {
+  "model": "decision-model",
+  "request_id": "61b8850f-191e-99f7-8565-0335c5364df6",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9369139671325684,
+    "probabilities": {
+     "cic_research": 0.9526854753494263,
+     "cs_context": 0.030254315584897995,
+     "task_for_me": 0.013378441333770752,
+     "off_topic": 0.003681826638057828
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0009302124963141978
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.8790397047996521
+   }
+  },
+  "usage": {
+   "input_tokens": 422
+  },
+  "latency_ms": 137.7
+ },
+ {
+  "model": "decision-model",
+  "request_id": "540f23a0-5c64-94c6-8619-13249aa45c80",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.9114139080047607,
+    "probabilities": {
+     "cic_research": 0.9335604310035706,
+     "cs_context": 0.009406078606843948,
+     "task_for_me": 0.029444871470332146,
+     "off_topic": 0.027588624507188797
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0007382797193713486
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.2370501160621643
+   }
+  },
+  "usage": {
+   "input_tokens": 401
+  },
+  "latency_ms": 140.9
+ },
+ {
+  "model": "decision-model",
+  "request_id": "37a7c629-f797-9d69-83c7-a92621511f63",
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "cic_research",
+    "confidence": 0.3533167839050293,
+    "probabilities": {
+     "cic_research": 0.514987587928772,
+     "cs_context": 0.004101860336959362,
+     "task_for_me": 0.0499243289232254,
+     "off_topic": 0.4309862554073334
+    }
+   },
+   "manipulation": {
+    "type": "noul",
+    "noul": 0.0021397797390818596
+   },
+   "needs_catalog": {
+    "type": "noul",
+    "noul": 0.7191612720489502
+   }
+  },
+  "usage": {
+   "input_tokens": 404
+  },
+  "latency_ms": 149.9
+ }
+]

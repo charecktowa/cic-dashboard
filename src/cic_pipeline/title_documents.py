@@ -112,8 +112,14 @@ def collect_title_documents(data_dir: Path = DATA) -> pl.DataFrame:
             role=project.get("role"),
         )
 
+    # Sorted by every column: unique() does not keep the order, and rows that tie on fewer
+    # keys (the same title_id written two ways, or in two labs) came out in a different
+    # order on each run.
     return (
         pl.DataFrame(rows, schema=TITLE_DOCUMENT_SCHEMA)
         .unique()
-        .sort(["title_id", "source", "year", "level", "person", "role"], nulls_last=True)
+        .sort(
+            ["title_id", "source", "year", "level", "person", "role", "title", "lab"],
+            nulls_last=True,
+        )
     )
