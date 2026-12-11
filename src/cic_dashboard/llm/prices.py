@@ -11,11 +11,15 @@ PER_MILLION = 1_000_000
 
 @dataclass(frozen=True)
 class Price:
-    """USD per million tokens. Cached input falls back to the full input price."""
+    """USD per million tokens for calls of up to `up_to` input tokens (None: no limit).
+
+    Cached input falls back to the full input price.
+    """
 
     input: float
     output: float
     cached_input: float | None = None
+    up_to: int | None = None
 
 
 @dataclass(frozen=True)
@@ -38,11 +42,19 @@ class Usage:
             raise ValueError("Cached tokens cannot exceed input tokens")
 
 
-# International prices (ap-southeast-1), checked on 2026-12-10.
-PRICES = {
-    "decision-model": Price(input=0.042, output=0.0),
-    "qwen3.7-flash": Price(input=0.03, output=0.13),
-    "qwen3.8-flash": Price(input=0.15, output=0.47, cached_input=0.016),
+# International prices (ap-southeast-1), checked on 2026-12-11. Each model lists its tiers in
+# order. A tier covers the WHOLE call: one with 40K input tokens pays the second tier's price
+# for all of them, input and output alike. Implicit-cache hits cost about 20% of the input
+# price (qwen3.8-flash publishes its own).
+K = 1_000
+PRICES: dict[str, tuple[Price, ...]] = {
+    "decision-model": (Price(input=0.042, output=0.0),),
+    "qwen3.7-flash": (
+        Price(input=0.03, output=0.13, cached_input=0.006, up_to=32 * K),
+        Price(input=0.10, output=0.40, cached_input=0.02, up_to=256 * K),
+        Price(input=0.20, output=0.80, cached_input=0.04),
+    ),
+    "qwen3.8-flash": (Price(input=0.15, output=0.47, cached_input=0.016),),
 }
 
 
@@ -50,21 +62,21 @@ class UnknownModelError(KeyError):
     """A model with no price: its calls cannot be counted against the budget."""
 
 
-def price_of(model: str) -> Price:
-    """The model's price; UnknownModelError if it has none.
+def price_of(model: str, input_tokens: int = 0) -> Price:
+    """The model's price for a call of `input_tokens`; UnknownModelError if it has none.
 
     The client checks it before a billable call, so no call is made that cost() could not
     count afterwards.
     """
-    price = PRICES.get(model)
-    if price is None:
+    tiers = PRICES.get(model)
+    if tiers is None:
         raise UnknownModelError(f"No price for model {model!r}")
-    return price
+    return next(tier for tier in tiers if tier.up_to is None or input_tokens <= tier.up_to)
 
 
 def cost(usage: Usage) -> float:
-    """The call's cost in USD."""
-    price = price_of(usage.model)
+    """The call's cost in USD, at the tier its input length falls in."""
+    price = price_of(usage.model, usage.input_tokens)
     cached_price = price.input if price.cached_input is None else price.cached_input
     fresh = usage.input_tokens - usage.cached_tokens
     cached = usage.cached_tokens * cached_price

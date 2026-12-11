@@ -495,7 +495,8 @@ def parse_json_object(reply: dict[str, Any]) -> dict[str, Any]:
     """The JSON object the model wrote as its content."""
     try:
         answer = strict_json(chat_message(reply)["content"])
-    except (KeyError, TypeError, ValueError):
+    # RecursionError: JSON nested deeper than the interpreter allows.
+    except (KeyError, RecursionError, TypeError, ValueError):
         raise rejected(CHAT_PATH, "The chat did not return JSON", ChatError) from None
     if not isinstance(answer, dict):
         raise rejected(CHAT_PATH, "The chat did not return a JSON object", ChatError)
@@ -546,7 +547,7 @@ def parse_tool_call(call: object, names: set[str]) -> ToolCall:
     raw = function.get("arguments")
     try:
         arguments = strict_json("{}" if raw is None or raw == "" else raw)
-    except (TypeError, ValueError):
+    except (RecursionError, TypeError, ValueError):
         arguments = None
     if not isinstance(arguments, dict):
         raise rejected(CHAT_PATH, f"The chat sent invalid arguments to {name}", ChatError)

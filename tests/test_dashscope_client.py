@@ -747,3 +747,17 @@ def test_chat_tools_rejects_empty_or_malformed_messages(
     api.reply = completion(message, USAGE)
     with pytest.raises(dashscope.ChatError, match=error):
         CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+
+
+def test_json_nested_too_deep_is_a_rejected_answer_with_its_cost(api: FakePost) -> None:
+    # json.loads raises RecursionError, not ValueError: it must still become a ChatError.
+    deep = "[" * 100_000 + "]" * 100_000
+    api.reply = completion({"content": deep}, USAGE)
+    with pytest.raises(dashscope.ChatError, match="JSON") as raised:
+        CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+    assert raised.value.usage == dashscope.Usage("qwen3.8-flash", 1200, 150)
+    api.reply = completion(
+        {"content": None, "tool_calls": [tool_call("search_works", deep)]}, USAGE
+    )
+    with pytest.raises(dashscope.ChatError, match="invalid arguments"):
+        CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
