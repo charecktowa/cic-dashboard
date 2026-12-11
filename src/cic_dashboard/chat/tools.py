@@ -11,6 +11,7 @@ anything the tool cannot do into a plain answer for the model ({"error": ...},
 dictionary does not explain raises instead of reaching a model.
 """
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -24,6 +25,8 @@ from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
 from cic_dashboard.snapshot.store import load, load_optional
+
+log = logging.getLogger("cic.chat")
 
 Payload = dict[str, Any]
 Search = Callable[[str], Results]
@@ -176,7 +179,7 @@ def check_arguments(schema: Payload, arguments: Mapping[str, Any]) -> Payload:
     unknown = sorted(set(arguments) - set(properties))
     if unknown:
         raise ToolInputError(f"Argumentos desconocidos: {', '.join(unknown)}.")
-    missing = [name for name in schema["required"] if name not in arguments]
+    missing = [name for name in schema["required"] if arguments.get(name) is None]
     if missing:
         raise ToolInputError(f"Faltan argumentos: {', '.join(missing)}.")
     return {
@@ -200,12 +203,13 @@ def check_text(name: str, value: Any, rule: Payload) -> str:
     """A non-empty text within its length and, if it has one, its list of allowed values."""
     if not isinstance(value, str) or not value.strip():
         raise ToolInputError(f"{name} debe ser un texto no vacío.")
+    value = value.strip()
     longest = rule.get("maxLength")
     if longest is not None and len(value) > longest:
         raise ToolInputError(f"{name} admite hasta {longest} caracteres.")
     if "enum" in rule and value not in rule["enum"]:
         raise ToolInputError(f"{name} debe ser uno de: {', '.join(rule['enum'])}.")
-    return value.strip()
+    return value
 
 
 def check_integer(name: str, value: Any, rule: Payload) -> int:
@@ -297,6 +301,9 @@ class ChatTools:
             payload = {"error": str(error)}
         except Reply as reply:
             payload = reply.payload
+        except (OSError, pl.exceptions.PolarsError):
+            log.exception("La herramienta %s no pudo leer la foto de datos", name)
+            payload = {"error": "Los datos no están disponibles en este momento."}
         next_row = number_rows(payload, first_row)
         return ToolOutput(payload, dictionary.glossary(fields(payload)), next_row)
 
@@ -373,10 +380,10 @@ class ChatTools:
             lab = lab_or_reply(lab)
             scope = scope.filter(pl.col("lab") == lab)
         values = scope.join(metric_values(metric, since_year), on="person")
-        ranked = (
-            values.filter(pl.col("valor") > 0)
-            .sort(["valor", "person"], descending=[True, False])
-            .with_columns(posicion=pl.col("valor").rank("min", descending=True).cast(pl.Int64))
+        # A linked OpenAlex author with 0 citations is data; elsewhere 0 means "none".
+        shown = values if metric in OPENALEX_METRICS else values.filter(pl.col("valor") > 0)
+        ranked = shown.sort(["valor", "person"], descending=[True, False]).with_columns(
+            posicion=pl.col("valor").rank("min", descending=True).cast(pl.Int64)
         )
         if ranked.height > limit:
             ranked = ranked.filter(pl.col("posicion") <= ranked["posicion"][limit - 1])
@@ -397,6 +404,8 @@ class ChatTools:
             }
             for r in ranked.head(MAX_RANKED).iter_rows(named=True)
         ]
+        if ranked.height > MAX_RANKED:
+            payload["empatados_sin_mostrar"] = ranked.height - MAX_RANKED
         return payload
 
     def compare_labs(self, labs: list[str] | None = None) -> Payload:
@@ -445,7 +454,7 @@ class ChatTools:
 
     def topic_trends(self, years: int = DEFAULT_TREND_YEARS) -> Payload:
         year = current_year()
-        trends = rising_terms(years, TREND_MIN_TITLES)
+        trends = rising_terms(years, TREND_MIN_TITLES, year=year)
 
         def rows(frame: pl.DataFrame) -> list[Payload]:
             return [
@@ -535,8 +544,12 @@ def current_snii() -> pl.DataFrame:
     snii = load_optional("snii")
     if snii is None:
         return pl.DataFrame(schema={"person": pl.String, "level": pl.String})
-    in_force = pl.col("end").is_null() | (pl.col("end") >= current_year())
-    return snii.filter(in_force).select("person", "level")
+    return snii.filter(in_force(current_year())).select("person", "level")
+
+
+def in_force(year: int) -> pl.Expr:
+    """An SNII appointment that has started and not ended by `year`."""
+    return (pl.col("start") <= year) & (pl.col("end").is_null() | (pl.col("end") >= year))
 
 
 def snii_fields(person: str) -> Payload:
@@ -551,7 +564,7 @@ def snii_fields(person: str) -> Payload:
         "snii_vinculado": True,
         "snii_nivel": row["level"],
         "snii_vigencia": span,
-        "snii_vigente": row["end"] is None or row["end"] >= current_year(),
+        "snii_vigente": mine.head(1).select(in_force(current_year())).item(),
         "snii_corte": row.get("cut"),
     }
 
@@ -579,19 +592,27 @@ def topics(person: str) -> list[str]:
 
 def recent_works(person: str) -> list[Payload]:
     """The person's latest articles, conference papers and projects in the catalog."""
-    outputs = (
-        load("output_titles")
-        .filter(pl.col("person") == person)
-        .select(titulo="title", tipo="kind", anio=pl.col("year").cast(pl.Int64))
-    )
-    projects = (
-        load("project_titles")
-        .filter(pl.col("person") == person)
-        .select(
-            titulo="title", tipo=pl.lit("Proyecto"), anio=pl.col("years").list.min().cast(pl.Int64)
+    parts = []
+    outputs = load_optional("output_titles")
+    if outputs is not None:
+        parts.append(
+            outputs.filter(pl.col("person") == person).select(
+                titulo="title", tipo="kind", anio=pl.col("year").cast(pl.Int64)
+            )
         )
-    )
-    works = pl.concat([outputs, projects]).unique()
+    projects = load_optional("project_titles")
+    if projects is not None:
+        # A project counts as recent by the last year it was active.
+        parts.append(
+            projects.filter(pl.col("person") == person).select(
+                titulo="title",
+                tipo=pl.lit("Proyecto"),
+                anio=pl.col("years").list.max().cast(pl.Int64),
+            )
+        )
+    if not parts:
+        return []
+    works = pl.concat(parts)
     latest = works.sort(["anio", "titulo"], descending=[True, False], nulls_last=True)
     return latest.head(RECENT_WORKS).to_dicts()
 

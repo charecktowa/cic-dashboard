@@ -164,6 +164,27 @@ def test_a_tie_at_the_cut_is_shown_whole(chat: ChatTools, monkeypatch: pytest.Mo
     ]
 
 
+def test_a_tie_longer_than_the_list_says_how_many_are_left_out(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch, tables: dict[str, pl.DataFrame]
+) -> None:
+    everyone = tables["people"].select("person").with_columns(valor=pl.lit(2))
+    monkeypatch.setattr(tools, "metric_values", lambda metric, since_year: everyone)
+    monkeypatch.setattr(tools, "MAX_RANKED", 3)
+    payload = run(chat, "rank_people", metric="publicaciones", limit=1)
+    assert len(payload["ranking"]) == 3
+    assert payload["empatados_sin_mostrar"] == everyone.height - 3
+
+
+def test_a_linked_openalex_author_with_zero_citations_is_ranked(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    linked = pl.DataFrame({"person": ["Persona 1", "Persona 2"], "valor": [7, 0]})
+    monkeypatch.setattr(tools, "metric_values", lambda metric, since_year: linked)
+    payload = run(chat, "rank_people", metric="openalex_citas", limit=10)
+    assert payload["con_dato"] == 2
+    assert [row["valor"] for row in payload["ranking"]] == [7, 0]
+
+
 def test_openalex_rankings_say_who_is_left_out(
     chat: ChatTools, tables: dict[str, pl.DataFrame]
 ) -> None:
@@ -264,6 +285,7 @@ def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.Data
         ("rank_people", {"metric": "articulos", "limit": 50}, "entero entre 1 y 10"),
         ("rank_people", {"metric": "articulos", "limit": True}, "entero"),
         ("rank_people", {}, "Faltan argumentos: metric"),
+        ("rank_people", {"metric": None}, "Faltan argumentos: metric"),
         ("person_profile", {"name": "Persona 1", "genero": "x"}, "Argumentos desconocidos: genero"),
         ("person_profile", {"name": "   "}, "texto no vacío"),
         ("search_works", {"query": "x" * 501}, "500 caracteres"),
@@ -277,3 +299,56 @@ def test_bad_arguments_get_a_plain_error_back(
     payload = chat.run(name, arguments).payload
     assert list(payload) == ["error"]
     assert error in payload["error"]
+
+
+def test_padded_text_is_trimmed_before_it_is_checked(chat: ChatTools) -> None:
+    payload = run(chat, "rank_people", metric="  articulos  ")
+    assert payload["metrica"] == "articulos"
+
+
+def test_an_snii_term_counts_only_once_it_has_started() -> None:
+    terms = pl.DataFrame(
+        {"start": [YEAR + 1, YEAR - 2, YEAR - 6, YEAR - 9], "end": [YEAR + 4, YEAR, YEAR - 1, None]}
+    )
+    assert terms.select(tools.in_force(YEAR))["start"].to_list() == [False, True, False, True]
+
+
+def test_recent_works_keep_repeats_and_date_projects_by_their_last_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = {
+        "output_titles": pl.DataFrame(
+            {
+                "person": ["P"] * 2,
+                "title": ["Mismo título"] * 2,
+                "kind": ["Artículo"] * 2,
+                "year": [YEAR - 3] * 2,
+            }
+        ),
+        "project_titles": pl.DataFrame(
+            {"person": ["P"], "title": ["Proyecto largo"], "years": [[YEAR - 6, YEAR - 1]]}
+        ),
+    }
+    monkeypatch.setattr(tools, "load_optional", fake.get)
+    works = tools.recent_works("P")
+    assert [(w["titulo"], w["anio"]) for w in works] == [
+        ("Proyecto largo", YEAR - 1),
+        ("Mismo título", YEAR - 3),
+        ("Mismo título", YEAR - 3),
+    ]
+
+
+def test_recent_works_without_title_tables_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tools, "load_optional", lambda name: None)
+    assert tools.recent_works("P") == []
+
+
+def test_an_unreadable_snapshot_is_an_error_not_a_crash(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(name: str) -> pl.DataFrame:
+        raise FileNotFoundError(name)
+
+    monkeypatch.setattr(tools, "load", missing)
+    output = chat.run("rank_people", {"metric": "articulos"})
+    assert list(output.payload) == ["error"]

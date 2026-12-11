@@ -22,7 +22,7 @@ FIELDS: dict[str, str] = {
     ),
     "titulo": "título del trabajo tal como fue registrado",
     "tipo": "tipo de trabajo: tesis de maestría, tesis de doctorado, artículo, congreso o proyecto",
-    "anio": "año registrado del trabajo; en proyectos, el primer año de vigencia",
+    "anio": "año registrado del trabajo; en proyectos, el último año de vigencia",
     "personas": "investigadores del CIC ligados al trabajo, con su papel en él",
     "rol": (
         "papel de la persona en el trabajo: Director 1, Director 2, Comité tutorial, autor, "
@@ -80,6 +80,9 @@ FIELDS: dict[str, str] = {
     "metrica": "lo que mide el ranking",
     "posicion": "lugar en el ranking; 1 es el valor más alto",
     "valor": "valor de la métrica para esa persona o laboratorio",
+    "empatados_sin_mostrar": (
+        "personas empatadas en el último lugar mostrado que no caben en la lista; decirlo"
+    ),
     "con_dato": "personas o laboratorios con dato para la métrica, los únicos que se ordenan",
     "sin_dato": (
         "personas sin perfil vinculado para la métrica, que quedan fuera del ranking; menciónalo "
