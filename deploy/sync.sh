@@ -63,6 +63,7 @@ case "$mode" in
         rsync -av $dry_run compose.yaml "$HOST:$DIR/compose.yaml"
         rsync -av $dry_run deploy/deploy.sh "$HOST:$DIR/deploy.sh"
         ;;
+    *) fail "Unknown mode: $mode" ;;
 esac
 
 [[ -n "$dry_run" ]] && echo "✓ Dry run: nothing changed on $HOST." || true

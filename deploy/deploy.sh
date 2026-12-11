@@ -25,6 +25,7 @@ case "$digest" in
 esac
 case "$hex" in
     "" | *[!0-9a-f]*) echo "The digest holds lowercase hex digits only." >&2; exit 2 ;;
+    *) ;;
 esac
 if [ "${#hex}" -ne 64 ]; then
     echo "The digest holds 64 hex digits." >&2

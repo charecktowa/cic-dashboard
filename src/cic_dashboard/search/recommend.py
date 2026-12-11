@@ -48,6 +48,47 @@ def recommend(
         raise ValueError("group_by must be 'person' or 'lab'")
     if limit < 1:
         raise ValueError("limit must be positive")
+    if ranked.is_empty() or index.links.is_empty():
+        return empty_result(group_by)
+
+    # Sorted by role before dropping repeats: if two members of a lab sign the same work,
+    # the lab represents it with the most direct role.
+    links = (
+        index.links.join(ranked.head(EVIDENCE_LIMIT), on="title_id", how="inner")
+        .filter(pl.col(group_by).is_not_null())
+        .with_columns(role_order=pl.col("role").replace_strict(ROLE_ORDER, default=len(ROLE_ORDER)))
+        .sort("rank", "role_order", group_by)
+        .unique(subset=["title_id", "source", group_by], keep="first", maintain_order=True)
+    )
+    if links.is_empty():
+        return empty_result(group_by)
+
+    # Twice as many candidates as are shown: depth decides who stays.
+    chosen = pick_candidates(links, group_by, pool=2 * limit)
+    order = {key: position for position, key in enumerate(chosen)}
+    stats = depth_stats(links, group_by)
+    evidence = pl.DataFrame(
+        [(key, row["title"], row["source"]) for key, row in chosen.items()],
+        schema={group_by: pl.String, "evidence_title": pl.String, "evidence_source": pl.String},
+        orient="row",
+    )
+    grouped = (
+        evidence.join(stats, on=group_by, how="left")
+        .with_columns(order=pl.col(group_by).replace_strict(order, return_dtype=pl.UInt32))
+        .sort(["depth", "order"], descending=[True, False])
+        .head(limit)
+        .drop("order")
+        .rename({"depth": "score"})
+        .with_columns(matched=pl.col("evidence_source") + pl.lit(" · ") + pl.col("evidence_title"))
+    )
+    top = cast(float, grouped["score"].max() or 0.0)
+    return grouped.with_columns(
+        affinity=(pl.col("score").clip(0, top) / top * 100).round(0) if top > 0 else 0.0
+    )
+
+
+def empty_result(group_by: str) -> pl.DataFrame:
+    """No recommendation: recommend()'s columns, without rows."""
     schema: dict[str, pl.DataType | type[pl.DataType]] = {
         group_by: pl.String,
         "score": pl.Float64,
@@ -60,37 +101,33 @@ def recommend(
     }
     if group_by == "person":
         schema["lab"] = pl.String
-    if ranked.is_empty() or index.links.is_empty():
-        return pl.DataFrame(schema=schema)
+    return pl.DataFrame(schema=schema)
 
-    # Sorted by role before dropping repeats: if two members of a lab sign the same work,
-    # the lab represents it with the most direct role.
-    links = (
-        index.links.join(ranked.head(EVIDENCE_LIMIT), on="title_id", how="inner")
-        .filter(pl.col(group_by).is_not_null())
-        .with_columns(role_order=pl.col("role").replace_strict(ROLE_ORDER, default=len(ROLE_ORDER)))
-        .sort("rank", "role_order", group_by)
-        .unique(subset=["title_id", "source", group_by], keep="first", maintain_order=True)
-    )
-    if links.is_empty():
-        return pl.DataFrame(schema=schema)
 
-    # Twice as many candidates as are shown: depth decides who stays.
-    pool = 2 * limit
+def pick_candidates(links: pl.DataFrame, group_by: str, *, pool: int) -> dict[str, dict]:
+    """Up to `pool` groups, each with the work that made it a candidate, in rank order.
+
+    Each work backs a single new group (its first row not chosen yet: `links` comes sorted by
+    rank and role). Spare places go to those who only appear in works already used, in those
+    works' order.
+    """
     chosen: dict[str, dict] = {}
     for _, work in links.group_by("title_id", maintain_order=True):
         newcomer = next((r for r in work.iter_rows(named=True) if r[group_by] not in chosen), None)
         if newcomer is not None:
             chosen[newcomer[group_by]] = newcomer
         if len(chosen) == pool:
-            break
-    # Spare places: those who only appear in works already used, in those works' order.
+            return chosen
     for row in links.iter_rows(named=True):
         if len(chosen) == pool:
             break
         chosen.setdefault(row[group_by], row)
-    order = {key: position for position, key in enumerate(chosen)}
+    return chosen
 
+
+def depth_stats(links: pl.DataFrame, group_by: str) -> pl.DataFrame:
+    """Per group: depth (discounted relevance of its DEPTH closest works), distinct works and
+    the RELATED_SHOWN closest ones; for people, also their lab."""
     extra = {"lab": pl.col("lab").drop_nulls().first()} if group_by == "person" else {}
     # A work counts once even if the catalog has it twice with different case, accents,
     # punctuation or hyphens (52 works do): otherwise it would count twice toward depth.
@@ -101,7 +138,7 @@ def recommend(
         .unique(subset=["work", group_by], keep="first", maintain_order=True)
     )
     position = pl.int_range(pl.len()).over(group_by)
-    stats = (
+    return (
         by_relevance.with_columns(
             weight=pl.when(position < DEPTH).then(DEPTH_DECAY**position).otherwise(0.0)
         )
@@ -121,22 +158,4 @@ def recommend(
             ).head(RELATED_SHOWN),
             **extra,
         )
-    )
-    evidence = pl.DataFrame(
-        [(key, row["title"], row["source"]) for key, row in chosen.items()],
-        schema={group_by: pl.String, "evidence_title": pl.String, "evidence_source": pl.String},
-        orient="row",
-    )
-    grouped = (
-        evidence.join(stats, on=group_by, how="left")
-        .with_columns(order=pl.col(group_by).replace_strict(order, return_dtype=pl.UInt32))
-        .sort(["depth", "order"], descending=[True, False])
-        .head(limit)
-        .drop("order")
-        .rename({"depth": "score"})
-        .with_columns(matched=pl.col("evidence_source") + pl.lit(" · ") + pl.col("evidence_title"))
-    )
-    top = cast(float, grouped["score"].max() or 0.0)
-    return grouped.with_columns(
-        affinity=(pl.col("score").clip(0, top) / top * 100).round(0) if top > 0 else 0.0
     )

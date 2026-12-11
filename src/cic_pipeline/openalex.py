@@ -273,6 +273,63 @@ def fetch() -> None:
         publish(fetch_tables(), DATA)
 
 
+def author_row(person: str, ids: list[str], profiles: list[dict]) -> dict:
+    """One openalex_authors row; a person split across several profiles is added up."""
+    stats = [p.get("summary_stats") or {} for p in profiles]
+    topics = [t["display_name"] for p in profiles for t in (p.get("topics") or [])[:5]]
+    return {
+        "person": person,
+        "openalex_ids": "|".join(ids),
+        "works_count": sum(p.get("works_count", 0) for p in profiles),
+        "cited_by_count": sum(p.get("cited_by_count", 0) for p in profiles),
+        # The h-index does not add up; the main profile's is the best approximation.
+        "h_index": max((s.get("h_index", 0) for s in stats), default=0),
+        "i10_index": max((s.get("i10_index", 0) for s in stats), default=0),
+        "topics": " · ".join(dict.fromkeys(topics)),
+    }
+
+
+def year_rows(person: str, profiles: list[dict]) -> list[dict]:
+    """Works and citations per year, one row per profile and year (summed later)."""
+    return [
+        {
+            "person": person,
+            "year": year["year"],
+            "works": year.get("works_count", 0),
+            "citations": year.get("cited_by_count", 0),
+        }
+        for p in profiles
+        for year in p.get("counts_by_year") or []
+    ]
+
+
+def top_works(person: str, ids: list[str]) -> list[dict]:
+    """The person's TOP_WORKS most-cited works, across all their profiles."""
+    listed = get(
+        "/works",
+        filter=works_filter(ids),
+        sort="cited_by_count:desc",
+        per_page=TOP_WORKS,
+        select="title,publication_year,type,doi,cited_by_count,open_access,primary_location",
+    )["results"]
+    return [work_row(person, work) for work in listed]
+
+
+def work_row(person: str, work: dict) -> dict:
+    """One openalex_works row."""
+    source = ((work.get("primary_location") or {}).get("source") or {}).get("display_name")
+    return {
+        "person": person,
+        "title": work.get("title") or "",
+        "year": work.get("publication_year"),
+        "type": work.get("type") or "",
+        "venue": source or "",
+        "doi": work.get("doi") or "",
+        "cited_by_count": work.get("cited_by_count", 0),
+        "is_oa": bool((work.get("open_access") or {}).get("is_oa")),
+    }
+
+
 def fetch_tables() -> dict[str, pl.DataFrame]:
     """The five OpenAlex tables, with every query done before anything is written."""
     mapping = [row for row in read_mapping() if row["openalex_ids"].strip()]
@@ -282,52 +339,11 @@ def fetch_tables() -> dict[str, pl.DataFrame]:
         # A person can be split across several OpenAlex profiles: they are added up.
         ids = split_ids(row)
         profiles = [get(f"/authors/{author_id}") for author_id in ids]
-        stats = [p.get("summary_stats") or {} for p in profiles]
-        topics = [t["display_name"] for p in profiles for t in (p.get("topics") or [])[:5]]
-        authors.append(
-            {
-                "person": person,
-                "openalex_ids": "|".join(ids),
-                "works_count": sum(p.get("works_count", 0) for p in profiles),
-                "cited_by_count": sum(p.get("cited_by_count", 0) for p in profiles),
-                # The h-index does not add up; the main profile's is the best approximation.
-                "h_index": max((s.get("h_index", 0) for s in stats), default=0),
-                "i10_index": max((s.get("i10_index", 0) for s in stats), default=0),
-                "topics": " · ".join(dict.fromkeys(topics)),
-            }
-        )
-        for p in profiles:
-            for year in p.get("counts_by_year") or []:
-                years.append(
-                    {
-                        "person": person,
-                        "year": year["year"],
-                        "works": year.get("works_count", 0),
-                        "citations": year.get("cited_by_count", 0),
-                    }
-                )
+        authors.append(author_row(person, ids, profiles))
+        years += year_rows(person, profiles)
         venues += venue_counts(person, ids)
-        listed = get(
-            "/works",
-            filter=works_filter(ids),
-            sort="cited_by_count:desc",
-            per_page=TOP_WORKS,
-            select="title,publication_year,type,doi,cited_by_count,open_access,primary_location",
-        )["results"]
-        for work in listed:
-            source = ((work.get("primary_location") or {}).get("source") or {}).get("display_name")
-            works.append(
-                {
-                    "person": person,
-                    "title": work.get("title") or "",
-                    "year": work.get("publication_year"),
-                    "type": work.get("type") or "",
-                    "venue": source or "",
-                    "doi": work.get("doi") or "",
-                    "cited_by_count": work.get("cited_by_count", 0),
-                    "is_oa": bool((work.get("open_access") or {}).get("is_oa")),
-                }
-            )
+        listed = top_works(person, ids)
+        works += listed
         print(f"{person}: {authors[-1]['cited_by_count']:,} citations, {len(listed)} works")
     # If OpenAlex fails halfway (say, the day's budget runs out), nothing is written and
     # the previous files stay as they were.

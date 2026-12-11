@@ -33,6 +33,7 @@ module-name = ["cic_dashboard", "cic_pipeline"]
 [dependency-groups]
 dev = [
     "bandit[toml]>=1.9.4",
+    "import-linter>=2.17",
     "mypy>=2.4.0",
     "pre-commit>=4.7.0",
     "pytest>=9",
@@ -79,3 +80,43 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = ["--import-mode=importlib", "-ra"]
 strict = true
+
+# The layering the refactor set up, checked on every run (`uv run lint-imports`).
+[tool.importlinter]
+root_packages = ["cic_dashboard", "cic_pipeline"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "The app never imports the offline pipeline"
+type = "forbidden"
+source_modules = ["cic_dashboard"]
+forbidden_modules = ["cic_pipeline"]
+
+[[tool.importlinter.contracts]]
+name = "Only the UI (and app.py, which starts it) uses Streamlit and Plotly"
+type = "forbidden"
+source_modules = [
+    "cic_dashboard.config",
+    "cic_dashboard.domain",
+    "cic_dashboard.http_json",
+    "cic_dashboard.llm",
+    "cic_dashboard.search",
+    "cic_dashboard.snapshot",
+    "cic_dashboard.text",
+    "cic_pipeline",
+]
+forbidden_modules = ["streamlit", "plotly"]
+
+[[tool.importlinter.contracts]]
+name = "Lower layers never import the UI"
+type = "forbidden"
+source_modules = [
+    "cic_dashboard.config",
+    "cic_dashboard.domain",
+    "cic_dashboard.http_json",
+    "cic_dashboard.llm",
+    "cic_dashboard.search",
+    "cic_dashboard.snapshot",
+    "cic_dashboard.text",
+]
+forbidden_modules = ["cic_dashboard.ui", "cic_dashboard.app"]

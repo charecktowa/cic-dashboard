@@ -31,6 +31,7 @@ LOW_SHARE = 0.3
 SHOWN = 15
 # Without these tables there is nothing to compare.
 REQUIRED = ("meta", "totals", "people", "thesis_titles", "output_titles", "project_titles")
+PEOPLE = "people.parquet"
 # Per-person counts in people.parquet: if they change, the profile changed even if the name did not.
 COUNTS = ("director_1", "director_2", "committee", "theses", "outputs", "projects")
 # totals.parquet's columns before they were renamed: a backup may still have them.
@@ -145,8 +146,8 @@ def changes(old: Path, new: Path) -> list[Change]:
 
 def lab_moves(old: Path, new: Path) -> list[str]:
     """People still on the dashboard who changed labs."""
-    before = pl.read_parquet(old / "people.parquet").select("person", "lab")
-    after = pl.read_parquet(new / "people.parquet").select("person", "lab")
+    before = pl.read_parquet(old / PEOPLE).select("person", "lab")
+    after = pl.read_parquet(new / PEOPLE).select("person", "lab")
     moved = before.join(after, on="person", suffix="_after").filter(
         pl.col("lab").ne_missing(pl.col("lab_after"))
     )
@@ -159,8 +160,8 @@ def count_changes(old: Path, new: Path) -> pl.DataFrame:
     It catches what titles do not show: a thesis that changes director, or an output that
     gains a CIC author without changing its title.
     """
-    before = pl.read_parquet(old / "people.parquet").select("person", *COUNTS)
-    after = pl.read_parquet(new / "people.parquet").select("person", *COUNTS)
+    before = pl.read_parquet(old / PEOPLE).select("person", *COUNTS)
+    after = pl.read_parquet(new / PEOPLE).select("person", *COUNTS)
     # The counts are UInt32: a negative difference would wrap around without the cast.
     return (
         before.join(after, on="person", suffix="_after")
@@ -182,7 +183,7 @@ def stale_links(new: Path, mapping: list[dict[str, str]]) -> dict[str, list[str]
     It happens when the catalog fixes a name: the link keeps the old one, and the profile
     stops showing the level or the publications until it is fixed by hand.
     """
-    present = set(pl.read_parquet(new / "people.parquet")["person"])
+    present = set(pl.read_parquet(new / PEOPLE)["person"])
     found = {
         "openalex_authors.csv": sorted(row["person"] for row in mapping if openalex.split_ids(row))
     }

@@ -226,7 +226,8 @@ def test_post_reports_failures_without_the_key(
     assert KEY not in caplog.text
     assert "idea privada" not in caplog.text
     # Without the original exception chained: a traceback does not show it either.
-    assert error.value.__cause__ is None and error.value.__suppress_context__
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
 
 
 def test_only_index_titles_are_retried(api: FakePost) -> None:

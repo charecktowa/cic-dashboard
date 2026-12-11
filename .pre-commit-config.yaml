@@ -20,6 +20,13 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      # The import contracts in pyproject.toml, in the project's environment too.
+      - id: import-linter
+        name: import contracts
+        entry: uv run --frozen lint-imports
+        language: system
+        types: [python]
+        pass_filenames: false
 
   - repo: https://github.com/PyCQA/bandit
     rev: 1.9.4

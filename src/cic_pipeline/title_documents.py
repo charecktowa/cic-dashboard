@@ -32,6 +32,19 @@ def title_id(title: str) -> str:
     return hashlib.sha256(normalize_title(title).encode("utf-8")).hexdigest()
 
 
+def thesis_directors(thesis: dict) -> list[tuple[str | None, str | None]]:
+    """(role, person) for each director of a thesis; one unlinked entry when it has none.
+
+    A thesis without directors is still indexed, linked to its lab only.
+    """
+    directors: list[tuple[str | None, str | None]] = [
+        (role, thesis.get(column))
+        for role, column in (("Director 1", "director_1"), ("Director 2", "director_2"))
+        if thesis.get(column)
+    ]
+    return directors or [(None, None)]
+
+
 def collect_title_documents(data_dir: Path = DATA) -> pl.DataFrame:
     """One row per public title-person-source link, without student names.
 
@@ -70,23 +83,15 @@ def collect_title_documents(data_dir: Path = DATA) -> pl.DataFrame:
         )
 
     for thesis in tables["thesis_titles"].iter_rows(named=True):
-        directors = [
-            (role, thesis.get(column))
-            for role, column in (("Director 1", "director_1"), ("Director 2", "director_2"))
-            if thesis.get(column)
-        ]
-        if directors:
-            for role, person in directors:
-                add(
-                    thesis.get("title"),
-                    "Tesis",
-                    level=thesis.get("level"),
-                    person=person,
-                    lab=thesis.get("lab"),
-                    role=role,
-                )
-        else:
-            add(thesis.get("title"), "Tesis", level=thesis.get("level"), lab=thesis.get("lab"))
+        for role, person in thesis_directors(thesis):
+            add(
+                thesis.get("title"),
+                "Tesis",
+                level=thesis.get("level"),
+                person=person,
+                lab=thesis.get("lab"),
+                role=role,
+            )
 
     for output in tables["output_titles"].iter_rows(named=True):
         add(

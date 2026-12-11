@@ -613,7 +613,8 @@ def test_profile_lists_theses_by_role() -> None:
     theses = store.load("thesis_titles")
     directed = theses.filter(pl.col("director_1") == "Persona 1")
     committee = theses.filter(pl.col("committee").list.contains("Persona 1"))
-    assert not directed.is_empty() and not committee.is_empty()
+    assert not directed.is_empty()
+    assert not committee.is_empty()
     app = render_profile_app("Persona 1")
     labels = [e.label for e in app.expander]
     assert f"Como Director 1 ({directed.height})" in labels
@@ -1114,7 +1115,8 @@ def test_finder_says_when_no_title_mentions_a_word(semantic_finder: list[str]) -
     assert not app.exception, app.exception
     notices = [i.value for i in app.info if "Ningún título del catálogo menciona" in i.value]
     # With its accent, as the visitor wrote it.
-    assert notices and "«odontología»" in notices[0]
+    assert notices
+    assert "«odontología»" in notices[0]
 
 
 @pytest.mark.usefixtures("tables")
@@ -1139,7 +1141,8 @@ def test_finder_lists_up_to_five_related_works(
     shown = [e for e in app.expander if e.label.startswith("Obras afines")]
     (people,) = advisors
     cards = people.head(len(shown))
-    assert shown and len(shown) == min(5, people.height)
+    assert shown
+    assert len(shown) == min(5, people.height)
     for expander, row in zip(shown, cards.iter_rows(named=True), strict=True):
         # Each card, in order, shows its advisor's related works, best to worst.
         assert expander.label == f"Obras afines ({row['evidence_count']})"
@@ -1181,7 +1184,8 @@ def test_neighbor_areas_are_opt_in_and_launch_a_search(
     assert neighbor_chat == []
     ask = next(b for b in app.button if "Sugerir áreas cercanas" in b.label)
     ask.click().run()
-    assert len(neighbor_chat) == 1 and "odontología" in neighbor_chat[0]
+    assert len(neighbor_chat) == 1
+    assert "odontología" in neighbor_chat[0]
     # Only the suggestion with works in the catalog is offered.
     offered = [b for b in app.button if str(b.key).startswith("neighbor-")]
     assert [b.label for b in offered] == ["Redes neuronales"]

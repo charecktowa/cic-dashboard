@@ -55,6 +55,10 @@ jobs:
       - name: Mypy
         run: uv run --no-sync --no-build mypy .
 
+      # The layering contracts in pyproject.toml: no pipeline in the app, Streamlit only in ui/.
+      - name: Import contracts
+        run: uv run --no-sync --no-build lint-imports
+
       - name: Bandit
         run: uv run --no-sync --no-build bandit -r . -x ./.venv,./tests -c pyproject.toml
 
