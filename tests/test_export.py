@@ -1,4 +1,4 @@
-"""La instantánea es lo único que se publica, así que se revisa qué contiene."""
+"""The snapshot is the only thing published, so its contents are checked."""
 
 import datetime
 from collections import Counter
@@ -23,7 +23,7 @@ from cic_pipeline.storage import snapshot_lock
 
 def test_every_table_is_built(tables: dict[str, pl.DataFrame]) -> None:
     empty = [name for name, frame in tables.items() if frame.is_empty()]
-    assert not empty, f"tablas vacías: {empty}"
+    assert not empty, f"empty tables: {empty}"
 
 
 def test_only_staff_titles_are_published(
@@ -32,18 +32,18 @@ def test_only_staff_titles_are_published(
     products = set(catalog["outputs"]["title"])
     projects = set(catalog["projects"]["title"])
     theses = set(catalog["theses"]["title"])
-    # Si se repitieran, un título filtrado pasaría por uno permitido y no se notaría.
+    # If they repeated, a leaked title would pass for an allowed one unnoticed.
     assert theses and projects
     assert not theses & (products | projects)
     assert not products & projects
     allowed = {"output_titles": products, "project_titles": projects, "thesis_titles": theses}
     for name, frame in tables.items():
         assert "title" not in frame.columns or name in allowed, name
-        # Los títulos de tesis y de proyectos solo salen en su propia tabla.
+        # Thesis and project titles only appear in their own table.
         hidden = (theses | projects) - allowed.get(name, set())
         for column in frame.select(pl.col(pl.String)).columns:
             leaked = hidden & set(frame[column].drop_nulls())
-            assert not leaked, f"{name}.{column} publica un título oculto"
+            assert not leaked, f"{name}.{column} publishes a hidden title"
     for name, titles in allowed.items():
         assert set(tables[name]["title"]) <= titles, name
 
@@ -51,7 +51,7 @@ def test_only_staff_titles_are_published(
 def test_titles_belong_to_research_staff(tables: dict[str, pl.DataFrame]) -> None:
     people = tables["people"]
     externals = people.filter(pl.col("lab").is_null() & (pl.col("outputs") > 0))
-    assert not externals.is_empty(), "el catálogo falso debe tener un externo con productos"
+    assert not externals.is_empty(), "the fake catalog must have an external person with outputs"
     staff = set(people.drop_nulls("lab")["person"])
     assert set(tables["output_titles"]["person"]) <= staff
     assert set(tables["project_titles"]["person"]) <= staff
@@ -59,7 +59,7 @@ def test_titles_belong_to_research_staff(tables: dict[str, pl.DataFrame]) -> Non
 
 def test_profiles_list_every_publication(tables: dict[str, pl.DataFrame]) -> None:
     listed = tables["output_titles"].group_by("person").agg(listed=pl.len())
-    # Solo artículos y congresos llevan título publicado; un producto "Otro" no cuenta.
+    # Only articles and conference papers get a published title; an "Otro" output does not.
     counted = (
         tables["people"]
         .drop_nulls("lab")
@@ -69,7 +69,7 @@ def test_profiles_list_every_publication(tables: dict[str, pl.DataFrame]) -> Non
     both = counted.join(listed, on="person", how="left")
     assert both["listed"].to_list() == both["published"].to_list()
     repeated = tables["output_titles"].filter(pl.struct("person", "title", "year").is_duplicated())
-    assert not repeated.is_empty(), "el catálogo falso debe tener un título repetido"
+    assert not repeated.is_empty(), "the fake catalog must have a repeated title"
 
 
 def test_no_future_years_reach_the_snapshot(tables: dict[str, pl.DataFrame]) -> None:
@@ -86,7 +86,7 @@ def test_future_items_leave_no_trace(
     this_year = datetime.date.today().year
     future = catalog[source].filter(pl.col("year") > this_year).select(key)
     assert not future.is_empty()
-    # Quitarlos del catálogo antes de exportar debe dar exactamente la misma instantánea.
+    # Removing them from the catalog before exporting must give exactly the same snapshot.
     without = {
         name: frame.join(future, on=key, how="anti") if key in frame.columns else frame
         for name, frame in catalog.items()
@@ -99,7 +99,7 @@ def test_future_items_leave_no_trace(
             assert_frame_equal(frame.drop(drop), tables[name].drop(drop), check_row_order=False)
         except AssertionError:
             changed.append(name)
-    assert not changed, f"un elemento futuro todavía cambia: {changed}"
+    assert not changed, f"a future item still changes: {changed}"
 
 
 def test_no_ids_reach_the_snapshot(tables: dict[str, pl.DataFrame]) -> None:
@@ -124,7 +124,7 @@ def homonyms(rows: list[tuple[int, str]]) -> dict[int, str]:
 def test_homonyms_keep_their_number_between_exports() -> None:
     rows = [(7, "Ana López"), (3, "Ana López"), (5, "Luis Pérez"), (1, "Ana López")]
     expected = {1: "Ana López (1)", 3: "Ana López (2)", 7: "Ana López (3)", 5: "Luis Pérez"}
-    # La base de datos no promete un orden: cualquiera debe dar los mismos nombres.
+    # The database promises no order: any order must give the same names.
     assert homonyms(rows) == expected
     assert homonyms(rows[::-1]) == expected
 
@@ -132,14 +132,14 @@ def test_homonyms_keep_their_number_between_exports() -> None:
 def test_homonym_labels_never_take_an_existing_name() -> None:
     labels = homonyms([(1, "Ana López"), (2, "Ana López (2)"), (3, "Ana López")])
     assert labels == {1: "Ana López (1)", 2: "Ana López (2)", 3: "Ana López (3)"}
-    # Ni siquiera cuando el nombre literal también se repite.
+    # Not even when the literal name repeats too.
     labels = homonyms([(1, "Ana"), (2, "Ana"), (3, "Ana (1)"), (4, "Ana (1)")])
     assert len(set(labels.values())) == 4
 
 
 def test_an_empty_duplicate_profile_does_not_rename_the_advisor() -> None:
-    # Diciembre de 2026: el CIC publicó dos páginas con el mismo asesor externo, ambas
-    # vacías. Solo cuenta quien aparece en algo, así que su nombre no lleva sufijo.
+    # December 2026: the CIC published two pages for the same external advisor, both
+    # empty. Only people who appear in something count, so the name gets no suffix.
     people = pl.DataFrame(
         {
             "person_id": [1, 2, 3, 4],
@@ -177,10 +177,10 @@ def test_a_future_only_namesake_does_not_rename_anyone(
     key: str,
     link: str,
 ) -> None:
-    # Un homónimo sin laboratorio cuya única actividad es de un año futuro: build() la
-    # descarta, así que tampoco debe ponerle sufijo a "Persona 1".
+    # A namesake without a lab whose only activity is in a future year: build() drops
+    # it, so it must not add a suffix to "Persona 1" either.
     future = catalog[source].filter(pl.col("year") > datetime.date.today().year)[key][0]
-    # El catálogo inventado numera a sus personas de 1 a height.
+    # The made-up catalog numbers its people from 1 to height.
     namesake = catalog["people"].height + 1
     people = pl.concat(
         [
@@ -210,8 +210,8 @@ def test_write_replaces_the_snapshot(tmp_path: Path) -> None:
     export.write({"meta": pl.DataFrame({"v": [2]})}, tmp_path)
 
     files = snapshot_files(tmp_path)
-    # La tabla que ya no se exporta se va; las de OpenAlex, el índice de títulos y el SNII
-    # no son de esta exportación.
+    # The table no longer exported goes; OpenAlex's, the title index and the SNII
+    # do not belong to this export.
     assert set(files) == {"meta", "openalex_authors", "title_embeddings", "snii"}
     assert files["meta"]["v"].to_list() == [2]
     assert not [p for p in tmp_path.iterdir() if p.name.startswith(".staging-")]
@@ -236,11 +236,11 @@ def test_failed_write_keeps_the_previous_snapshot(
 
     def fail_on_totals(frame: pl.DataFrame, path: Path, **kwargs: object) -> None:
         if Path(path).stem == "totals":
-            raise OSError("disco lleno")
+            raise OSError("disk full")
         original(frame, path)
 
     monkeypatch.setattr(pl.DataFrame, "write_parquet", fail_on_totals)
-    with pytest.raises(OSError, match="disco lleno"):
+    with pytest.raises(OSError, match="disk full"):
         export.write(
             {"meta": pl.DataFrame({"v": [2]}), "totals": pl.DataFrame({"v": [2]})}, tmp_path
         )
@@ -253,19 +253,19 @@ def test_failed_write_keeps_the_previous_snapshot(
 
 def test_person_venues_add_up_to_each_profile(tables: dict[str, pl.DataFrame]) -> None:
     by_person = tables["person_venues"].group_by("person").agg(pl.sum("outputs"))
-    # En el catálogo falso todos los productos tienen revista o congreso.
+    # In the fake catalog every output has a journal or conference.
     expected = tables["people"].filter(pl.col("outputs") > 0).select("person", "outputs")
     assert_frame_equal(by_person, expected, check_row_order=False, check_dtypes=False)
-    # Una revista se llama igual en el perfil de una persona que en el de su laboratorio.
+    # A venue has the same name on a person's profile as on their lab's.
     assert set(tables["person_venues"]["venue"]) <= set(tables["venues"]["venue"])
 
 
 def test_person_venues_match_the_catalog(
     catalog: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame]
 ) -> None:
-    # Calculado directo del catálogo: los totales podrían cuadrar aunque un producto
-    # cayera en la revista equivocada. El catálogo falso escribe cada revista de una sola
-    # forma, así que su nombre es el que se publica.
+    # Computed straight from the catalog: the totals could match even if an output
+    # landed in the wrong venue. The fake catalog spells each venue a single way,
+    # so its name is the one published.
     dated = catalog["outputs"].filter(pl.col("year") <= datetime.date.today().year)
     expected = (
         catalog["output_authors"]
@@ -292,8 +292,8 @@ def test_project_titles_group_each_project_once() -> None:
         "people": frame(
             [(1, "Ana López", "IA"), (2, "Luis Pérez", None)], ["person_id", "person", "lab"]
         ),
-        # El mismo proyecto registrado en dos años, una vez en mayúsculas y con otro rol;
-        # otro sin año.
+        # The same project recorded in two years, once in capitals and with another role;
+        # another without a year.
         "projects": frame(
             [
                 (10, "Redes neuronales", 2023),
@@ -313,11 +313,11 @@ def test_project_titles_group_each_project_once() -> None:
         ),
     }
     titles = export_titles.project_titles(d).to_dicts()
-    # Luis no tiene laboratorio en el CIC: no aparece.
+    # Luis has no CIC lab: he does not appear.
     assert titles == [
         {
             "person": "Ana López",
-            # Una sola fila, con el título y el rol de su registro más reciente.
+            # A single row, with the title and role of its latest record.
             "title": "Redes neuronales",
             "years": [2021, 2023],
             "role": "Responsable técnico",
@@ -330,7 +330,7 @@ def test_thesis_titles_name_only_people_on_the_dashboard(
     catalog: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame]
 ) -> None:
     theses = tables["thesis_titles"]
-    # Ni alumno ni ids: si alguien agrega una columna, esta prueba obliga a revisarla.
+    # No student and no ids: if someone adds a column, this test forces a review of it.
     assert set(theses.columns) == {
         "title",
         "level",
@@ -348,17 +348,17 @@ def test_thesis_titles_name_only_people_on_the_dashboard(
         | set(theses["committee"].explode().drop_nulls())
     )
     assert named <= shown
-    # Quien participó sin estar en el tablero se cuenta, no se nombra.
+    # Someone who took part without being on the dashboard is counted, not named.
     hidden = set(catalog["people"]["person"]) - shown
-    assert hidden, "el catálogo falso debe tener a alguien fuera del tablero"
+    assert hidden, "the fake catalog must have someone off the dashboard"
     assert theses["others"].sum() > 0
 
 
 def test_thesis_titles_match_the_catalog(
     catalog: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame]
 ) -> None:
-    # Calculado directo del catálogo, tesis por tesis. Los títulos falsos se repiten, así
-    # que se comparan tesis completas y no se busca por título.
+    # Computed straight from the catalog, thesis by thesis. The fake titles repeat, so
+    # whole theses are compared instead of searching by title.
     shown = set(tables["people"]["person"])
     names = dict(catalog["people"].select("person_id", "person").iter_rows())
     roles: dict[int, dict[str, list[str]]] = {}
@@ -399,7 +399,7 @@ def test_venue_spellings_share_a_key() -> None:
     outputs = pl.DataFrame(
         {
             "product_id": [1, 2, 3, 4],
-            # La forma minoritaria va primero: así no basta con mostrar la primera.
+            # The minority spelling comes first: so showing the first one is not enough.
             "venue": [
                 "Journal of Intelligent and Fuzzy Systems",
                 "Journal of Intelligent & Fuzzy Systems",
@@ -411,9 +411,9 @@ def test_venue_spellings_share_a_key() -> None:
     scoped, names = export_venues.keyed_venues(outputs)
     keys = scoped["venue_key"].to_list()
     assert keys[0] == keys[1] == keys[2] == "journal of intelligent and fuzzy systems"
-    # Dentro de una sigla, "&" no se vuelve "and".
+    # Inside an acronym, "&" does not become "and".
     assert keys[3] == "ieee roc c 2014"
-    # Se muestra con la forma más frecuente.
+    # It is shown with the most frequent spelling.
     shown = names.filter(pl.col("venue_key") == keys[0])["venue"][0]
     assert shown == "Journal of Intelligent & Fuzzy Systems"
 
@@ -424,11 +424,11 @@ def test_export_without_password_says_where_to_put_it(monkeypatch: pytest.Monkey
     with pytest.raises(SystemExit) as stop:
         export.main()
     message = str(stop.value)
-    # Dónde va la contraseña, cómo cargarla y de qué base: la que está configurada.
-    assert "escribe ahí la contraseña" in message
-    assert "a .env" in message
+    # Where the password goes, how to load it, and for which database: the configured one.
+    assert "put the password" in message
+    assert "to .env" in message
     assert "--env-file .env" in message
-    assert "tu base otra_base" in message
+    assert "your otra_base database" in message
 
 
 @pytest.mark.parametrize(
@@ -443,7 +443,7 @@ def test_export_without_password_says_where_to_put_it(monkeypatch: pytest.Monkey
             "Metodología sistémica para la enseñanza [Systemic methodology for teaching]",
             "Metodología sistémica para la enseñanza",
         ),
-        # Un paréntesis corto o a media frase es parte del título.
+        # A short or mid-sentence parenthesis is part of the title.
         (
             "Implementación de un controlador difuso (fuzzy controller) en un FPGA",
             "Implementación de un controlador difuso (fuzzy controller) en un FPGA",
@@ -452,7 +452,7 @@ def test_export_without_password_says_where_to_put_it(monkeypatch: pytest.Monkey
             "One More Geometric Interpretation of Pearson's Correlation (Aceptado)",
             "One More Geometric Interpretation of Pearson's Correlation (Aceptado)",
         ),
-        # Un título que es todo paréntesis no se queda vacío.
+        # A title that is all parenthesis does not end up empty.
         ("(Estudio de caso sobre redes neuronales)", "(Estudio de caso sobre redes neuronales)"),
     ],
 )
@@ -462,17 +462,17 @@ def test_original_title_drops_a_trailing_translation(title: str, original: str) 
 
 def test_title_languages_read_grammar_not_borrowed_terms() -> None:
     titles = {
-        # Términos técnicos en inglés dentro de un título en español.
+        # English technical terms inside a Spanish title.
         "Aplicaciones de seguridad con Man-in-the-Middle para casos de malware": "es",
         "Deep learning para detección de malware en Android": "es",
-        # Títulos cortos, sin palabras como "de" o "the", que la heurística de antes empataba.
+        # Short titles, without words like "de" or "the", that the old heuristic tied on.
         "Automatic Sarcasm Detection": "en",
         "Parametric Type-2 Fuzzy Logic Systems": "en",
         "Apoyo encuentro Red Cómputo": "es",
-        # Con su traducción al final, cuenta la parte original.
+        # With a trailing translation, the original part counts.
         "Dynamic Stability in an Endoreversible Chemical Reactor "
         "(Estabilidad Dinámica de un Reactor Químico Endorreversible)": "en",
-        # Sin letras no hay con qué decidir.
+        # Without letters there is nothing to decide by.
         "2023": None,
     }
     assert export_terms.title_languages(list(titles)) == list(titles.values())
@@ -496,7 +496,7 @@ def test_language_counts_every_title_once() -> None:
         schema_overrides={"year": pl.Int32},
     )
     language = export_terms.title_language(docs).sort("source")
-    # Los títulos sin idioma (sin letras o vacíos) no se cuentan.
+    # Titles without a language (no letters, or empty) are not counted.
     assert language.select("source", "level", "english", "titles").rows() == [
         ("Artículo", None, 1, 2),
         ("Tesis", "Maestría", 0, 1),
@@ -507,7 +507,7 @@ def test_language_splits_theses_by_level(
     tables: dict[str, pl.DataFrame], catalog: dict[str, pl.DataFrame]
 ) -> None:
     language = tables["language"]
-    # Solo las tesis tienen nivel, y cada nivel suma sus tesis del catálogo.
+    # Only theses have a level, and each level adds up its catalog theses.
     assert language.filter(pl.col("level").is_not_null())["source"].unique().to_list() == ["Tesis"]
     theses = language.filter(pl.col("source") == "Tesis")
     counted = dict(theses.group_by("level").agg(pl.sum("titles")).iter_rows())

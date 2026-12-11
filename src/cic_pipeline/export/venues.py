@@ -6,15 +6,15 @@ from cic_dashboard.text import words_expr
 
 
 def keyed_venues(outputs: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Productos con revista o congreso, y un nombre por cada forma de escribirlo.
+    """Outputs with a journal or conference, and one name per way of spelling it.
 
-    Las variantes de escritura de una misma revista (con o sin acentos, mayúsculas, "&"
-    o "and") comparten `venue_key` y se muestran con su nombre más frecuente.
+    Spelling variants of the same venue (with or without accents, case, "&" or "and")
+    share `venue_key` and are shown under their most frequent name.
     """
     scoped = (
         outputs.drop_nulls("venue")
-        # "Intelligent & Fuzzy" y "Intelligent and Fuzzy" son la misma revista. Solo el "&"
-        # entre palabras: dentro de una sigla, como ROC&C, no es un "and".
+        # "Intelligent & Fuzzy" and "Intelligent and Fuzzy" are the same journal. Only an "&"
+        # between words: inside an acronym, as in ROC&C, it is not an "and".
         .with_columns(spelled=pl.col("venue").str.replace_all(r"\s&\s", " and "))
         .with_columns(venue_key=words_expr("spelled").list.join(" "))
         .drop("spelled")
@@ -24,7 +24,7 @@ def keyed_venues(outputs: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
 
 
 def count_venues(scoped: pl.DataFrame, names: pl.DataFrame, by: str) -> pl.DataFrame:
-    """Productos por revista o congreso, tipo y `by`, con su primer y último año."""
+    """Outputs per venue, kind and `by`, with their first and last year."""
     return (
         scoped.group_by("venue_key", "kind", by)
         .agg(outputs=pl.col("product_id").n_unique(), first=pl.min("year"), last=pl.max("year"))
@@ -34,7 +34,7 @@ def count_venues(scoped: pl.DataFrame, names: pl.DataFrame, by: str) -> pl.DataF
 
 
 def venues(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
-    """Productos por revista o congreso y tipo, en total (lab nulo) y por laboratorio."""
+    """Outputs per venue and kind, overall (null lab) and per lab."""
     scoped, names = keyed_venues(d["outputs"])
     overall = scoped.with_columns(lab=pl.lit(None, dtype=pl.String))
     per_lab = scoped.join(d["output_labs"].select("product_id", "lab"), on="product_id")
@@ -42,7 +42,7 @@ def venues(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
 
 
 def person_venues(d: dict[str, pl.DataFrame], kept: pl.DataFrame) -> pl.DataFrame:
-    """Productos de cada persona del tablero por revista o congreso y tipo."""
+    """Outputs of each person on the dashboard per venue and kind."""
     scoped, names = keyed_venues(d["outputs"])
     authors = (
         d["output_authors"]

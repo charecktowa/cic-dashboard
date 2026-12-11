@@ -6,18 +6,17 @@ import polars as pl
 
 from cic_pipeline.export.labels import COMMITTEE
 
-# Quien no tiene laboratorio en el CIC entra si participó en al menos estas tesis.
+# Someone without a CIC lab is included if they took part in at least this many theses.
 MIN_EXTERNAL_THESES = 3
 TOP_COLLABORATORS = 10
 
 
 def label_homonyms(people: pl.DataFrame) -> pl.DataFrame:
-    """Un nombre distinto por persona: los homónimos llevan un sufijo " (n)".
+    """A distinct name per person: namesakes get a " (n)" suffix.
 
-    El nombre es la llave de cada persona en la instantánea, que no publica ids. El
-    sufijo sigue el orden de `person_id`, así que la misma persona conserva su número
-    entre exportaciones, y salta los nombres que ya existen: otra persona podría
-    llamarse literalmente "Ana López (2)".
+    The name is each person's key in the snapshot, which publishes no ids. The suffix
+    follows `person_id` order, so the same person keeps their number across exports, and
+    it skips names that already exist: someone could literally be called "Ana López (2)".
     """
     people = people.sort("person_id")
     names = people["person"].to_list()
@@ -37,11 +36,11 @@ def label_homonyms(people: pl.DataFrame) -> pl.DataFrame:
 
 
 def active_people(people: pl.DataFrame, *links: pl.DataFrame) -> pl.DataFrame:
-    """Quien tiene laboratorio o aparece en alguna tesis, producto o proyecto.
+    """Whoever has a lab or appears in some thesis, output or project.
 
-    Un perfil sin nada de eso no sale en el tablero, pero sí le quitaría su nombre a un
-    homónimo: el sitio del CIC llegó a publicar dos páginas con la misma persona, y sin
-    este filtro el asesor real pasaba a llamarse "Nombre (3)".
+    A profile with none of that is not shown on the dashboard, but it would still take a
+    namesake's plain name: the CIC site once published two pages for the same person, and
+    without this filter the real advisor became "Nombre (3)".
     """
     linked = pl.concat([link.select("person_id") for link in links]).unique()
     return people.filter(
@@ -50,7 +49,7 @@ def active_people(people: pl.DataFrame, *links: pl.DataFrame) -> pl.DataFrame:
 
 
 def people_profiles(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
-    """Perfil agregado de cada persona investigadora o asesora frecuente."""
+    """Aggregated profile of each researcher or frequent advisor."""
     roles = d["participations"].join(d["theses"].select("thesis_id", "level"), on="thesis_id")
     by_role = roles.group_by("person_id").agg(
         director_1=(pl.col("role") == "Director 1").sum(),
@@ -105,7 +104,7 @@ def people_profiles(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
         .agg(theses=pl.len())
     )
 
-    # Quién coincide con quién en las mismas tesis (como director o en el comité).
+    # Who shares theses with whom (as director or on the committee).
     pairs = (
         d["participations"]
         .join(kept, on="person_id")
@@ -117,7 +116,7 @@ def people_profiles(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
         .filter(pl.col("person") != pl.col("other"))
         .group_by("person", "other")
         .agg(theses=pl.len())
-        # El nombre desempata: sin él, el top de cada persona cambiaría entre exportaciones.
+        # The name breaks ties: without it, each person's top list would change between exports.
         .sort(["theses", "other"], descending=[True, False])
         .group_by("person", maintain_order=True)
         .head(TOP_COLLABORATORS)

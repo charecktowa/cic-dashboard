@@ -6,16 +6,17 @@ from cic_dashboard.config import current_year
 
 
 def totals(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
+    """The headline figures of Inicio and Acerca de: (metric, value), labels for visitors."""
     return pl.DataFrame(
         {
-            "metrica": [
+            "metric": [
                 "Personas investigadoras",
                 "Laboratorios",
                 "Tesis",
                 "Proyectos",
                 "Artículos y congresos",
             ],
-            "valor": [
+            "value": [
                 d["people"].drop_nulls("lab").height,
                 d["labs"].height,
                 d["theses"].height,
@@ -27,7 +28,7 @@ def totals(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
 
 
 def outputs_by_year(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
-    """Productos por año y tipo, una vez en total (lab nulo) y otra por laboratorio."""
+    """Outputs per year and kind, once overall (null lab) and once per lab."""
     dated = d["outputs"].drop_nulls("year")
     overall = dated.group_by("year", "kind").agg(outputs=pl.len())
     per_lab = (
@@ -80,7 +81,7 @@ def lab_stats(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
 
 
 def lab_pairs(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
-    """Elementos compartidos por cada par de laboratorios, por tipo de vínculo."""
+    """Items shared by each pair of labs, per kind of link."""
 
     def shared(item_labs: pl.DataFrame, key: str) -> pl.DataFrame:
         return (
@@ -112,10 +113,10 @@ def lab_pairs(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
 
 
 def project_stats(d: dict[str, pl.DataFrame]) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Proyectos por laboratorio, año y alcance, y por laboratorio, año y equipo.
+    """Projects per lab, year and scope, and per lab, year and team size.
 
-    `lab` es nulo en las filas de todos los laboratorios, así que un proyecto de
-    dos laboratorios cuenta una sola vez ahí.
+    `lab` is null in the all-labs rows, so a project of two labs counts only once
+    there.
     """
     lab_count = d["project_labs"].group_by("project_id").agg(labs=pl.len())
     team = d["project_members"].group_by("project_id").agg(members=pl.len())

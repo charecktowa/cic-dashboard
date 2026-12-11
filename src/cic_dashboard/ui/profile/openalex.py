@@ -13,7 +13,7 @@ from cic_dashboard.ui.widgets import OPENALEX_URL
 
 
 def render_openalex(person: str) -> None:
-    """Métricas, citas por año y trabajos más citados según OpenAlex."""
+    """Metrics, citations per year and most-cited works according to OpenAlex."""
     authors = load_optional("openalex_authors")
     found = authors.filter(pl.col("person") == person) if authors is not None else None
     if found is None or found.is_empty():

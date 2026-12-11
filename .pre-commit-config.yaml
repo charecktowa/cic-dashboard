@@ -1,17 +1,17 @@
-# Mantén cada `rev` igual a la versión resuelta en uv.lock: los hooks corren en sus
-# propios entornos, así que una versión distinta revisa con reglas distintas a CI.
+# Keep each `rev` equal to the version resolved in uv.lock: hooks run in their own
+# environments, so a different version checks with different rules than CI.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
     hooks:
-      # Solo revisan: ningún hook reescribe el código que se está confirmando.
+      # Check only: no hook rewrites the code being committed.
       - id: ruff-check
       - id: ruff-format
         args: [--check]
 
-  # mypy necesita Polars, Plotly y Streamlit para revisar sus tipos: en un entorno propio
-  # los tomaría como Any y dejaría pasar errores que CI sí ve. Por eso corre en el
-  # entorno del proyecto, con las versiones de uv.lock, igual que en CI.
+  # mypy needs Polars, Plotly and Streamlit to check their types: in its own environment
+  # it would treat them as Any and let through errors CI does catch. So it runs in the
+  # project's environment, with uv.lock's versions, just like in CI.
   - repo: local
     hooks:
       - id: mypy
@@ -53,5 +53,5 @@ repos:
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: v1.33.1
     hooks:
-      # Audita los workflows, incluidas acciones que no están fijadas a un commit.
+      # Audits the workflows, including actions not pinned to a commit.
       - id: zizmor

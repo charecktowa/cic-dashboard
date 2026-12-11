@@ -27,7 +27,7 @@ __all__ = ["profile_dialog", "profile_link", "render_profile", "render_publishin
 
 
 def render_profile(person: str) -> None:
-    """Cifras, tipos de trabajo, producción por año, temas y colaboración de una persona."""
+    """A person's figures, kinds of work, output per year, topics and collaboration."""
     profile = load("people").filter(pl.col("person") == person).row(0, named=True)
     per_year = load("person_year").filter(pl.col("person") == person)
 
@@ -90,7 +90,7 @@ def render_profile(person: str) -> None:
 
 @st.dialog("Perfil", width="large")
 def profile_dialog(person: str, intro: Callable[[], None] | None = None) -> None:
-    """El perfil en un diálogo; `intro`, si se da, dibuja algo propio de quien lo abre."""
+    """The profile in a dialog; `intro`, if given, draws something specific to the caller."""
     st.markdown(f"### {md_escape(person)}")
     profile_link(person, "Abrir en Perfil de asesor")
     if intro is not None:
@@ -99,7 +99,7 @@ def profile_dialog(person: str, intro: Callable[[], None] | None = None) -> None
 
 
 def profile_link(person: str, label: str | None = None) -> None:
-    """Enlace a la página Perfil de asesor, ya con esta persona elegida."""
+    """Link to the Perfil de asesor page with this person already selected."""
     st.page_link(
         "ui/pages/profile.py",
         label=label or person,

@@ -143,13 +143,14 @@ Cada una cuesta unos $0.0001, cuenta en los mismos topes y se verifica contra el
 solo puede citar, por número, las obras que recibió.
 
 Cada búsqueda, cada ayuda con IA y cada tope alcanzado deja una línea en el log, sin la idea
-ni la IP del visitante; las fallas de DashScope dejan su código. Para ver cómo va el día:
+ni la IP del visitante; las fallas de DashScope dejan su código. Como el código, los logs y la
+salida de los scripts están en inglés. Para ver cómo va el día:
 
 ```bash
 docker logs --since 24h cic-dashboard 2>&1 | grep " cic\."
 ```
 
-Si aparece seguido `tope alcanzado: hora` o `día`, los topes se quedan cortos. `compose.yaml`
+Si aparece seguido `limit reached: hour` o `day`, los topes se quedan cortos. `compose.yaml`
 rota los logs (3 archivos de 10 MB como máximo) y los fecha en la hora del centro de México
 (UTC−6).
 

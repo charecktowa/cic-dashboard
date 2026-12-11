@@ -1,7 +1,7 @@
-"""Cómo se parte un texto en términos, igual en la exportación y en la app.
+"""How a text is split into terms, the same way in the export and in the app.
 
-Un término es una palabra de contenido (sin acentos ni palabras vacías) o un
-par de palabras de contenido consecutivas, como "redes neuronales".
+A term is a content word (accents and stopwords removed) or a pair of
+consecutive content words, such as "redes neuronales".
 """
 
 import re
@@ -22,7 +22,7 @@ WORD = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 
 
 def words_expr(column: str) -> pl.Expr:
-    """Palabras en minúsculas y sin acentos de una columna de texto."""
+    """Lowercase, accent-free words of a text column."""
     return (
         pl.col(column)
         .str.to_lowercase()
@@ -37,14 +37,14 @@ def is_content(word: str) -> bool:
 
 
 def words(text: str) -> list[str]:
-    """Palabras en minúsculas y sin acentos de un texto."""
+    """Lowercase, accent-free words of a text."""
     plain = unicodedata.normalize("NFKD", text.lower())
     plain = "".join(c for c in plain if not unicodedata.combining(c))
     return re.findall(WORD, plain)
 
 
 def terms(text: str) -> list[str]:
-    """Palabras de contenido y pares consecutivos de ellas, sin repetir."""
+    """Content words and consecutive pairs of them, without repeats."""
     content = [w for w in words(text) if is_content(w)]
     pairs = [f"{a} {b}" for a, b in zip(content, content[1:], strict=False)]
     return list(dict.fromkeys(content + pairs))

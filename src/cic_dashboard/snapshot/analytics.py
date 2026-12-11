@@ -8,17 +8,17 @@ from cic_dashboard.snapshot.store import load
 
 
 def idf() -> pl.DataFrame:
-    """Qué tan informativo es cada término: los raros pesan más que los comunes."""
+    """How informative each term is: rare terms weigh more than common ones."""
     titles = load("meta")["titles"][0]
     return load("term_df").select("term", "titles", idf=(pl.lit(titles) / pl.col("titles")).log())
 
 
 def match(idea: str) -> tuple[list[str], pl.DataFrame, pl.DataFrame]:
-    """Términos reconocidos de una idea, y laboratorios y personas afines.
+    """Recognized terms of an idea, and the labs and people closest to it.
 
-    Un laboratorio suma, por cada término, la fracción de sus títulos que lo
-    usan multiplicada por su rareza. Una persona suma log(1 + títulos) por la
-    rareza, para no premiar solo a quien tiene muchos títulos.
+    For each term, a lab adds the share of its titles that use it times the
+    term's rarity. A person adds log(1 + titles) times the rarity, so having
+    many titles is not rewarded on its own.
     """
     weights = idf().filter(pl.col("term").is_in(text.terms(idea)))
     recognized = weights.sort("titles", descending=True)["term"].to_list()
@@ -56,7 +56,7 @@ def match(idea: str) -> tuple[list[str], pl.DataFrame, pl.DataFrame]:
 
 
 def rising_terms(window: int, min_titles: int) -> pl.DataFrame:
-    """Cambio en la proporción de títulos con cada término entre dos ventanas."""
+    """Change in the share of titles with each term between two windows."""
     year = current_year()
     period = (
         pl.when(pl.col("year") > year - window)
@@ -94,7 +94,7 @@ def rising_terms(window: int, min_titles: int) -> pl.DataFrame:
 
 
 def distinctive(counts: pl.DataFrame, n: int) -> pl.DataFrame:
-    """Los términos más característicos de un conjunto de conteos (term, titles)."""
+    """The most distinctive terms of a set of (term, titles) counts."""
     total = load("meta")["titles"][0]
     own = max(counts["titles"].sum(), 1)
     return (

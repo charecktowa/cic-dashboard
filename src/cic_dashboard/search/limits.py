@@ -1,7 +1,7 @@
-"""Topes de búsquedas semánticas: cada una son llamadas que se cobran a la llave de DashScope.
+"""Limits on semantic searches: each one makes calls billed to the DashScope key.
 
-La app corre en un solo proceso, así que un contador en memoria lo comparten todas las
-sesiones; se reinicia con el contenedor, lo que solo puede dar unas búsquedas de más.
+The app runs in a single process, so an in-memory counter is shared by every session; it
+resets with the container, which can only allow a few extra searches.
 """
 
 import logging
@@ -12,30 +12,30 @@ from collections.abc import Callable, Mapping
 from enum import StrEnum
 
 HOUR, DAY = 3600.0, 86400.0
-# Con la idea más larga, una búsqueda cuesta ~$0.0017 (el reranker cobra la idea por cada
-# uno de los 100 títulos): estos topes dejan el gasto en ~$5.10 al día como máximo.
-# Abrir un perfil o pedir áreas cercanas también cuenta. El tope por visitante es por IP, y
-# un salón o el campus pueden salir por una sola: 60 deja buscar a un grupo entero.
+# With the longest idea, a search costs ~$0.0017 (the reranker bills the idea once per each
+# of the 100 titles): these limits cap spending at about $5.10 a day.
+# Opening a profile or asking for nearby areas also counts. The per-visitor limit is per
+# IP, and a classroom or the campus can share one: 60 lets a whole class search.
 PER_CLIENT_PER_HOUR = 60
 GLOBAL_PER_HOUR = 600
 GLOBAL_PER_DAY = 3000
-# Con el índice ya preparado, cada búsqueda en curso suma ~5 MB y ~0.1 s de CPU; el tope
-# acota memoria y CPU si llegan muchas a la vez. Las demás esperan su turno.
+# With the index prepared, each running search adds ~5 MB and ~0.1 s of CPU; the cap
+# bounds memory and CPU when many arrive at once. The rest wait their turn.
 SEARCHES_AT_ONCE = 4
-# Cada tope alcanzado queda en el log, sin la IP: así se ve si los topes se quedan cortos.
-log = logging.getLogger("cic.topes")
+# Every limit reached is logged, without the IP: that shows whether the limits are too low.
+log = logging.getLogger("cic.limits")
 
 
 class LimitReason(StrEnum):
     """Which limit a search reached. The values are what the server log shows."""
 
-    DAY = "día"
-    HOUR = "hora"
-    CLIENT = "visitante"
+    DAY = "day"
+    HOUR = "hour"
+    CLIENT = "visitor"
 
 
 class SearchLimiter:
-    """Ventanas deslizantes por visitante, por hora y por día, seguras entre hilos."""
+    """Sliding windows per visitor, per hour and per day, safe across threads."""
 
     def __init__(
         self,
@@ -54,10 +54,10 @@ class SearchLimiter:
         self._clients: dict[str, deque[float]] = {}
 
     def allow(self, client: str) -> LimitReason | None:
-        """Registra una búsqueda si cabe en los topes; si no, devuelve cuál se alcanzó."""
+        """Records a search if it fits the limits; otherwise returns the one reached."""
         with self._lock:
-            # El reloj se lee con el candado puesto: así las ventanas quedan en orden aunque
-            # dos hilos lleguen a la vez, y drop_before() puede podar solo por la izquierda.
+            # The clock is read under the lock: the windows stay ordered even when two
+            # threads arrive together, and drop_before() can prune from the left only.
             now = self.clock()
             drop_before(self._searches, now - DAY)
             for key in list(self._clients):
@@ -73,7 +73,7 @@ class SearchLimiter:
             elif len(mine) >= self.per_client_per_hour:
                 limit = LimitReason.CLIENT
             if limit:
-                log.warning("tope alcanzado: %s", limit)
+                log.warning("limit reached: %s", limit)
                 return limit
             self._searches.append(now)
             mine.append(now)
@@ -82,16 +82,16 @@ class SearchLimiter:
 
 
 def drop_before(times: deque[float], cutoff: float) -> None:
-    """Quita de la izquierda los momentos anteriores a `cutoff` (la ventana va ordenada)."""
+    """Drops the times up to `cutoff` from the left (the window is ordered)."""
     while times and times[0] <= cutoff:
         times.popleft()
 
 
 def client_key(headers: Mapping[str, str], ip_address: str | None) -> str:
-    """Quién busca: la IP real que pone Cloudflare o, sin Cloudflare, la de la conexión.
+    """Who is searching: the real IP Cloudflare sets or, without Cloudflare, the connection's.
 
-    Detrás de Nginx Proxy Manager, la IP de la conexión es la del proxy. CF-Connecting-IP
-    solo es confiable si al servidor únicamente llega Cloudflare (ver Seguridad en el README).
+    Behind Nginx Proxy Manager, the connection's IP is the proxy's. CF-Connecting-IP is only
+    trustworthy if nothing but Cloudflare reaches the server (see Seguridad in the README).
     """
     forwarded = headers.get("CF-Connecting-IP", "").strip()
-    return forwarded or ip_address or "sin-ip"
+    return forwarded or ip_address or "no-ip"

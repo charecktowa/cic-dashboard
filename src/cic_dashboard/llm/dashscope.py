@@ -1,10 +1,11 @@
-"""Cliente mínimo y validado para los modelos de búsqueda de DashScope.
+"""A minimal, validated client for DashScope's search models.
 
-Habla HTTP con la biblioteca estándar (http_json): el SDK oficial traía 29 paquetes
-(fastapi, opentelemetry, tiktoken…) a la imagen para tres llamadas POST.
+It speaks HTTP through the standard library (http_json): the official SDK brought 29
+packages (fastapi, opentelemetry, tiktoken…) into the image for three POST calls.
 
-La llave se le da al cliente al crearlo (DashScopeClient.from_env() la lee del entorno), y
-todas las fallas heredan de DashScopeError: quien llama decide con un solo `except`.
+The client gets its key when created (DashScopeClient.from_env() reads it from the
+environment), and every failure inherits from DashScopeError: callers decide with one
+`except`.
 """
 
 import json
@@ -20,12 +21,12 @@ MODEL = "qwen3.7-text-embedding"
 RERANK_MODEL = "qwen3-rerank"
 HOST = "https://ap-southeast-1.maas.qwencloudapi.com"
 BASE_URL = f"{HOST}/api/v1"
-# El chat vive en la ruta compatible con OpenAI del mismo servidor y con la misma llave.
+# Chat lives under the same server's OpenAI-compatible path, with the same key.
 CHAT_URL = f"{HOST}/compatible-mode/v1"
 CHAT_PATH = "chat/completions"
-# Barato y rápido: ~$0.03 por millón de tokens de entrada y $0.13 de salida.
+# Cheap and fast: ~$0.03 per million input tokens and $0.13 per million output.
 CHAT_MODEL = "qwen3.7-flash"
-# Lo que una respuesta puede gastar como máximo: unas pocas frases en JSON.
+# The most an answer may spend: a few sentences of JSON.
 CHAT_MAX_TOKENS = 400
 DIMENSION = 1024
 MAX_BATCH_SIZE = 20
@@ -40,100 +41,100 @@ RERANK_INSTRUCTION = (
     "Prefer titles about the same task, method, or subject; do not reward superficial word overlap."
 )
 TextType = Literal["query", "document"]
-# Un 429 o un 5xx suelen pasar solos. Al construir el índice vale la pena esperar y
-# reintentar; con un visitante no: mejor la búsqueda por términos ya.
+# A 429 or a 5xx usually clears on its own. Building the index is worth waiting and
+# retrying for; a visitor is not: better the term search right away.
 DOCUMENT_RETRIES = len(http_json.BACKOFF)
-# Las fallas quedan en el log del servidor (docker logs) con su código, nunca con la llave
-# ni con la idea: así se distingue una llave vencida o sin saldo de una caída pasajera.
+# Failures go to the server log (docker logs) with their code, never with the key or the
+# idea: that tells an expired or unfunded key apart from a passing outage.
 log = logging.getLogger("cic.dashscope")
 
 
 class DashScopeError(RuntimeError):
-    """Base de toda falla de DashScope: sin llave, sin respuesta o con una respuesta inválida."""
+    """Base of every DashScope failure: no key, no answer, or an invalid answer."""
 
 
 class MissingKeyError(DashScopeError):
-    """El servidor no tiene DASHSCOPE_API_KEY."""
+    """The server has no DASHSCOPE_API_KEY."""
 
 
 class ApiError(DashScopeError):
-    """DashScope no respondió, o respondió con un error HTTP."""
+    """DashScope did not answer, or answered with an HTTP error."""
 
 
 class EmbeddingError(DashScopeError):
-    """La API de embeddings no está disponible o devolvió una respuesta inválida."""
+    """The embeddings API is unavailable or returned an invalid answer."""
 
 
 class RerankError(DashScopeError):
-    """La API de reranking no está disponible o devolvió una respuesta inválida."""
+    """The reranking API is unavailable or returned an invalid answer."""
 
 
 class ChatError(DashScopeError):
-    """El modelo de chat no está disponible o no devolvió un objeto JSON."""
+    """The chat model is unavailable or did not return a JSON object."""
 
 
 def is_configured() -> bool:
-    """Indica si la clave está disponible en el entorno del servidor."""
+    """Whether the key is available in the server's environment."""
     return dashscope_api_key() is not None
 
 
 def failure(path: str, message: str) -> ApiError:
-    """Deja la falla en el log del servidor y la devuelve como ApiError."""
+    """Logs the failure on the server and returns it as an ApiError."""
     log.warning("%s: %s", path.rsplit("/", 1)[-1], message)
     return ApiError(message)
 
 
 def describe(error: http_json.HttpError) -> str:
-    """La falla en palabras, con el código de DashScope pero nada de la petición."""
+    """The failure in words, with DashScope's code but nothing from the request."""
     if error.status is not None:
-        return f"DashScope respondió con HTTP {error.status} ({error.code or 'sin código'})"
-    return f"No se pudo conectar con DashScope ({error.reason})"
+        return f"DashScope answered HTTP {error.status} ({error.code or 'no code'})"
+    return f"Could not connect to DashScope ({error.reason})"
 
 
 def check_query(query: str) -> None:
-    """Una idea de visitante: no vacía y dentro del límite que se cobra."""
+    """A visitor's idea: not empty and within the billed limit."""
     if not query.strip():
-        raise ValueError("La consulta no puede estar vacía")
+        raise ValueError("The query cannot be empty")
     if len(query) > MAX_QUERY_CHARS:
-        raise ValueError(f"La consulta no puede superar {MAX_QUERY_CHARS} caracteres")
+        raise ValueError(f"The query cannot exceed {MAX_QUERY_CHARS} characters")
 
 
 def check_texts(texts: Sequence[str], *, limit: int, what: str) -> None:
-    """Un lote: a lo más `limit` cadenas, ninguna vacía."""
+    """A batch: at most `limit` strings, none empty."""
     if len(texts) > limit:
-        raise ValueError(f"DashScope admite hasta {limit} {what} por lote")
+        raise ValueError(f"DashScope accepts up to {limit} {what} per batch")
     if any(not isinstance(item, str) or not item.strip() for item in texts):
-        raise ValueError(f"Todos los {what} deben ser cadenas no vacías")
+        raise ValueError(f"Every one of the {what} must be a non-empty string")
 
 
 class DashScopeClient:
-    """Las tres llamadas que usa el tablero (embeddings, reranking y chat), validadas.
+    """The three calls the dashboard uses (embeddings, reranking and chat), validated.
 
-    Cada respuesta se revisa antes de devolverse: un vector de otra dimensión, un índice
-    repetido o un JSON con otra forma se rechazan en vez de mezclarse con los resultados.
+    Every answer is checked before it is returned: a vector of another dimension, a repeated
+    index or JSON of another shape is rejected instead of mixing into the results.
     """
 
     def __init__(self, api_key: str, *, sleep: Callable[[float], object] | None = None) -> None:
         if not api_key.strip():
-            raise MissingKeyError("Falta configurar DASHSCOPE_API_KEY en el servidor")
+            raise MissingKeyError("DASHSCOPE_API_KEY is not set on the server")
         self._api_key = api_key.strip()
         self._sleep = sleep
 
     @classmethod
     def from_env(cls) -> "DashScopeClient":
-        """Un cliente con la llave del servidor; MissingKeyError si no hay."""
+        """A client with the server's key; MissingKeyError if there is none."""
         return cls(dashscope_api_key() or "")
 
     def __repr__(self) -> str:
-        # La llave nunca en un log ni en una traza.
+        # The key never goes in a log or a traceback.
         return "DashScopeClient(api_key=***)"
 
     def post(
         self, path: str, body: dict[str, Any], *, retries: int = 0, base: str = BASE_URL
     ) -> dict[str, Any]:
-        """Un POST JSON a DashScope, con hasta `retries` reintentos si la falla es pasajera.
+        """A JSON POST to DashScope, with up to `retries` retries if the failure is transient.
 
-        La llave va en la cabecera, nunca en la URL ni en un error.
+        The key goes in the header, never in the URL or an error.
         """
         headers = {"Authorization": f"Bearer {self._api_key}"}
         try:
@@ -145,24 +146,24 @@ class DashScopeClient:
                 sleep=self._sleep,
                 # Each failure that is retried goes to the log too, like the final one.
                 on_retry=lambda error: log.warning(
-                    "%s: %s; se reintenta", path.rsplit("/", 1)[-1], describe(error)
+                    "%s: %s; retrying", path.rsplit("/", 1)[-1], describe(error)
                 ),
             )
         except http_json.HttpError as error:
             raise failure(path, describe(error)) from None
         if not isinstance(reply, dict):
-            raise failure(path, "DashScope devolvió una respuesta inesperada")
+            raise failure(path, "DashScope returned an unexpected answer")
         return reply
 
     def embed_texts(
         self, texts: Sequence[str], *, text_type: TextType = "document"
     ) -> list[list[float]]:
-        """Devuelve un vector por texto, validando el tamaño y la respuesta de DashScope."""
+        """Returns one vector per text, validating the size and DashScope's answer."""
         if not texts:
             return []
-        check_texts(texts, limit=MAX_BATCH_SIZE, what="textos")
+        check_texts(texts, limit=MAX_BATCH_SIZE, what="texts")
         if text_type not in ("query", "document"):
-            raise ValueError("text_type debe ser 'query' o 'document'")
+            raise ValueError("text_type must be 'query' or 'document'")
         parameters: dict[str, Any] = {"text_type": text_type, "dimension": DIMENSION}
         if text_type == "query":
             parameters["instruct"] = QUERY_INSTRUCTION
@@ -177,16 +178,16 @@ class DashScopeClient:
         return parse_embeddings(reply, len(texts))
 
     def embed_query(self, query: str) -> list[float]:
-        """Vectoriza una consulta de usuario con la instrucción de recuperación."""
+        """Embeds a user query with the retrieval instruction."""
         check_query(query)
         return self.embed_texts([query], text_type="query")[0]
 
     def rerank_titles(self, query: str, titles: Sequence[str]) -> list[tuple[int, float]]:
-        """Ordena títulos candidatos y devuelve sus índices originales y relevancia."""
+        """Ranks candidate titles and returns their original indices and relevance."""
         check_query(query)
         if not titles:
             return []
-        check_texts(titles, limit=MAX_RERANK_DOCUMENTS, what="títulos")
+        check_texts(titles, limit=MAX_RERANK_DOCUMENTS, what="titles")
         try:
             reply = self.post(
                 "services/rerank/text-rerank/text-rerank",
@@ -201,10 +202,10 @@ class DashScopeClient:
         return parse_ranking(reply, len(titles))
 
     def chat_json(self, instructions: str, prompt: str) -> dict[str, Any]:
-        """Una respuesta en JSON de CHAT_MODEL, sin razonamiento y con temperatura baja.
+        """A JSON answer from CHAT_MODEL, without reasoning and at a low temperature.
 
-        Devuelve el objeto que escribió el modelo; quien llama valida sus campos. Sin
-        respuesta o con algo que no sea un objeto JSON, ChatError.
+        Returns the object the model wrote; the caller validates its fields. No answer, or
+        anything other than a JSON object, raises ChatError.
         """
         body = {
             "model": CHAT_MODEL,
@@ -224,16 +225,16 @@ class DashScopeClient:
         try:
             answer = json.loads(reply["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError, ValueError):
-            failure(CHAT_PATH, "El chat no devolvió JSON")
-            raise ChatError("El chat no devolvió JSON") from None
+            failure(CHAT_PATH, "The chat did not return JSON")
+            raise ChatError("The chat did not return JSON") from None
         if not isinstance(answer, dict):
-            failure(CHAT_PATH, "El chat no devolvió un objeto JSON")
-            raise ChatError("El chat no devolvió un objeto JSON")
+            failure(CHAT_PATH, "The chat did not return a JSON object")
+            raise ChatError("The chat did not return a JSON object")
         return answer
 
 
 def parse_embeddings(reply: dict[str, Any], count: int) -> list[list[float]]:
-    """Los `count` vectores de una respuesta de embeddings, en el orden de los textos."""
+    """The `count` vectors of an embeddings answer, in the order of the texts."""
     output = reply.get("output") or {}
     embeddings = output.get("embeddings") if isinstance(output, dict) else None
     if (
@@ -241,25 +242,25 @@ def parse_embeddings(reply: dict[str, Any], count: int) -> list[list[float]]:
         or len(embeddings) != count
         or not all(isinstance(item, dict) for item in embeddings)
     ):
-        raise EmbeddingError("DashScope devolvió una cantidad inesperada de vectores")
+        raise EmbeddingError("DashScope returned an unexpected number of vectors")
 
-    # Cada vector dice a qué texto corresponde. Deben ser exactamente 0…n-1: un índice
-    # repetido cruzaría los vectores sin ningún error, y al construir el índice guardaría un
-    # vector bajo el título equivocado.
+    # Each vector says which text it belongs to. They must be exactly 0…n-1: a repeated
+    # index would swap vectors without any error, and building the index would store a
+    # vector under the wrong title.
     positions = [item.get("text_index", item.get("index")) for item in embeddings]
     if any(type(position) is not int for position in positions) or sorted(positions) != list(
         range(count)
     ):
-        raise EmbeddingError("DashScope devolvió vectores sin un índice válido para cada texto")
+        raise EmbeddingError("DashScope returned vectors without a valid index for each text")
     by_position = dict(zip(positions, embeddings, strict=True))
     vectors = [by_position[position].get("embedding") for position in range(count)]
     if any(not is_vector(vector) for vector in vectors):
-        raise EmbeddingError("DashScope devolvió un vector con dimensiones o valores inválidos")
+        raise EmbeddingError("DashScope returned a vector with invalid dimensions or values")
     return vectors
 
 
 def is_vector(vector: object) -> bool:
-    """Una lista de DIMENSION números finitos."""
+    """A list of DIMENSION finite numbers."""
     return (
         isinstance(vector, list)
         and len(vector) == DIMENSION
@@ -268,11 +269,11 @@ def is_vector(vector: object) -> bool:
 
 
 def parse_ranking(reply: dict[str, Any], count: int) -> list[tuple[int, float]]:
-    """(índice, relevancia) de cada uno de los `count` títulos, en el orden de la API."""
+    """(index, relevance) of each of the `count` titles, in the API's order."""
     output = reply.get("output") or {}
     results = output.get("results") if isinstance(output, dict) else None
     if not isinstance(results, list) or len(results) != count:
-        raise RerankError("DashScope devolvió una cantidad inesperada de resultados")
+        raise RerankError("DashScope returned an unexpected number of results")
 
     ranked: list[tuple[int, float]] = []
     for result in results:
@@ -285,8 +286,8 @@ def parse_ranking(reply: dict[str, Any], count: int) -> list[tuple[int, float]]:
             or not isinstance(score, (int, float))
             or not math.isfinite(score)
         ):
-            raise RerankError("DashScope devolvió un ranking inválido")
+            raise RerankError("DashScope returned an invalid ranking")
         ranked.append((index, float(score)))
     if len({index for index, _ in ranked}) != count:
-        raise RerankError("DashScope devolvió índices duplicados")
+        raise RerankError("DashScope returned duplicate indices")
     return ranked

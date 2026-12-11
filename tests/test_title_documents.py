@@ -1,4 +1,4 @@
-"""El corpus semántico conserva evidencia pública y excluye personas estudiantes."""
+"""The semantic corpus keeps public evidence and leaves students out."""
 
 from pathlib import Path
 
@@ -20,7 +20,7 @@ def test_theses_are_linked_to_directors_but_not_committee(
     thesis = tables["thesis_titles"].row(0, named=True)
     rows = documents.filter(pl.col("title") == thesis["title"])
     source_theses = tables["thesis_titles"].filter(pl.col("title") == thesis["title"])
-    # Cada director conserva su papel: el comité y los papeles cruzados no entran.
+    # Each director keeps their role: committee and crossed roles stay out.
     expected = {
         (person, role)
         for row in source_theses.iter_rows(named=True)

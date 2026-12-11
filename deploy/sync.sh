@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Copia al VPS lo que no pasa por GitHub. El código lo despliega CI; esto lo corres tú.
+# Copies to the VPS what does not go through GitHub. CI deploys the code; you run this.
 #
-#   deploy/sync.sh             data/; la app relee las tablas sin reiniciar
-#   deploy/sync.sh --config    compose.yaml y deploy.sh, cuando cambian en main
-#   deploy/sync.sh --dry-run   revisa y muestra qué copiaría, sin cambiar nada
+#   deploy/sync.sh             data/; the app rereads the tables without restarting
+#   deploy/sync.sh --config    compose.yaml and deploy.sh, when they change on main
+#   deploy/sync.sh --dry-run   checks and shows what it would copy, changing nothing
 #
-# Antes de copiar nada exige estar en main, al día con GitHub y sin cambios sin commit:
-# lo que llega al servidor sale de un commit revisado de main.
+# Before copying anything it requires being on main, up to date with GitHub and with no
+# uncommitted changes: what reaches the server comes from a reviewed commit on main.
 #
-# DEPLOY_HOST (vps) y DEPLOY_DIR (cic-dashboard, dentro del home) eligen el destino.
+# DEPLOY_HOST (vps) and DEPLOY_DIR (cic-dashboard, inside home) choose the destination.
 set -euo pipefail
 
 HOST="${DEPLOY_HOST:-vps}"
@@ -25,7 +25,7 @@ for arg in "$@"; do
             exit 0
             ;;
         *)
-            echo "Opción desconocida: $arg (usa --help)" >&2
+            echo "Unknown option: $arg (use --help)" >&2
             exit 2
             ;;
     esac
@@ -36,33 +36,33 @@ fail() {
     exit 1
 }
 
-# Todo se hace desde la raíz del repositorio, venga de donde venga quien lo llama.
+# Everything runs from the repository root, wherever the caller is.
 cd "$(git rev-parse --show-toplevel)"
 
 [[ "$(git branch --show-current)" == "main" ]] ||
-    fail "Estás en '$(git branch --show-current)'. Sincroniza desde main: git switch main"
-# En una asignación aparte: dentro de [[ ]], un git status que falla pasaría por limpio.
+    fail "You are on '$(git branch --show-current)'. Sync from main: git switch main"
+# In a separate assignment: inside [[ ]], a failing git status would pass as clean.
 changes="$(git status --porcelain --untracked-files=no)"
 [[ -z "$changes" ]] ||
-    fail "Hay cambios sin commit. Guárdalos en un commit (y un PR) o descártalos."
+    fail "There are uncommitted changes. Commit them (and open a PR) or discard them."
 git fetch --quiet origin main
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] ||
-    fail "Tu main no es igual a origin/main. Corre: git pull --ff-only"
+    fail "Your main differs from origin/main. Run: git pull --ff-only"
 
 case "$mode" in
     data)
-        echo "→ Datos: data/ completo; cada archivo se coloca de golpe al final."
-        # Los archivos ocultos solo sirven en tu máquina: el candado de los pasos que
-        # escriben data/, sus carpetas de staging y el punto de control de cic-title-index.
+        echo "→ Data: all of data/; each file is swapped in at once at the end."
+        # Hidden files only matter on your machine: the lock of the steps that write data/,
+        # their staging folders and cic-title-index's checkpoint.
         rsync -av --delay-updates --exclude '.*' $dry_run data/ "$HOST:$DIR/data/"
         ;;
     config)
-        echo "→ Configuración del servidor, del commit $(git rev-parse --short HEAD)."
-        # -a conserva el modo: deploy.sh llega ejecutable, como lo guarda git, porque
-        # authorized_keys lo corre directamente.
+        echo "→ Server configuration, from commit $(git rev-parse --short HEAD)."
+        # -a keeps the mode: deploy.sh arrives executable, as git stores it, because
+        # authorized_keys runs it directly.
         rsync -av $dry_run compose.yaml "$HOST:$DIR/compose.yaml"
         rsync -av $dry_run deploy/deploy.sh "$HOST:$DIR/deploy.sh"
         ;;
 esac
 
-[[ -n "$dry_run" ]] && echo "✓ En seco: no se cambió nada en $HOST." || true
+[[ -n "$dry_run" ]] && echo "✓ Dry run: nothing changed on $HOST." || true

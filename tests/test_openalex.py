@@ -1,4 +1,4 @@
-"""cic-openalex habla con la API sin red: urlopen se reemplaza por respuestas fijas."""
+"""cic-openalex talks to the API without a network: urlopen is replaced by fixed answers."""
 
 import email.message
 import http.client
@@ -19,9 +19,9 @@ from cic_pipeline import openalex
 
 @dataclass
 class FakeApi:
-    """Respuestas en orden (un dict o una excepción), lo que openalex.get() mandó y un reloj.
+    """Answers in order (a dict or an exception), what openalex.get() sent, and a clock.
 
-    El reloj solo avanza con sleep(), así que las esperas no dependen del tiempo real.
+    The clock only moves with sleep(), so the waits do not depend on real time.
     """
 
     replies: list[dict | Exception] = field(default_factory=list)
@@ -49,8 +49,8 @@ def api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
         return io.BytesIO(json.dumps(reply).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    # openalex usa el reloj falso en lugar del módulo time; sin pausa entre llamadas salvo
-    # que una prueba la pida.
+    # openalex uses the fake clock instead of the time module; no pause between calls unless
+    # a test asks for one.
     monkeypatch.setattr(openalex, "time", fake)
     monkeypatch.setattr(openalex, "throttle", openalex.Throttle(0))
     return fake
@@ -76,7 +76,7 @@ def test_the_key_goes_in_a_header_not_the_url(
 def test_without_a_key_there_is_no_authorization(
     api: FakeApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Así queda en .env.example: la variable existe pero vacía.
+    # As in .env.example: the variable exists but is empty.
     monkeypatch.setenv("OPENALEX_API_KEY", "")
     openalex.get("/authors", search="Ana López")
     (request,) = api.requests
@@ -89,7 +89,7 @@ def test_without_a_key_there_is_no_authorization(
         http_error(429),
         http_error(503),
         urllib.error.URLError("sin red"),
-        # La conexión se corta o se queda callada a media respuesta.
+        # The connection drops or goes silent halfway through the answer.
         http.client.IncompleteRead(b"{"),
         TimeoutError("lectura"),
         ConnectionResetError("cortada"),
@@ -122,7 +122,7 @@ def test_a_bad_request_is_not_retried(api: FakeApi) -> None:
 def test_an_exhausted_daily_budget_stops_at_once(api: FakeApi, header: str) -> None:
     # HTTP header names ignore case: a proxy may send them in lowercase.
     api.replies = [http_error(429, **{header: "0"})]
-    with pytest.raises(SystemExit, match="presupuesto diario"):
+    with pytest.raises(SystemExit, match="daily budget"):
         openalex.get("/authors")
     assert len(api.requests) == 1
 
@@ -130,7 +130,7 @@ def test_an_exhausted_daily_budget_stops_at_once(api: FakeApi, header: str) -> N
 def test_an_exhausted_budget_on_the_last_attempt_still_says_so(api: FakeApi) -> None:
     exhausted = http_error(429, **{"X-RateLimit-Remaining": "0"})
     api.replies = [*[http_error(503)] * len(openalex.BACKOFF), exhausted]
-    with pytest.raises(SystemExit, match="presupuesto diario"):
+    with pytest.raises(SystemExit, match="daily budget"):
         openalex.get("/authors")
     assert len(api.requests) == len(openalex.BACKOFF) + 1
 
@@ -139,12 +139,12 @@ def test_calls_are_spaced_out(api: FakeApi, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(openalex, "throttle", openalex.Throttle(0.2))
     openalex.get("/authors")
     openalex.get("/authors")
-    # El reloj no avanzó entre las dos llamadas: la segunda espera el intervalo completo.
+    # The clock did not move between the two calls: the second waits the full interval.
     assert api.sleeps == [pytest.approx(0.2)]
 
 
-# Un candidato que match aceptaría como "auto" (nombre y afiliación al IPN): si queda en
-# "revisar", es solo porque su id choca con el de otra fila.
+# A candidate match would accept as "auto" (name and IPN affiliation): if it ends up
+# as "revisar", it is only because its id clashes with another row's.
 CONFIDENT_LUIS = {
     "id": "https://openalex.org/A9",
     "display_name": "Luis Pérez",
@@ -166,7 +166,7 @@ def test_match_keeps_rows_reviewed_by_hand(
     )
     monkeypatch.setattr(openalex, "DATA", tmp_path)
     monkeypatch.setattr(openalex, "MAPPING", mapping)
-    # OpenAlex propone para Luis el mismo autor que Ana ya tiene corregido.
+    # OpenAlex proposes for Luis the same author Ana already has as corrected.
     api.replies = [{"results": [CONFIDENT_LUIS]}]
 
     openalex.match()
@@ -175,7 +175,7 @@ def test_match_keeps_rows_reviewed_by_hand(
     assert rows["Ana López"]["openalex_ids"] == "A9"
     assert rows["Ana López"]["status"] == "corregido"
     assert rows["Luis Pérez"]["status"] == "revisar"
-    # Solo se buscó a Luis: la fila corregida no vuelve a consultarse.
+    # Only Luis was searched: the corrected row is not queried again.
     assert len(api.requests) == 1
     assert "Luis" in api.requests[0].full_url
 
@@ -208,7 +208,7 @@ def test_fetch_counts_every_work_by_venue(
             ]
         },
         {"results": []},
-        # Las revistas de todo el CIC y luego las de su laboratorio.
+        # The whole CIC's venues, then their lab's.
         {"group_by": [ieee]},
         {"group_by": [ieee]},
     ]
@@ -223,10 +223,10 @@ def test_fetch_counts_every_work_by_venue(
     venues = pl.read_parquet(tmp_path / "openalex_venues.parquet")
     assert venues.to_dicts() == [{"person": "Ana López", "venue": "IEEE Access", "works": 7}]
     grouped = next(r for r in api.requests if "group_by" in r.full_url)
-    # Los trabajos de esta persona, menos las tesis, que nunca se publican.
+    # This person's works, minus the theses, which are never published.
     assert "author.id%3AA9" in grouped.full_url
     assert "dissertation" in grouped.full_url
-    # Solo lugares donde se publica: sin repositorios como arXiv o SSRN.
+    # Only publication venues: no repositories like arXiv or SSRN.
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(grouped.full_url).query)
     assert "primary_location.source.type:journal|conference|book series" in query["filter"][0]
 
@@ -238,7 +238,7 @@ def test_match_compares_each_id_of_a_split_profile(
         tmp_path / "people.parquet"
     )
     mapping = tmp_path / "openalex_authors.csv"
-    # Ana está partida en dos perfiles de OpenAlex.
+    # Ana is split across two OpenAlex profiles.
     mapping.write_text(
         "person,openalex_ids,display_name,works_count,institution,status\n"
         "Ana López,A7|A9,Ana López,12,Instituto Politécnico Nacional,corregido\n"
@@ -262,10 +262,10 @@ def test_cic_venues_count_a_shared_work_once(
     ).write_parquet(tmp_path / "people.parquet")
     monkeypatch.setattr(openalex, "DATA", tmp_path)
     mapping = [
-        # Ana está partida en dos perfiles; uno se repite por error en otra fila.
+        # Ana is split across two profiles; one is repeated by mistake in another row.
         {"person": "Ana López", "openalex_ids": "A7|A9"},
         {"person": "Luis Pérez", "openalex_ids": "A1|A9"},
-        # Ni una persona externa ni quien ya no está en el CIC cuentan.
+        # Neither an external person nor someone who left the CIC counts.
         {"person": "Externa", "openalex_ids": "A5"},
         {"person": "Se fue", "openalex_ids": "A6"},
     ]
@@ -273,20 +273,20 @@ def test_cic_venues_count_a_shared_work_once(
     def ieee(works: int) -> dict:
         return {"group_by": [{"key": "S1", "key_display_name": "IEEE Access", "count": works}]}
 
-    # OpenAlex ya cuenta una vez el trabajo de Ana y Luis: el CIC tiene 5, no 3 + 4.
+    # OpenAlex already counts Ana and Luis's work once: the CIC has 5, not 3 + 4.
     api.replies = [ieee(5), ieee(3), ieee(4)]
 
     rows = openalex.cic_venue_counts(mapping)
 
-    # Cada grupo guarda la cuenta que OpenAlex dio para él, sin sumar las de sus personas.
+    # Each group keeps the count OpenAlex gave it, without adding its people's.
     assert rows == [
         {"lab": None, "venue": "IEEE Access", "works": 5},
         {"lab": "IA", "venue": "IEEE Access", "works": 3},
         {"lab": "Redes", "venue": "IEEE Access", "works": 4},
     ]
 
-    # Una consulta por grupo, cada una con los ids de todo el grupo y sin repetir: OpenAlex
-    # cuenta una vez el trabajo que firman varios de ellos.
+    # One query per group, each with the whole group's ids and no repeats: OpenAlex
+    # counts a work signed by several of them once.
     filters = [
         urllib.parse.parse_qs(urllib.parse.urlsplit(r.full_url).query)["filter"][0]
         for r in api.requests
@@ -306,7 +306,7 @@ def test_cic_venues_refuse_more_ids_than_a_filter_takes(
     )
     monkeypatch.setattr(openalex, "DATA", tmp_path)
     ids = "|".join(f"A{i}" for i in range(openalex.MAX_FILTER_VALUES + 1))
-    with pytest.raises(SystemExit, match="hasta 100"):
+    with pytest.raises(SystemExit, match="up to 100"):
         openalex.cic_venue_counts([{"person": "Ana López", "openalex_ids": ids}])
     assert not api.requests
 
@@ -326,7 +326,7 @@ def test_a_failed_fetch_keeps_the_previous_files(
     previous.write_bytes(b"instantanea anterior")
     monkeypatch.setattr(openalex, "DATA", tmp_path)
     monkeypatch.setattr(openalex, "MAPPING", mapping)
-    # La persona se consulta completa, pero la consulta del CIC se queda sin presupuesto.
+    # The person is fetched in full, but the CIC query runs out of budget.
     api.replies = [
         {"works_count": 12, "cited_by_count": 40},
         {"group_by": []},
@@ -372,11 +372,11 @@ def test_a_failed_write_keeps_all_five_previous_files(
 
     def fail_on_works(frame: pl.DataFrame, path: Path, **kwargs: object) -> None:
         if Path(path).stem == "openalex_works":
-            raise OSError("disco lleno")
+            raise OSError("disk full")
         original(frame, path)
 
     monkeypatch.setattr(pl.DataFrame, "write_parquet", fail_on_works)
-    with pytest.raises(OSError, match="disco lleno"):
+    with pytest.raises(OSError, match="disk full"):
         openalex.fetch()
 
     for name in names:

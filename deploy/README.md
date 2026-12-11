@@ -67,7 +67,7 @@ ssh vps "umask 077; printf '%s\n' '$line' >> ~/.ssh/authorized_keys"
 
 Comprueba que **no** abre una terminal: en lugar de listar `/`, corre el comando forzado. Como
 `deploy.sh` llega al VPS hasta el paso 6, por ahora responde `deploy.sh: No such file or
-directory`; después, `Se esperaba sha256:…`. Si ves la lista de archivos, detente.
+directory`; después, `Expected sha256:<64 hex digits>.`. Si ves la lista de archivos, detente.
 
 ```bash
 ssh -i ~/.ssh/cic_deploy -o IdentitiesOnly=yes -p "$PORT" "$DEPLOY_USER@$HOST" 'ls -la /'
@@ -143,7 +143,7 @@ Antes de aprobarlo:
   `deploy/sync.sh --config`.
 - **Volver a una versión anterior:** con tu llave, no desde *Actions*. GitHub solo despliega
   la punta de `main`, aunque vuelvas a correr una ejecución vieja; regresar es una decisión
-  tuya. Toma el digest del log de aquel despliegue (`→ Desplegando …@sha256:…`) y córrelo:
+  tuya. Toma el digest del log de aquel despliegue (`→ Deploying …@sha256:…`) y córrelo:
 
   ```bash
   ssh vps '~/cic-dashboard/deploy.sh sha256:<digest>'

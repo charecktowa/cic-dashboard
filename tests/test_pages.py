@@ -1,4 +1,4 @@
-"""Cada página corre de principio a fin con la instantánea falsa."""
+"""Every page runs from start to finish on the fake snapshot."""
 
 import datetime
 import json
@@ -77,7 +77,7 @@ def test_finder_ranks_the_lab_that_uses_the_terms() -> None:
     assert not app.exception, app.exception
     subheaders = [s.value for s in app.subheader]
     assert "Laboratorios afines" in subheaders
-    # La barra más larga es la del laboratorio que match() pone primero.
+    # The longest bar belongs to the lab match() ranks first.
 
     _, labs, _ = analytics.match("análisis de sentimiento con deep learning")
     bars = chart_specs(app)[0]["data"][0]
@@ -121,7 +121,7 @@ render_profile({person!r})
     captions = " ".join(c.value for c in app.caption)
     linked = "no tiene un perfil de OpenAlex" not in captions
     assert linked == (person == "Persona 1")
-    # La tesis de OpenAlex del catálogo falso (la más citada) nunca se muestra.
+    # The fake catalog's OpenAlex thesis (the most cited) is never shown.
     assert "Mi tesis doctoral" not in " ".join(m.value for m in app.markdown)
 
 
@@ -141,13 +141,13 @@ render_profile({person!r})
         for spec in chart_specs(app)
         if spec["data"] and set(spec["data"][0].get("x") or []) <= set(levels)
     )
-    # El mismo orden para todas las personas, sin importar cuál nivel aparece primero.
+    # The same order for everyone, whichever level comes first.
     assert chart["layout"]["xaxis"]["categoryarray"] == levels
-    # Arriba de la gráfica: abajo se encimaba con el título «Nivel».
+    # Above the chart: below it overlapped the «Nivel» title.
     assert chart["layout"]["legend"]["y"] >= 1
 
 
-# El mismo año que usa conftest.py para los datos falsos.
+# The same year conftest.py uses for the fake data.
 YEAR = datetime.date.today().year
 
 
@@ -156,10 +156,10 @@ YEAR = datetime.date.today().year
     ("person", "badge", "term"),
     [
         ("Persona 1", "SNII · Nivel II", f"Vigente {YEAR - 1}–{YEAR + 3}"),
-        # Ya pasó el año en que vencía: no se da por vencida, se dice que falta actualizar.
+        # The year it ended has passed: it is not called expired, it says it needs updating.
         ("Persona 2", "SNII · Nivel I", "Vigencia por actualizar"),
         ("Persona 4", "SNII · Emérito", f"Desde {YEAR - 10}"),
-        # Quien no aparece en el padrón no muestra nada, ni siquiera que no está.
+        # Someone absent from the roster shows nothing, not even that they are absent.
         ("Persona 3", None, None),
     ],
 )
@@ -171,7 +171,7 @@ def test_profile_shows_the_snii_level_and_term(
         default_timeout=60,
     ).run()
     assert not app.exception, app.exception
-    # st.badge llega como markdown: ":primary-badge[:material/workspace_premium: SNII · …]".
+    # st.badge arrives as markdown: ":primary-badge[:material/workspace_premium: SNII · …]".
     badges = [
         m.value.removeprefix(":primary-badge[:material/workspace_premium: ").removesuffix("]")
         for m in app.markdown
@@ -182,7 +182,7 @@ def test_profile_shows_the_snii_level_and_term(
         assert not any("SNII" in b for b in badges)
         assert "padrón del SNII" not in captions
     else:
-        # Igual, no "contiene": "SNII · Nivel I" está dentro de "SNII · Nivel II".
+        # Equal, not "contains": "SNII · Nivel I" is inside "SNII · Nivel II".
         assert badge in badges
         assert f"{term} · según el padrón del SNII del 2.º semestre de 2025" in captions
 
@@ -228,7 +228,7 @@ def test_lab_colors_survive_a_new_lab() -> None:
     known = list(theme.LAB_COLORS)
     before = theme.assign_lab_colors(known[1:])
     after = theme.assign_lab_colors([*known[1:], "Laboratorio Nuevo"])
-    # Los demás conservan su color y el nuevo toma el que quedó libre.
+    # The others keep their color and the new one takes the one left free.
     assert {lab: after[lab] for lab in before} == before
     assert after["Laboratorio Nuevo"] == theme.LAB_COLORS[known[0]]
 
@@ -242,7 +242,7 @@ def test_year_axis_marks_every_year() -> None:
     assert list(fig.layout.xaxis.tickvals) == [2020, 2021]
     assert fig.layout.xaxis.tickangle == -60
 
-    # Nunca más de 20 marcas, el último año siempre marcado y sin dos marcas pegadas.
+    # Never more than 20 ticks, the last year always ticked and no two ticks touching.
     for n in range(1, 200):
         years = list(range(1900, 1900 + n))
         fig = go.Figure()
@@ -259,7 +259,7 @@ def test_year_axis_marks_every_year() -> None:
 
 
 def numbers(values: list | dict) -> list[float]:
-    """Los valores de un eje: Plotly guarda los numéricos como arreglo binario en base64."""
+    """An axis's values: Plotly stores numeric ones as a base64 binary array."""
     if isinstance(values, list):
         return values
     import base64
@@ -285,7 +285,7 @@ def test_products_per_year_show_a_single_year(split: str) -> None:
     assert traces, split
 
     def visible(trace: dict) -> bool:
-        """Una barra o un marcador se ven solos; una línea o un área, con dos puntos o más."""
+        """A bar or a marker shows on its own; a line or an area needs two points or more."""
         return (
             trace["type"] == "bar"
             or "markers" in trace.get("mode", "")
@@ -300,8 +300,8 @@ def test_ranking_puts_the_leader_on_top() -> None:
 
     leader = store.load("lab_stats").sort("theses", descending=True)["lab"][0]
     ranking = chart_specs(open_page("laboratorios"))[0]
-    # Plotly dibuja categoryarray de abajo hacia arriba; Plotly Express ya lo invierte
-    # para que la primera categoría de category_orders quede arriba.
+    # Plotly draws categoryarray bottom to top; Plotly Express already reverses it
+    # so the first category in category_orders ends up on top.
     assert ranking["layout"]["yaxis"]["categoryarray"][-1] == leader
 
 
@@ -310,11 +310,11 @@ def test_ranking_puts_the_leader_on_top() -> None:
 def test_every_lab_keeps_its_color(page: str) -> None:
 
     full = theme.lab_colors()
-    # Una gráfica estrecha nombra a los laboratorios por sus siglas, con el mismo color.
+    # A narrow chart names labs by their acronyms, with the same color.
     colors = full | {theme.lab_code(lab): color for lab, color in full.items()}
     traces = [trace for spec in chart_specs(open_page(page)) for trace in spec["data"]]
     by_lab = [trace for trace in traces if trace.get("name") in colors]
-    # Sin esto, una página que dejara de dibujar sus gráficas por laboratorio pasaría.
+    # Without this, a page that stopped drawing its per-lab charts would pass.
     assert bool(by_lab) == (page in PAGES_WITH_LAB_CHARTS), page
     for trace in by_lab:
         drawn = trace.get("marker", {}).get("color") or trace.get("line", {}).get("color")
@@ -336,7 +336,7 @@ def test_profile_sparkline_has_one_bar_per_year() -> None:
     years = store.load("person_year").filter(pl.col("person") == "Persona 9")["year"]
     first, last = int(format_.number(years.min())), int(format_.number(years.max()))
     span = last - first + 1
-    assert years.n_unique() < span, "el catálogo falso debe tener un año sin productos"
+    assert years.n_unique() < span, "the fake catalog must have a year without outputs"
     script = """
 import streamlit as st
 from cic_dashboard.ui.profile import render_profile
@@ -364,7 +364,7 @@ def test_codirection_flow_uses_lab_colors() -> None:
         if trace["type"] == "sankey"
     )
     nodes = sankey["node"]
-    assert nodes["customdata"], "el catálogo falso debe tener codirecciones"
+    assert nodes["customdata"], "the fake catalog must have co-directed theses"
     assert nodes["color"] == [colors[lab] for lab in nodes["customdata"]]
 
 
@@ -378,7 +378,7 @@ def test_advisor_search_starts_empty() -> None:
     assert not app.exception, app.exception
     assert app.selectbox(key="persona").value is None
     assert not profile_headers(app)
-    # Sin nadie elegido, ofrece las páginas que ayudan a encontrar a alguien.
+    # With nobody selected, it offers the pages that help find someone.
     assert [link.proto.page for link in app.get("page_link")] == ["asesores", "encuentra"]
 
 
@@ -399,7 +399,7 @@ def test_publishing_vs_supervising_fits_a_phone() -> None:
         if spec["data"] and spec["data"][0]["type"] == "scatter"
     )
     labs = set(store.load("people").drop_nulls("lab")["lab"])
-    # Una serie por laboratorio, con su sigla en la leyenda: dos siglas iguales no se juntan.
+    # One series per lab, with its acronym in the legend: two equal acronyms do not merge.
     assert {trace["legendgroup"] for trace in scatter["data"]} == labs
     for trace in scatter["data"]:
         assert trace["name"] == theme.lab_code(trace["legendgroup"])
@@ -439,10 +439,10 @@ def test_standing_places_and_highlights_the_person() -> None:
 def test_standing_explains_why_externals_are_not_ranked() -> None:
 
     external = store.load("people").filter(pl.col("lab").is_null())["person"]
-    assert not external.is_empty(), "el catálogo falso debe tener una persona externa"
+    assert not external.is_empty(), "the fake catalog must have an external person"
     app = render_profile_app(external[0])
     assert any("participa como externa" in c.value for c in app.caption)
-    # Solo las tarjetas de siempre: ni lugares en el CIC ni la gráfica de publicar vs. dirigir.
+    # Only the usual cards: no CIC standing and no publishing-vs-supervising chart.
     assert len(app.metric) == 5
     assert not [spec for spec in chart_specs(app) if spec["data"][0]["type"] == "scatter"]
 
@@ -469,7 +469,7 @@ def test_lab_members_link_to_their_profile() -> None:
     [
         ("Procesamiento de Lenguaje Natural", "2 de 3 personas · Nivel II (1), Nivel I (1)"),
         ("Robótica y Mecatrónica", "1 de 3 personas · Emérito (1)"),
-        # Nadie del laboratorio coincide con el padrón: no se dice nada.
+        # Nobody in the lab matches the roster: nothing is said.
         ("Ciberseguridad", None),
     ],
 )
@@ -484,7 +484,7 @@ def test_lab_people_count_who_is_in_the_snii(lab: str, summary: str | None) -> N
         assert shown == [
             f"**En el SNII:** {summary} · según el padrón del 2.º semestre de 2025 (SECIHTI)."
         ]
-    # Nunca se nombra a nadie en esa línea.
+    # Nobody is ever named on that line.
     assert not any("Persona" in line for line in shown)
 
 
@@ -507,10 +507,10 @@ def test_profile_lists_where_the_person_publishes() -> None:
         for trace in spec["data"]
         if trace["type"] == "bar" and set(trace["y"]) <= venues
     ]
-    assert bars, "el perfil debe dibujar dónde publica"
-    # Pocas revistas en el catálogo falso: caben todas, así que suman todos sus productos.
+    assert bars, "the profile must draw where they publish"
+    # Few venues in the fake catalog: they all fit, so they add up to all its outputs.
     assert sum(sum(numbers(trace["x"])) for trace in bars) == outputs
-    # Una revista con artículos y congresos muestra los dos tipos, no solo el mayoritario.
+    # A venue with articles and conference papers shows both kinds, not just the larger one.
     by_kind = (
         store.load("person_venues")
         .filter(pl.col("person") == "Persona 1")
@@ -564,7 +564,7 @@ def test_profile_lists_every_project() -> None:
     from cic_dashboard.ui.markdown import MARKDOWN_SPECIAL
 
     titles = store.load("project_titles").filter(pl.col("person") == "Persona 1")["title"]
-    assert not titles.is_empty(), "el catálogo falso debe darle proyectos a Persona 1"
+    assert not titles.is_empty(), "the fake catalog must give Persona 1 projects"
     markdown = " ".join(m.value for m in render_profile_app("Persona 1").markdown)
     for title in titles:
         assert f"**{title.translate(MARKDOWN_SPECIAL)}**" in markdown
@@ -581,7 +581,7 @@ def test_project_lines_escape_markdown() -> None:
         }
     )
     (line,) = project_lines(projects)
-    # Ni el título ni el rol pueden volverse formato o un enlace.
+    # Neither the title nor the role can turn into formatting or a link.
     assert "](" not in line
     assert line == r"- **Un \*título\*** · 2024 · \[Responsable\]\(https://ejemplo\.test\)"
 
@@ -652,7 +652,7 @@ def test_tidy_title_drops_wrapping_quotes_and_footnote_marks(raw: str, shown: st
 def test_load_tidies_titles_without_touching_the_snapshot() -> None:
 
     on_disk = pl.read_parquet(DATA / "thesis_titles.parquet")["title"]
-    assert on_disk.str.contains(r'^["“]').any(), "la instantánea falsa debe traer comillas"
+    assert on_disk.str.contains(r'^["“]').any(), "the fake snapshot must have quotes"
     assert not store.load("thesis_titles")["title"].str.contains(r'^["“”]|["“”]$').any()
 
 
@@ -660,7 +660,7 @@ def test_load_tidies_titles_without_touching_the_snapshot() -> None:
 def test_quoted_theses_sort_with_the_rest() -> None:
     app = render_profile_app("Persona 1")
     directed = next(e for e in app.expander if e.label.startswith("Como Director 1"))
-    # Cada renglón es «- **título** · nivel · …», con el Markdown escapado.
+    # Each line is «- **título** · nivel · …», with the Markdown escaped.
     rows = [
         re.sub(r"\\(.)", r"\1", line[2:]).split(" · ")[:2]
         for line in directed.markdown[0].value.splitlines()
@@ -676,7 +676,7 @@ def test_most_cited_work_drops_its_footnote_mark() -> None:
 
     works = pl.read_parquet(DATA / "openalex_works.parquet")
     title = works.sort("cited_by_count", descending=True)["title"][0]
-    assert title.endswith(" *"), "el trabajo más citado de la instantánea falsa lleva nota"
+    assert title.endswith(" *"), "the fake snapshot's most cited work has a footnote marker"
     markdown = " ".join(m.value for m in open_page("inicio").markdown)
     assert f"«{title.removesuffix(' *')}»" in markdown
 
@@ -691,7 +691,7 @@ def test_product_kinds_keep_one_legend_order(page: str) -> None:
         for spec in chart_specs(app)
     ]
     charts = [names for names in kinds if names]
-    # Sin esto, una página que dejara de dibujar sus gráficas por tipo pasaría.
+    # Without this, a page that stopped drawing its per-kind charts would pass.
     if page in {"laboratorios", "produccion", "perfil de Persona 1"}:
         assert charts, page
     for names in charts:
@@ -699,7 +699,7 @@ def test_product_kinds_keep_one_legend_order(page: str) -> None:
 
 
 def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
-    """La gráfica de revistas de la página dibuja `venues` revista por revista, apilada."""
+    """The page's venue chart draws `venues` venue by venue, stacked."""
 
     (chart,) = [
         spec
@@ -710,7 +710,7 @@ def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
             for trace in spec["data"]
         )
     ]
-    # Apiladas: con barras lado a lado, una revista con los dos tipos se vería partida.
+    # Stacked: with side-by-side bars, a venue with both kinds would look split.
     assert chart["layout"]["barmode"] in {"stack", "relative"}
     drawn = {
         (venue, trace["name"]): value
@@ -724,8 +724,8 @@ def assert_venue_chart(app: AppTest, venues: pl.DataFrame) -> None:
     assert {kind for _, kind in expected} == set(theme.KIND_COLORS), (
         "el catálogo falso debe tener artículos y congresos"
     )
-    # Pocas revistas en el catálogo falso: caben todas, así que se compara revista por
-    # revista y tipo por tipo.
+    # Few venues in the fake catalog: they all fit, so the comparison goes venue by
+    # venue and kind by kind.
     assert drawn == expected
 
 
@@ -740,7 +740,7 @@ def test_lab_venues_stack_both_kinds() -> None:
 @pytest.mark.usefixtures("tables")
 def test_cic_venues_stack_both_kinds() -> None:
 
-    # Por omisión, todos los laboratorios: las filas con laboratorio nulo.
+    # By default, all labs: the rows with a null lab.
     venues = store.load("venues").filter(pl.col("lab").is_null())
     assert_venue_chart(open_page("produccion"), venues)
 
@@ -754,7 +754,7 @@ def test_load_rereads_a_table_when_its_file_changes(
     table = tmp_path / "prueba.parquet"
     pl.DataFrame({"v": [1]}).write_parquet(table)
     assert store.load("prueba")["v"].to_list() == [1]
-    # Un data/ nuevo copiado encima: otro contenido y otra fecha de modificación.
+    # A new data/ copied over: other content and another modification time.
     pl.DataFrame({"v": [2]}).write_parquet(table)
     stat = table.stat()
     os.utime(table, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
@@ -762,7 +762,7 @@ def test_load_rereads_a_table_when_its_file_changes(
 
 
 def expected_terms(where: str, app: AppTest) -> pl.DataFrame:
-    """Los términos que la gráfica debe dibujar, con su lift."""
+    """The terms the chart must draw, with their lift."""
 
     if where == "perfil":
         counts = store.load("term_person").filter(pl.col("person") == PERSON_WITH_TERMS)
@@ -770,7 +770,7 @@ def expected_terms(where: str, app: AppTest) -> pl.DataFrame:
     return store.load("signature").filter(pl.col("lab") == app.selectbox[0].value)
 
 
-# En el catálogo falso, solo una persona externa usa términos más que el promedio.
+# In the fake catalog, only an external person uses terms more than average.
 PERSON_WITH_TERMS = "Externa 1"
 
 
@@ -789,7 +789,7 @@ def test_distinctive_terms_label_their_lift_on_a_fixed_scale(where: str) -> None
     spec, trace = bars[0]
     lifts = dict(expected_terms(where, app).select("term", "lift").iter_rows())
     assert sorted(trace["y"]) == sorted(lifts)
-    # Cada barra dice su lift, y su color es el logaritmo del lift entre ×1 y ×LIFT_MAX.
+    # Each bar states its lift, and its color is the lift's logarithm between ×1 and ×LIFT_MAX.
     expected = [lifts[term] for term in trace["y"]]
     assert numbers(trace["text"]) == pytest.approx(expected)
     shades = [math.log10(min(max(lift, 1), theme.LIFT_MAX)) for lift in expected]
@@ -797,7 +797,7 @@ def test_distinctive_terms_label_their_lift_on_a_fixed_scale(where: str) -> None
     axis = spec["layout"]["coloraxis"]
     assert (axis["cmin"], axis["cmax"]) == (0, math.log10(theme.LIFT_MAX))
     assert axis["showscale"] is False
-    # El eje deja espacio a la derecha de la barra más larga: si no, su "×N" se corta.
+    # The axis leaves room right of the longest bar: otherwise its "×N" is cut off.
     assert spec["layout"]["xaxis"]["range"][1] >= 1.1 * max(numbers(trace["x"]))
 
 
@@ -813,10 +813,10 @@ def test_lab_members_keep_one_color_in_both_charts() -> None:
     colors: dict[str, set[str]] = {}
     for trace in traces:
         colors.setdefault(trace["name"], set()).add(trace["marker"]["color"])
-    # Cada persona: una barra de tesis y una de productos, del mismo color.
+    # Each person: one bar of theses and one of outputs, in the same color.
     assert sorted(colors) == sorted(members)
     assert all(len(drawn) == 1 for drawn in colors.values())
-    # Los colores siguen el orden de las filas: las trazas van en ese orden.
+    # Colors follow the row order: the traces come in that order.
     rows = list(dict.fromkeys(trace["name"] for trace in traces))
     assert {person: drawn.pop() for person, drawn in colors.items()} == theme.person_colors(rows)
 
@@ -851,7 +851,7 @@ def test_theses_by_language_add_up_to_every_thesis() -> None:
     total = 0.0
     for trace in traces:
         assert trace["marker"]["color"] == theme.LANGUAGE_COLORS[trace["name"]]
-        # La barra "Todas" junta todas las tesis con idioma, con o sin nivel.
+        # The "Todas" bar gathers every thesis with a language, with or without a level.
         bars = dict(zip(trace["y"], numbers(trace["x"]), strict=True))
         total += bars["Todas"]
     assert total == theses["titles"].sum()
@@ -867,7 +867,7 @@ def test_cic_venues_explain_how_many_products_they_cover() -> None:
 
 
 def openalex_venue_page(lab: str | None = None) -> AppTest:
-    """Producción con la fuente OpenAlex y, si se da, un laboratorio."""
+    """Producción with the OpenAlex source and, if given, a lab."""
     app = open_page("produccion")
     if lab is not None:
         app.selectbox(key="venue_lab").set_value(lab).run()
@@ -901,7 +901,7 @@ def test_a_lab_without_openalex_profiles_says_so() -> None:
 
 @pytest.fixture
 def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """Encuentra tu lab con llave e índice, y una API falsa que anota cada llamada."""
+    """Encuentra tu lab with a key and an index, and a fake API that records each call."""
     from cic_dashboard.llm import dashscope
     from cic_pipeline import title_documents
 
@@ -950,18 +950,18 @@ def test_finder_colors_each_person_by_the_lab_on_their_card(semantic_finder: lis
     assert not app.exception, app.exception
     keys = [str(b.key) for b in app.button]
     cards = [key.removeprefix("open-") for key in keys if key.startswith("open-")]
-    # La gráfica con alguna barra de las tarjetas, sin depender de su posición en la página;
-    # basta una, para que la aserción de abajo note si se pierde otra.
+    # The chart with some bar from the cards, without depending on its position on the page;
+    # one is enough, so the assertion below notices if another goes missing.
     people_chart = next(
         spec
         for spec in chart_specs(app)
         if any(isinstance(t.get("y"), list) and set(t["y"]) & set(cards) for t in spec["data"])
     )
-    # Cada traza es un color de la leyenda; su nombre, el laboratorio de esas barras.
+    # Each trace is a legend color; its name, the lab of those bars.
     bars = {person: trace["name"] for trace in people_chart["data"] for person in trace["y"]}
-    # Ninguna barra se pierde, ni la de alguien sin laboratorio en el CIC.
+    # No bar goes missing, not even someone's without a CIC lab.
     assert sorted(bars) == sorted(cards)
-    # El de su tarjeta (su laboratorio de adscripción), no el de la obra más afín.
+    # Their card's lab (their home lab), not the closest work's.
     home = dict(store.load("people").select("person", "lab").iter_rows())
     assert bars == {person: home[person] or "Sin laboratorio en el CIC" for person in cards}
 
@@ -972,22 +972,22 @@ def test_each_search_leaves_one_log_line_without_the_idea(
 ) -> None:
     import streamlit as st
 
-    from cic_dashboard.search.limits import SearchLimiter
+    from cic_dashboard.search.limits import LimitReason, SearchLimiter
 
     st.cache_data.clear()
     idea = "visión por computadora con redes neuronales"
     with caplog.at_level(logging.INFO, logger="cic"):
         search_finder(open_page("encuentra"), idea)
-        monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: "hora")
+        monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: LimitReason.HOUR)
         # A cached idea is free and never hits the limit: clear it to force a paid search.
         st.cache_data.clear()
         search_finder(open_page("encuentra"), idea)
-    lines = [r.getMessage() for r in caplog.records if r.name == "cic.encuentra"]
-    # La línea completa, con su duración: nada más se cuela al final.
+    lines = [r.getMessage() for r in caplog.records if r.name == "cic.finder"]
+    # The whole line, with its duration: nothing else slips in at the end.
     assert len(lines) == 2
-    assert re.fullmatch(r"búsqueda semántica en \d+\.\d s", lines[0])
-    assert re.fullmatch(r"búsqueda por términos: tope \(hora\) en \d+\.\d s", lines[1])
-    # Ninguna palabra de la idea llega al log, ni siquiera un fragmento.
+    assert re.fullmatch(r"search: semantic in \d+\.\d s", lines[0])
+    assert re.fullmatch(r"search: by terms: limit \(hour\) in \d+\.\d s", lines[1])
+    # No word of the idea reaches the log, not even a fragment.
     for word in ("visión", "computadora", "redes", "neuronales"):
         assert word not in caplog.text
 
@@ -1001,17 +1001,17 @@ def test_a_search_that_breaks_still_leaves_its_line(
     from cic_dashboard.search import index
 
     def broken(*args: object) -> None:
-        raise OSError("no se pudo leer el índice")
+        raise OSError("could not read the index")
 
     st.cache_data.clear()
     st.cache_resource.clear()
-    # Un índice que no se puede preparar: un error que SearchService.run() no espera.
+    # An index that cannot be prepared: an error SearchService.run() does not expect.
     monkeypatch.setattr(index, "prepare_index", broken)
     with caplog.at_level(logging.INFO, logger="cic"):
         app = search_finder(open_page("encuentra"), "visión por computadora")
     assert app.exception
-    assert [m.split(" en ")[0] for m in caplog.messages if m.startswith("búsqueda")] == [
-        "búsqueda falló"
+    assert [m.split(" in ")[0] for m in caplog.messages if m.startswith("search:")] == [
+        "search: failed"
     ]
 
 
@@ -1019,14 +1019,14 @@ def test_a_search_that_breaks_still_leaves_its_line(
 def test_finder_falls_back_to_terms_past_the_limit(
     semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from cic_dashboard.search.limits import SearchLimiter
+    from cic_dashboard.search.limits import LimitReason, SearchLimiter
 
-    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: "hora")
+    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: LimitReason.HOUR)
     app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
     assert not app.exception, app.exception
     assert any("límite de búsquedas por hora" in i.value for i in app.info)
     assert "Laboratorios afines" in [s.value for s in app.subheader]
-    # Pasado el tope no sale ninguna llamada cobrada.
+    # Past the limit no billed call goes out.
     assert semantic_finder == []
 
 
@@ -1063,9 +1063,9 @@ def test_count_label_agrees_with_the_number(n: int, label: str) -> None:
 @pytest.mark.usefixtures("tables")
 def test_finder_warns_about_the_provider_before_any_search(semantic_finder: list[str]) -> None:
     app = open_page("encuentra")
-    # Antes de buscar, el aviso dice a qué proveedor va la idea.
+    # Before searching, the notice says which provider the idea goes to.
     assert any("(Qwen, en Alibaba Cloud)" in c.value for c in app.caption)
-    # Abrir la página no manda nada.
+    # Opening the page sends nothing.
     assert semantic_finder == []
 
 
@@ -1075,7 +1075,7 @@ def test_reruns_never_call_the_provider_again(semantic_finder: list[str]) -> Non
 
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
     sent = list(semantic_finder)
-    # Aunque la caché expire, abrir un perfil reutiliza los resultados de la sesión.
+    # Even if the cache expires, opening a profile reuses the session's results.
     st.cache_data.clear()
     opener = next(b for b in app.button if str(b.key).startswith("open-"))
     opener.click().run()
@@ -1113,7 +1113,7 @@ def test_finder_says_when_no_title_mentions_a_word(semantic_finder: list[str]) -
     app = search_finder(open_page("encuentra"), "visión por computadora para odontología")
     assert not app.exception, app.exception
     notices = [i.value for i in app.info if "Ningún título del catálogo menciona" in i.value]
-    # Con su acento, como la escribió el visitante.
+    # With its accent, as the visitor wrote it.
     assert notices and "«odontología»" in notices[0]
 
 
@@ -1123,7 +1123,7 @@ def test_finder_lists_up_to_five_related_works(
 ) -> None:
     from cic_dashboard.search import recommend
 
-    # Lo que recommend() le entrega a la página, para compararlo con lo que se muestra.
+    # What recommend() hands the page, to compare it with what is shown.
     advisors: list[pl.DataFrame] = []
     original = recommend.recommend
 
@@ -1141,7 +1141,7 @@ def test_finder_lists_up_to_five_related_works(
     cards = people.head(len(shown))
     assert shown and len(shown) == min(5, people.height)
     for expander, row in zip(shown, cards.iter_rows(named=True), strict=True):
-        # Cada tarjeta, en orden, muestra las obras afines de su asesor, de la mejor a la peor.
+        # Each card, in order, shows its advisor's related works, best to worst.
         assert expander.label == f"Obras afines ({row['evidence_count']})"
         lines = expander.text[0].value.splitlines()
         assert lines == [f"• {work}" for work in row["related"]]
@@ -1150,7 +1150,7 @@ def test_finder_lists_up_to_five_related_works(
 
 @pytest.fixture
 def neighbor_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Un chat falso que propone un área con trabajos en el catálogo falso y otra sin ellos."""
+    """A fake chat that proposes one area with works in the fake catalog and one without."""
     from cic_dashboard.llm.dashscope import DashScopeClient
 
     asked: list[str] = []
@@ -1177,20 +1177,20 @@ def test_neighbor_areas_are_opt_in_and_launch_a_search(
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
     assert not app.exception, app.exception
-    # El chat no se llama hasta que el visitante lo pide.
+    # The chat is not called until the visitor asks.
     assert neighbor_chat == []
     ask = next(b for b in app.button if "Sugerir áreas cercanas" in b.label)
     ask.click().run()
     assert len(neighbor_chat) == 1 and "odontología" in neighbor_chat[0]
-    # Solo la sugerencia con trabajos en el catálogo se ofrece.
+    # Only the suggestion with works in the catalog is offered.
     offered = [b for b in app.button if str(b.key).startswith("neighbor-")]
     assert [b.label for b in offered] == ["Redes neuronales"]
     sent = len(semantic_finder)
     offered[0].click().run()
     assert not app.exception, app.exception
-    # La caja de la idea muestra la sugerencia: es una caja nueva con ese texto.
+    # The idea box shows the suggestion: it is a new box with that text.
     assert app.text_area[0].value == "deep learning y redes neuronales"
-    # Y la búsqueda nueva es la de la sugerencia, no la idea anterior.
+    # And the new search is the suggestion's, not the previous idea.
     assert "embedding: deep learning y redes neuronales" in semantic_finder[sent:]
 
 
@@ -1206,17 +1206,17 @@ def test_no_neighbor_button_when_every_word_is_covered(
 def test_neighbor_areas_count_toward_the_limits(
     semantic_finder: list[str], neighbor_chat: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from cic_dashboard.search.limits import SearchLimiter
+    from cic_dashboard.search.limits import LimitReason, SearchLimiter
 
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
-    # La búsqueda pasó; para cuando pide sugerencias, el sitio ya llegó a su tope.
+    # The search went through; by the time it asks for suggestions, the site hit its limit.
     with monkeypatch.context() as limited:
-        limited.setattr(SearchLimiter, "allow", lambda self, client: "hora")
+        limited.setattr(SearchLimiter, "allow", lambda self, client: LimitReason.HOUR)
         next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     assert not app.exception, app.exception
     assert neighbor_chat == []
     assert any("límite de búsquedas por hora" in i.value for i in app.info)
-    # El tope no queda como respuesta: pasada la hora, el visitante puede reintentar.
+    # The limit is not stored as the answer: after the hour, the visitor can retry.
     next(b for b in app.button if b.label == "Reintentar").click().run()
     assert len(neighbor_chat) == 1
     assert [b.label for b in app.button if str(b.key).startswith("neighbor-")]
@@ -1245,7 +1245,7 @@ def test_a_failed_neighbor_request_can_be_retried(
         next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     assert not app.exception, app.exception
     assert any("El modelo no respondió" in i.value for i in app.info)
-    assert "áreas cercanas: falla del chat" in caplog.messages
+    assert "nearby areas: chat failure" in caplog.messages
     monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar").click().run()
     assert [b.label for b in app.button if str(b.key).startswith("neighbor-")]
@@ -1253,7 +1253,7 @@ def test_a_failed_neighbor_request_can_be_retried(
 
 @pytest.fixture
 def summary_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Un chat falso que resume y elige la primera obra de la lista que recibe."""
+    """A fake chat that summarizes and picks the first work on the list it gets."""
     from cic_dashboard.llm.dashscope import DashScopeClient
 
     asked: list[str] = []
@@ -1267,9 +1267,9 @@ def summary_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def open_first_profile(app: AppTest, *, fit: bool = True) -> AppTest:
-    """Abre el primer perfil; con `fit`, también el desplegable del resumen con IA.
+    """Opens the first profile; with `fit`, also the AI summary's expander.
 
-    AppTest no sabe abrir un desplegable: se marca abierto en la sesión, por su clave.
+    AppTest cannot open an expander: it is marked open in the session, by its key.
     """
     opener = next(b for b in app.button if str(b.key).startswith("open-"))
     if fit:
@@ -1292,14 +1292,14 @@ def test_profile_from_the_finder_explains_the_fit(
     assert any("Por qué podría encajar" in e.label for e in app.expander)
     shown = [t.value for t in app.text]
     assert "Trabaja temas cercanos a tu idea [1]." in shown
-    # La obra seleccionada y la lista citada usan los mismos números que recibió el chat.
+    # The selected work and the cited list use the same numbers the chat received.
     ((prompt),) = summary_chat
     first = next(line for line in prompt.splitlines() if line.startswith("[1] "))
     assert first in shown
     cited = next(text for text in shown if text.startswith("[1] ") and "\n" in text)
     assert all(line in prompt for line in cited.splitlines())
     assert any("generado por IA" in c.value for c in app.caption)
-    # Volver a abrirlo no llama otra vez al chat: lo evita la sesión, no el caché.
+    # Opening it again does not call the chat again: the session prevents it, not the cache.
     st.cache_data.clear()
     open_first_profile(app)
     assert len(summary_chat) == 1
@@ -1327,18 +1327,18 @@ def test_a_failed_summary_can_be_retried(
     with caplog.at_level(logging.INFO, logger="cic"):
         open_first_profile(app)
     assert any("El modelo no respondió" in c.value for c in app.caption)
-    assert "resumen con IA: falla del chat" in caplog.messages
+    assert "AI summary: chat failure" in caplog.messages
     monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar el resumen").click().run()
     assert not app.exception, app.exception
-    # En el navegador el diálogo sigue abierto; AppTest corre la página entera y lo cierra.
+    # In the browser the dialog stays open; AppTest reruns the whole page and closes it.
     open_first_profile(app)
     assert len(summary_chat) == 1
     assert "Trabaja temas cercanos a tu idea [1]." in [t.value for t in app.text]
 
 
 def touch_index() -> None:
-    """Simula un índice reconstruido: misma ruta, otra fecha de modificación."""
+    """Simulates a rebuilt index: same path, another modification time."""
     import os
 
     path = DATA / "title_embeddings.parquet"
@@ -1369,8 +1369,8 @@ def test_a_new_index_asks_the_ai_helpers_again(
     next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     open_first_profile(app)
     assert len(asked) == 2
-    # Con otro índice, lo guardado en la sesión ya no vale: las sugerencias y el resumen se
-    # piden otra vez (sin el caché, que guarda la respuesta de cada idea).
+    # With another index, what the session stored no longer counts: suggestions and the
+    # summary are asked again (without the cache, which keeps each idea's answer).
     touch_index()
     st.cache_data.clear()
     app.run()
@@ -1395,7 +1395,7 @@ def test_the_fit_summary_waits_closed_until_asked(
     st.cache_data.clear()
     app = search_finder(open_page("encuentra"), "robots móviles que aprenden a caminar")
     open_first_profile(app, fit=False)
-    # El desplegable está, cerrado, y sin abrirlo no se llama al chat ni se gasta cupo.
+    # The expander is there, closed, and unopened it neither calls the chat nor uses quota.
     assert any("Por qué podría encajar" in e.label for e in app.expander)
     assert summary_chat == []
     assert "Trabaja temas cercanos a tu idea [1]." not in [t.value for t in app.text]
@@ -1407,7 +1407,7 @@ def test_an_example_fills_the_idea_box() -> None:
     app.text_area[0].set_value("algo que escribí").run()
     app.pills(key="example").set_value("Robots").run()
     assert not app.exception, app.exception
-    # Una caja nueva con el texto del ejemplo: el navegador sí la muestra.
+    # A new box with the example's text: the browser does show it.
     assert app.text_area[0].value == "robots móviles, control y navegación autónoma"
 
 
@@ -1437,17 +1437,17 @@ def test_ai_helpers_do_not_take_search_slots(
             taken.append("turno")
             return super().acquire(blocking, timeout)
 
-        # Semaphore define __enter__ = acquire: hay que volver a enlazarlo con la nueva.
+        # Semaphore defines __enter__ = acquire: it must be rebound to the new one.
         __enter__ = acquire
 
     monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(chat_json))
-    # El semáforo se crea de nuevo, ya contando, en la próxima búsqueda.
+    # The semaphore is created again, already counting, on the next search.
     st.cache_resource.clear()
     st.cache_data.clear()
     monkeypatch.setattr(threading, "BoundedSemaphore", CountingSlots)
     app = search_finder(open_page("encuentra"), "redes neuronales para odontología")
     assert taken == ["turno"]
-    # Pedir áreas cercanas y abrir un perfil llaman al chat sin ocupar turnos de búsqueda.
+    # Asking for nearby areas and opening a profile call the chat without taking search turns.
     next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     open_first_profile(app)
     assert len(asked) == 2
@@ -1528,7 +1528,7 @@ def test_a_ranking_bug_is_logged_not_blamed_on_dashscope(
     # ...and the log keeps the traceback and the real reason.
     failure = next(r for r in caplog.records if r.getMessage() == "semantic search failed")
     assert failure.exc_info is not None
-    assert any(m.startswith("búsqueda por términos: error interno") for m in caplog.messages)
+    assert any(m.startswith("search: by terms: internal error") for m in caplog.messages)
 
 
 @pytest.mark.usefixtures("tables")

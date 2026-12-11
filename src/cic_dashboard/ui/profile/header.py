@@ -9,10 +9,10 @@ from cic_dashboard.ui.charts import every_year, sparkline_help
 
 
 def render_snii(person: str) -> None:
-    """Su nivel en el SNII y su vigencia, con el corte del padrón. Nada si no aparece.
+    """Their SNII level and term, with the roster's cut-off date. Nothing if they are absent.
 
-    Que alguien no esté en la tabla no quiere decir que no esté en el SNII (su nombre pudo no
-    coincidir), así que la ausencia nunca se muestra.
+    Missing from the table does not mean missing from the SNII (the name may not have
+    matched), so absence is never shown.
     """
     snii = load_optional("snii")
     found = snii.filter(pl.col("person") == person) if snii is not None else None
@@ -25,10 +25,10 @@ def render_snii(person: str) -> None:
 
 
 def snii_term(row: dict) -> str:
-    """La vigencia, sin dar por vencido a nadie: el padrón puede ser de hace meses.
+    """The term, without declaring anyone expired: the roster may be months old.
 
-    Si ya pasó el año en que vencía, lo más probable es que haya renovado y el padrón no lo
-    diga todavía; por eso "por actualizar" y no la fecha.
+    If the year it ended has passed, they most likely renewed and the roster does not say
+    so yet; hence "por actualizar" rather than the date.
     """
     if row["end"] is None:
         return f"Desde {row['start']}"
@@ -38,7 +38,7 @@ def snii_term(row: dict) -> str:
 
 
 def render_cards(profile: dict, per_year: pl.DataFrame) -> None:
-    """Las tarjetas con los totales de tesis, productos y proyectos."""
+    """The cards with the totals of theses, outputs and projects."""
     sparkline = every_year(per_year.group_by("year").agg(pl.sum("outputs")), "outputs")
     with st.container(horizontal=True, gap="small"):
         st.metric("Tesis como Director 1", profile["director_1"], border=True)

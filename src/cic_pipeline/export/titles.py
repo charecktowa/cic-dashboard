@@ -6,11 +6,11 @@ from cic_pipeline.export.labels import COMMITTEE, KINDS
 
 
 def output_titles(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
-    """Títulos de artículos y congresos del personal investigador.
+    """Titles of the research staff's articles and conference papers.
 
-    Solo publicaciones del personal investigador, que ya son públicas y llevan su nombre en
-    el sitio del CIC; los proyectos y las tesis van aparte (project_titles, thesis_titles).
-    Quien no tiene laboratorio (un asesor externo) no aparece, aunque firme un producto.
+    Only staff publications, which are already public and carry their name on the CIC
+    site; projects and theses go separately (project_titles, thesis_titles). Someone
+    without a lab (an external advisor) does not appear, even if they sign an output.
     """
     staff = d["people"].drop_nulls("lab").select("person_id", "person")
     return (
@@ -22,8 +22,8 @@ def output_titles(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
             & pl.col("title").is_not_null()
             & (pl.col("title").str.len_chars() > 0)
         )
-        # Dos productos con el mismo título, año y tipo siguen siendo dos: el perfil
-        # los cuenta por separado y la lista debe coincidir con ese conteo.
+        # Two outputs with the same title, year and kind are still two: the profile
+        # counts them separately and the list must match that count.
         .unique(["person_id", "product_id"])
         .sort(["person", "year", "title"], descending=[False, True, False], nulls_last=True)
         .select("person", "title", "year", "kind")
@@ -31,12 +31,12 @@ def output_titles(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
 
 
 def project_titles(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
-    """Títulos de los proyectos del personal investigador, con sus años y el rol de cada uno.
+    """Titles of the research staff's projects, with their years and each person's role.
 
-    Un proyecto registrado en varios años (el mismo título, sin importar mayúsculas)
-    aparece una vez con todos sus años, y con el título y el rol de su registro más
-    reciente: alguien puede pasar de colaborador a responsable técnico. Como en
-    output_titles, quien no tiene laboratorio en el CIC no aparece.
+    A project recorded over several years (the same title, ignoring case) appears once
+    with all its years, and with the title and role of its latest record: someone can go
+    from collaborator to technical lead. As in output_titles, someone without a CIC lab
+    does not appear.
     """
     staff = d["people"].drop_nulls("lab").select("person_id", "person")
     title = pl.col("title").str.strip_chars()
@@ -47,8 +47,8 @@ def project_titles(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
         .filter(title.str.len_chars() > 0)
         .with_columns(key=title.str.to_lowercase(), role=pl.col("role").fill_null("Indefinido"))
         .group_by("person", "key")
-        # Título y rol del registro más reciente; el propio valor desempata para que el
-        # elegido no cambie entre exportaciones.
+        # Title and role of the latest record; the value itself breaks ties so the pick
+        # does not change between exports.
         .agg(
             title=title.sort_by(["year", title], descending=[True, False], nulls_last=True).first(),
             role=pl.col("role")
@@ -63,12 +63,12 @@ def project_titles(d: dict[str, pl.DataFrame]) -> pl.DataFrame:
 
 
 def thesis_titles(d: dict[str, pl.DataFrame], kept: pl.DataFrame) -> pl.DataFrame:
-    """Títulos de tesis con su nivel, laboratorio, directores y comité; nunca el alumno.
+    """Thesis titles with their level, lab, directors and committee; never the student.
 
-    El catálogo no guarda al alumno, así que no hay forma de que salga. Solo se nombra a
-    quien ya aparece en el tablero (`kept`); el resto de quienes participaron, como
-    profesores que ya no están en el CIC, solo se cuenta en `others`. Cada persona cuenta
-    una vez por tesis, con su rol más fuerte.
+    The catalog does not store the student, so there is no way for it to leak. Only people
+    already on the dashboard (`kept`) are named; the other participants, such as faculty
+    no longer at the CIC, are only counted in `others`. Each person counts once per thesis,
+    with their strongest role.
     """
     named = d["people"].select("person_id", "person").join(kept, on="person")
     person = pl.col("person")

@@ -1,4 +1,4 @@
-"""El cliente valida la llamada y la respuesta sin acceder a la red."""
+"""The client validates the call and the answer without touching the network."""
 
 import email.message
 import http.client
@@ -20,7 +20,7 @@ KEY = "secret-for-test"
 
 
 class FakePost:
-    """Reemplaza DashScopeClient.post: anota cada llamada y responde lo que se le pida."""
+    """Replaces DashScopeClient.post: records each call and answers whatever it is told."""
 
     def __init__(self, reply: dict[str, Any] | Exception) -> None:
         self.reply = reply
@@ -46,7 +46,7 @@ class FakePost:
 
 
 def embeddings(vectors: list[list[float]]) -> dict[str, Any]:
-    # La API puede devolver los vectores en otro orden; text_index dice a cuál corresponde.
+    # The API may return vectors in another order; text_index says which text each belongs to.
     items = [{"text_index": i, "embedding": v} for i, v in reversed(list(enumerate(vectors)))]
     return {"output": {"embeddings": items}, "usage": {"total_tokens": 7}}
 
@@ -110,7 +110,7 @@ def test_embed_texts_rejects_invalid_batch(api: FakePost, texts: list[str]) -> N
 
 
 def test_embed_texts_turns_api_errors_into_embedding_errors(api: FakePost) -> None:
-    api.reply = dashscope.ApiError("DashScope respondió con HTTP 401 (InvalidApiKey)")
+    api.reply = dashscope.ApiError("DashScope answered HTTP 401 (InvalidApiKey)")
     with pytest.raises(dashscope.EmbeddingError, match="InvalidApiKey"):
         CLIENT.embed_texts(["título"])
 
@@ -120,12 +120,12 @@ def test_embed_texts_turns_api_errors_into_embedding_errors(api: FakePost) -> No
     [
         embeddings([[0.1, 0.2]]),
         embeddings([[float("nan")] * dashscope.DIMENSION]),
-        {"output": {"embeddings": ["no es un objeto"]}},
+        {"output": {"embeddings": ["not an object"]}},
         {"output": {"embeddings": [{"text_index": None, "embedding": vector()}]}},
         {"output": {"embeddings": [{"text_index": "0", "embedding": vector()}]}},
         {"output": {"embeddings": [{"text_index": True, "embedding": vector()}]}},
         {"output": {"embeddings": [{"text_index": 3, "embedding": vector()}]}},
-        {"output": "sin vectores"},
+        {"output": "no vectors"},
         {},
     ],
 )
@@ -154,15 +154,15 @@ def test_rerank_titles_validates_document_limit_and_response(api: FakePost) -> N
     assert not api.calls
 
     api.reply = reranked([(0, 0.5), (0, 0.4)])
-    with pytest.raises(dashscope.RerankError, match="duplicados"):
+    with pytest.raises(dashscope.RerankError, match="duplicate"):
         CLIENT.rerank_titles("idea", ["título A", "título B"])
 
-    api.reply = {"output": {"results": ["no es un objeto", "tampoco"]}}
-    with pytest.raises(dashscope.RerankError, match="ranking inválido"):
+    api.reply = {"output": {"results": ["not an object", "neither"]}}
+    with pytest.raises(dashscope.RerankError, match="invalid ranking"):
         CLIENT.rerank_titles("idea", ["título A", "título B"])
 
 
-# --- post(): la única función que toca la red --------------------------------
+# --- post(): the only function that touches the network ------------------------
 
 
 def http_error(code: int, body: bytes) -> urllib.error.HTTPError:
@@ -196,12 +196,12 @@ def test_post_sends_the_key_in_a_header_not_the_url(monkeypatch: pytest.MonkeyPa
             http_error(401, b'{"code": "InvalidApiKey", "message": "' + KEY.encode() + b'"}'),
             "HTTP 401 (InvalidApiKey)",
         ),
-        (http_error(502, b"<html>bad gateway</html>"), "HTTP 502 (sin código)"),
-        (urllib.error.URLError("sin red"), "No se pudo conectar"),
-        (TimeoutError(), "No se pudo conectar"),
-        (http.client.IncompleteRead(b'{"output"'), "No se pudo conectar"),
-        (ssl.SSLError("certificado"), "No se pudo conectar"),
-        (http.client.BadStatusLine("HTTP/1.1 ???"), "No se pudo conectar"),
+        (http_error(502, b"<html>bad gateway</html>"), "HTTP 502 (no code)"),
+        (urllib.error.URLError("no network"), "Could not connect"),
+        (TimeoutError(), "Could not connect"),
+        (http.client.IncompleteRead(b'{"output"'), "Could not connect"),
+        (ssl.SSLError("certificate"), "Could not connect"),
+        (http.client.BadStatusLine("HTTP/1.1 ???"), "Could not connect"),
     ],
 )
 def test_post_reports_failures_without_the_key(
@@ -221,25 +221,25 @@ def test_post_reports_failures_without_the_key(
         CLIENT.post("services/x", {"input": {"texts": ["idea privada"]}})
     assert message in str(error.value)
     assert KEY not in str(error.value)
-    # La falla queda en el log del servidor, sin la llave ni el contenido de la petición.
+    # The failure goes to the server log, without the key or the request's content.
     assert message in caplog.text
     assert KEY not in caplog.text
     assert "idea privada" not in caplog.text
-    # Sin la excepción original encadenada: un traceback tampoco la muestra.
+    # Without the original exception chained: a traceback does not show it either.
     assert error.value.__cause__ is None and error.value.__suppress_context__
 
 
 def test_only_index_titles_are_retried(api: FakePost) -> None:
     CLIENT.embed_texts(["título de tesis"])
     CLIENT.embed_query("idea de tesis")
-    # Los títulos del índice esperan y reintentan; la idea de un visitante, no.
+    # Index titles wait and retry; a visitor's idea does not.
     assert api.retries == [dashscope.DOCUMENT_RETRIES, 0]
 
 
 def scripted_urlopen(
     monkeypatch: pytest.MonkeyPatch, replies: list[Exception | bytes]
 ) -> list[float]:
-    """urlopen responde en orden; devuelve las esperas que pidió post()."""
+    """urlopen answers in order; returns the waits post() asked for."""
     waits: list[float] = []
     monkeypatch.setattr(time, "sleep", waits.append)
 
@@ -256,7 +256,7 @@ def scripted_urlopen(
 def test_post_retries_passing_failures_with_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     waits = scripted_urlopen(
         monkeypatch,
-        [http_error(429, b"{}"), urllib.error.URLError("sin red"), b'{"output": {}}'],
+        [http_error(429, b"{}"), urllib.error.URLError("no network"), b'{"output": {}}'],
     )
     assert CLIENT.post("services/x", {}, retries=4) == {"output": {}}
     assert waits == [1, 2]
@@ -269,7 +269,7 @@ def test_post_logs_each_failure_it_retries(
     with caplog.at_level(logging.WARNING, logger="cic.dashscope"):
         assert CLIENT.post("services/x", {}, retries=4) == {}
     # The retry recovered, and the 429 still leaves its line, without the key.
-    assert caplog.messages == ["x: DashScope respondió con HTTP 429 (Throttling); se reintenta"]
+    assert caplog.messages == ["x: DashScope answered HTTP 429 (Throttling); retrying"]
     assert KEY not in caplog.text
 
 
@@ -304,12 +304,12 @@ def test_embed_texts_rejects_repeated_indices_instead_of_crossing_vectors(api: F
             ]
         }
     }
-    with pytest.raises(dashscope.EmbeddingError, match="índice válido"):
+    with pytest.raises(dashscope.EmbeddingError, match="valid index"):
         CLIENT.embed_texts(["a", "b"])
 
 
 class BrokenBody(io.BytesIO):
-    """Un cuerpo de error que se corta al leerlo."""
+    """An error body that breaks off while it is read."""
 
     def read(self, *args: Any) -> bytes:
         raise http.client.IncompleteRead(b'{"code"')
@@ -320,7 +320,7 @@ def test_post_survives_an_error_body_that_cannot_be_read(monkeypatch: pytest.Mon
         dashscope.BASE_URL, 503, "error", email.message.Message(), BrokenBody()
     )
     scripted_urlopen(monkeypatch, [failure])
-    with pytest.raises(dashscope.ApiError, match=r"HTTP 503 \(sin código\)"):
+    with pytest.raises(dashscope.ApiError, match=r"HTTP 503 \(no code\)"):
         CLIENT.post("services/x", {})
 
 
@@ -343,7 +343,7 @@ def test_chat_json_asks_flash_for_json_without_thinking(api: FakePost) -> None:
 
 @pytest.mark.parametrize(
     "reply",
-    [chat_reply("no es JSON"), chat_reply("[1, 2]"), {"choices": []}, {}],
+    [chat_reply("not JSON"), chat_reply("[1, 2]"), {"choices": []}, {}],
 )
 def test_chat_json_rejects_anything_but_a_json_object(
     api: FakePost, reply: dict[str, Any], caplog: pytest.LogCaptureFixture
@@ -354,12 +354,12 @@ def test_chat_json_rejects_anything_but_a_json_object(
         caplog.at_level(logging.WARNING, logger="cic.dashscope"),
     ):
         CLIENT.chat_json("Responde en JSON.", "Idea")
-    # Cada rechazo queda en el log: un modelo que responde mal no falla en silencio.
-    assert "El chat no devolvió" in caplog.text
+    # Every rejection is logged: a model that answers badly does not fail silently.
+    assert "The chat did not return" in caplog.text
 
 
 def test_chat_json_turns_api_errors_into_chat_errors(api: FakePost) -> None:
-    api.reply = dashscope.ApiError("DashScope respondió con HTTP 429 (Throttling)")
+    api.reply = dashscope.ApiError("DashScope answered HTTP 429 (Throttling)")
     with pytest.raises(dashscope.ChatError, match="429"):
         CLIENT.chat_json("Responde en JSON.", "Idea")
 
@@ -379,7 +379,7 @@ def test_post_can_reach_the_chat_endpoint(monkeypatch: pytest.MonkeyPatch) -> No
 def test_the_key_comes_from_the_server_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     assert not dashscope.is_configured()
-    # Sin llave no hay cliente, y la falla es una más de DashScope para quien llama.
+    # No key, no client, and to the caller the failure is just another DashScope one.
     with pytest.raises(dashscope.MissingKeyError, match="DASHSCOPE_API_KEY"):
         dashscope.DashScopeClient.from_env()
     assert issubclass(dashscope.MissingKeyError, dashscope.DashScopeError)

@@ -10,7 +10,7 @@ from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.theme import LABELS, lab_code, lab_colors
 from cic_dashboard.ui.widgets import lab_codes
 
-# Cómo se compara una persona con el resto del personal investigador.
+# How a person compares with the rest of the research staff.
 STANDING = {
     "theses": "Tesis en que participa",
     "director_1": "Tesis como Director 1",
@@ -20,7 +20,7 @@ STANDING = {
 
 
 def render_standing(person: str, profile: dict) -> None:
-    """Su lugar entre el personal investigador del CIC y su punto en publicar vs. dirigir."""
+    """Their place among CIC research staff and their point on publishing vs. supervising."""
     if profile["lab"] is None:
         st.caption(
             "Esta comparación es entre el personal con laboratorio en el CIC, y esta persona "
@@ -37,15 +37,15 @@ def render_standing(person: str, profile: dict) -> None:
 
 
 def render_publishing_vs_supervising(highlight: str | None = None) -> None:
-    """Cada persona investigadora por productos y tesis que dirige; `highlight` resalta a una.
+    """Every researcher by outputs and theses directed; `highlight` marks one of them.
 
-    La leyenda lleva siglas y va debajo: con los nombres completos a un lado, en un celular no
-    quedaría ancho para los puntos. El tooltip muestra el nombre completo.
+    The legend uses acronyms and sits below: with full names on the side, a phone would have
+    no width left for the points. The tooltip shows the full name.
     """
     researchers = load("people").drop_nulls("lab")
     colors = lab_colors()
-    # Cada serie es un laboratorio y solo su nombre en la leyenda se acorta: dos siglas
-    # iguales no juntarían a dos laboratorios en un mismo color.
+    # Each series is a lab, and only its legend name is shortened: two identical acronyms
+    # would not merge two labs into one color.
     fig = px.scatter(
         researchers,
         x="outputs",

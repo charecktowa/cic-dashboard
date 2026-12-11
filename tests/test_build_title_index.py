@@ -1,4 +1,4 @@
-"""La generación del índice reutiliza vectores y no publica estados parciales."""
+"""Building the index reuses vectors and never publishes a partial state."""
 
 import threading
 from pathlib import Path
@@ -46,7 +46,7 @@ def test_build_title_index_reuses_compatible_vectors(
     old = build_title_index(data_dir, embed_batch=lambda texts: [[0.5] * DIMENSION for _ in texts])
 
     def unexpected_call(texts: list[str]) -> list[list[float]]:
-        pytest.fail(f"el índice volvió a vectorizar {len(texts)} títulos")
+        pytest.fail(f"the index embedded {len(texts)} titles again")
 
     reused = build_title_index(data_dir, embed_batch=unexpected_call)
     assert reused.equals(old)
@@ -56,13 +56,13 @@ def test_failed_build_preserves_previous_index(
     tables: dict[str, pl.DataFrame], tmp_path: Path
 ) -> None:
     data_dir = _copy_tables(tmp_path)
-    previous = pl.DataFrame({"marker": ["índice anterior"]})
+    previous = pl.DataFrame({"marker": ["previous index"]})
     previous.write_parquet(data_dir / OUTPUT_NAME)
 
     def fail(texts: list[str]) -> list[list[float]]:
-        raise RuntimeError("fallo simulado")
+        raise RuntimeError("simulated failure")
 
-    with pytest.raises(RuntimeError, match="simulado"):
+    with pytest.raises(RuntimeError, match="simulated"):
         build_title_index(data_dir, embed_batch=fail)
     assert pl.read_parquet(data_dir / OUTPUT_NAME).equals(previous)
 
@@ -84,10 +84,10 @@ def test_an_interrupted_build_does_not_pay_twice(
 
     def fail_at_the_end(texts: list[str]) -> list[list[float]]:
         if titles[-1] in texts:
-            raise RuntimeError("se cortó la red")
+            raise RuntimeError("the network dropped")
         return embed_each(texts)
 
-    with pytest.raises(RuntimeError, match="red"):
+    with pytest.raises(RuntimeError, match="network"):
         build_title_index(data_dir, embed_batch=fail_at_the_end)
     checkpoint = pl.read_parquet(data_dir / CHECKPOINT_NAME)
     assert not checkpoint.is_empty()
@@ -129,13 +129,13 @@ def test_a_failed_batch_does_not_lose_the_ones_that_finished_after_it(
             # order would stop here and lose all of them.
             assert all_others_done.wait(timeout=10)
             failed.extend(texts)
-            raise RuntimeError("se cortó la red")
+            raise RuntimeError("the network dropped")
         finished.append(1)
         if len(finished) == others:
             all_others_done.set()
         return embed_each(texts)
 
-    with pytest.raises(RuntimeError, match="red"):
+    with pytest.raises(RuntimeError, match="network"):
         build_title_index(data_dir, embed_batch=first_batch_fails_last)
     kept = set(pl.read_parquet(data_dir / CHECKPOINT_NAME)["title_id"])
     assert kept == set(unique.filter(~pl.col("title").is_in(failed))["title_id"])
@@ -147,10 +147,10 @@ def test_a_failed_publish_keeps_every_paid_vector(
     data_dir = _copy_tables(tmp_path)
 
     def full_disk(*args: object, **kwargs: object) -> None:
-        raise OSError("disco lleno")
+        raise OSError("disk full")
 
     monkeypatch.setattr(title_index, "publish", full_disk)
-    with pytest.raises(OSError, match="disco lleno"):
+    with pytest.raises(OSError, match="disk full"):
         build_title_index(data_dir, embed_batch=embed_each)
     kept = pl.read_parquet(data_dir / CHECKPOINT_NAME)["title_id"]
     assert set(kept) == set(collect_title_documents(data_dir)["title_id"])

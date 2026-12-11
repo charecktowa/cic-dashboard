@@ -1,4 +1,4 @@
-"""El orden de los títulos: coseno con la idea, fusión con BM25 y el reranker."""
+"""The order of the titles: cosine with the idea, fusion with BM25, and the reranker."""
 
 import numpy as np
 import polars as pl
@@ -10,15 +10,15 @@ RRF_K = 60
 
 
 def rank_titles(index: TitleIndex, query_vector: list[float]) -> pl.DataFrame:
-    """Ordena títulos únicos por similitud coseno con la consulta."""
+    """Sorts unique titles by cosine similarity with the query."""
     if index.titles.is_empty():
         return pl.DataFrame(schema={"title_id": pl.String, "score": pl.Float64, "rank": pl.UInt32})
     query = np.asarray(query_vector, dtype=np.float32)
     if query.ndim != 1 or index.unit_vectors.shape[1] != query.size:
-        raise ValueError("La dimensión del vector de consulta no coincide con el índice")
+        raise ValueError("The query vector's dimension does not match the index")
     query_norm = float(np.linalg.norm(query))
     if query_norm == 0:
-        raise ValueError("Los embeddings deben tener norma distinta de cero")
+        raise ValueError("Embeddings must have a non-zero norm")
     scores = index.unit_vectors @ (query / query_norm)
     order = np.lexsort((np.asarray(index.titles["title_id"]), -scores))
     return index.titles[order.tolist()].with_columns(
@@ -28,7 +28,7 @@ def rank_titles(index: TitleIndex, query_vector: list[float]) -> pl.DataFrame:
 
 
 def hybrid_rank_titles(index: TitleIndex, query: str, query_vector: list[float]) -> pl.DataFrame:
-    """Fusiona los rankings semántico y BM25 sin mezclar sus escalas de puntuación."""
+    """Fuses the semantic and BM25 rankings without mixing their score scales."""
     semantic = rank_titles(index, query_vector)
     if semantic.is_empty():
         return semantic.with_columns(
@@ -36,7 +36,7 @@ def hybrid_rank_titles(index: TitleIndex, query: str, query_vector: list[float])
             bm25_score=pl.Series([], dtype=pl.Float64),
         )
 
-    # BM25 sale en el orden del índice; se reordena al del ranking semántico.
+    # BM25 comes out in index order; it is reordered to match the semantic ranking.
     positions = {title_id: i for i, title_id in enumerate(index.titles["title_id"].to_list())}
     title_ids = semantic["title_id"].to_list()
     lexical_scores = bm25_scores(query, index.corpus)[[positions[t] for t in title_ids]]
@@ -62,23 +62,23 @@ def hybrid_rank_titles(index: TitleIndex, query: str, query_vector: list[float])
 
 
 def apply_rerank(ranked: pl.DataFrame, rerank_results: list[tuple[int, float]]) -> pl.DataFrame:
-    """Reordena la ventana de candidatos conservando el ranking híbrido fuera de ella.
+    """Reorders the candidate window and keeps the hybrid ranking outside it.
 
-    Dentro de la ventana, `score` pasa a ser la relevancia del reranker, para que la afinidad
-    siga el nuevo orden; fuera de ella, recommend() no lee nada (EVIDENCE_LIMIT es la ventana).
+    Inside the window, `score` becomes the reranker's relevance so the affinity follows the
+    new order; recommend() reads nothing outside it (EVIDENCE_LIMIT is the window).
     """
     if not rerank_results:
         return ranked
-    # El orden lo da la relevancia, aunque la API no la devolviera ordenada.
+    # Relevance sets the order, even if the API did not return it sorted.
     rerank_results = sorted(rerank_results, key=lambda result: -result[1])
     candidate_count = len(rerank_results)
     if candidate_count > ranked.height:
-        raise ValueError("El reranker devolvió más candidatos que el ranking original")
+        raise ValueError("The reranker returned more candidates than the original ranking")
     indices = [index for index, _ in rerank_results]
     if len(set(indices)) != candidate_count or any(
         index < 0 or index >= candidate_count for index in indices
     ):
-        raise ValueError("El reranker devolvió índices inválidos")
+        raise ValueError("The reranker returned invalid indices")
 
     order = indices + list(range(candidate_count, ranked.height))
     scores_by_index = dict(rerank_results)

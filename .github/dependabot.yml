@@ -1,7 +1,7 @@
 version: 2
 updates:
-  # Espera una semana antes de adoptar una versión nueva, para que una versión
-  # comprometida tenga tiempo de descubrirse antes de llegar aquí.
+  # Waits a week before adopting a new version, so a compromised release
+  # has time to be discovered before it gets here.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
@@ -24,8 +24,8 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: "pre-commit"
-    # Las versiones de los hooks deben seguir iguales a las de uv.lock, así que
-    # estas actualizaciones van junto con las de uv.
+    # Hook versions must stay equal to uv.lock's, so these updates
+    # go together with uv's.
     directory: "/"
     schedule:
       interval: "monthly"
@@ -35,7 +35,7 @@ updates:
       pre-commit:
         patterns: ["*"]
 
-  # Las imágenes base del Dockerfile (python y uv).
+  # The Dockerfile's base images (python and uv).
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

@@ -1,4 +1,4 @@
-"""La recuperación y recomendación mantienen las obras como evidencia explícita."""
+"""Retrieval and recommendation keep the works as explicit evidence."""
 
 from functools import partial
 
@@ -55,8 +55,8 @@ def test_recommend_keeps_co_advisors_when_there_is_room() -> None:
     people = recommend(index, ranked, group_by="person", limit=5)
     rows = {row["person"]: row for row in people.iter_rows(named=True)}
     assert set(rows) == {"Asesora A", "Asesor B", "Asesor C"}
-    # "Seguridad con malware" es de las dos personas: respalda a una, y Asesora A entra por
-    # su otra obra. Asesor B solo tiene esa, y entra porque sobra lugar.
+    # "Seguridad con malware" belongs to both people: it backs one, and Asesora A comes in
+    # through her other work. Asesor B only has that one, and comes in because there is room.
     assert rows["Asesor B"]["evidence_title"] == "Seguridad con malware"
     assert rows["Asesora A"]["evidence_title"] == "Detección de software malicioso"
     assert rows["Asesora A"]["evidence_count"] == 2
@@ -69,7 +69,7 @@ SHARED = "Aplicaciones de aprendizaje profundo"
 
 
 def shared_work_frame() -> pl.DataFrame:
-    """Un proyecto genérico de tres personas arriba; cada una tiene otra obra más abajo."""
+    """A generic three-person project on top; each person has another work further down."""
     rows = [
         ("p", SHARED, "Proyecto", "Colaboradora", "Colaborador", [1.0, 0.0]),
         ("p", SHARED, "Proyecto", "Responsable", "Responsable técnico", [1.0, 0.0]),
@@ -89,16 +89,16 @@ def shared_work_frame() -> pl.DataFrame:
 def test_one_work_backs_one_person_the_most_direct_role() -> None:
     index = prepare_index(shared_work_frame())
     people = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="person", limit=3)
-    # El proyecto lo representa su responsable técnico; las otras dos personas entran por su
-    # tesis, y el proyecto no se lleva los tres lugares.
+    # The project is represented by its technical lead; the other two people come in through
+    # their thesis, and the project does not take all three places.
     evidence = dict(people.select("person", "evidence_title").iter_rows())
     assert evidence == {
         "Responsable": SHARED,
         "Colaboradora": "Segmentación de radiografías",
         "Otro colaborador": "Clasificación de imágenes",
     }
-    # Con dos obras afines (el proyecto y su tesis), Colaboradora va antes que Responsable,
-    # que solo tiene el proyecto.
+    # With two related works (the project and her thesis), Colaboradora ranks above Responsable,
+    # who only has the project.
     assert people["person"].to_list() == ["Colaboradora", "Otro colaborador", "Responsable"]
     assert people["affinity"].n_unique() == 3
 
@@ -106,8 +106,8 @@ def test_one_work_backs_one_person_the_most_direct_role() -> None:
 def test_one_work_backs_one_lab() -> None:
     index = prepare_index(shared_work_frame())
     labs = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="lab", limit=3)
-    # El proyecto compartido mete a un solo laboratorio, el de su responsable técnico; los
-    # otros dos entran cada uno por su propia tesis.
+    # The shared project brings in a single lab, its technical lead's; the
+    # other two each come in through their own thesis.
     assert dict(labs.select("lab", "evidence_title").iter_rows()) == {
         "Responsable": SHARED,
         "Colaboradora": "Segmentación de radiografías",
@@ -128,13 +128,13 @@ def test_recommend_returns_empty_for_unknown_group_or_no_links() -> None:
 
 def test_rank_titles_checks_vector_dimensions() -> None:
     index = prepare_index(index_frame())
-    with pytest.raises(ValueError, match="dimensión"):
+    with pytest.raises(ValueError, match="dimension"):
         rank_titles(index, [1.0, 0.0, 0.0])
 
 
 def test_validate_index_rejects_a_stale_model() -> None:
     index = index_frame().with_columns(model=pl.lit("otro-modelo"))
-    with pytest.raises(ValueError, match="no son compatibles"):
+    with pytest.raises(ValueError, match="not compatible"):
         validate_index(index)
 
 
@@ -215,7 +215,7 @@ def test_apply_rerank_reorders_candidates_and_keeps_hybrid_tail() -> None:
     assert result["title_id"].to_list() == ["b", "a", "c"]
     assert result["rank"].to_list() == [1, 2, 3]
     assert result["rerank_score"].to_list() == [0.9, 0.4, None]
-    # La afinidad sigue al reranker dentro de la ventana y al ranking híbrido fuera.
+    # Affinity follows the reranker inside the window and the hybrid ranking outside.
     assert result["score"].to_list() == [0.9, 0.4, 0.01]
 
 
@@ -229,8 +229,8 @@ def test_apply_rerank_orders_by_relevance_even_if_unsorted() -> None:
 def test_recommend_follows_the_reranked_order() -> None:
     index = prepare_index(index_frame())
     ranked = rank_titles(index, [1.0, 0.0])
-    # Por similitud, "Seguridad con malware" (Ciberseguridad) va primero; el reranker
-    # prefiere "Robótica móvil" y su laboratorio debe pasar arriba.
+    # By similarity, "Seguridad con malware" (Ciberseguridad) comes first; the reranker
+    # prefers "Robótica móvil" and its lab must move up.
     robotics = ranked["title_id"].to_list().index("c")
     window = [(robotics, 0.95)] + [
         (i, 0.5 - i / 100) for i in range(ranked.height) if i != robotics
@@ -247,13 +247,13 @@ def test_prepare_index_rejects_vectors_of_different_lengths() -> None:
     index = index_frame().with_columns(
         embedding=pl.Series([[1.0, 0.0], [1.0, 0.0], [0.8, 0.6, 0.0], [0.0, 1.0], [-1.0, 0.0]])
     )
-    with pytest.raises(ValueError, match="misma dimensión"):
+    with pytest.raises(ValueError, match="same dimension"):
         prepare_index(index)
 
 
 def test_prepare_index_keeps_links_without_vectors() -> None:
     index = prepare_index(index_frame())
-    # Los vínculos no cargan los vectores: estos viven una sola vez, normalizados.
+    # Links do not carry the vectors: those live once, normalized.
     assert "embedding" not in index.links.columns
     assert index.links.height == 5
     assert index.unit_vectors.shape == (4, 2)
@@ -267,7 +267,7 @@ def test_lexical_variants_need_the_same_beginning() -> None:
         + ["Detection of fake news", "Deteccion de rostros"] * 3
     )
     variants = lexical_variants("odontologia y deteccions", corpus)
-    # Parecida en letras, pero otra palabra: no es variante.
+    # Similar letters, but another word: not a variant.
     assert "odontologia" not in variants
     assert set(variants["deteccions"]) >= {"detection", "deteccion"}
 
@@ -276,7 +276,7 @@ def test_uncovered_words_are_the_ones_no_title_mentions() -> None:
     corpus = Corpus.of(["Detección de malware con aprendizaje profundo", "Deep learning"] * 3)
     idea = "deep learning para odontología y detección de malwares, quiero algo"
     variants = lexical_variants(idea, corpus)
-    # "malwares" tiene la variante "malware"; "quiero" y "algo" son de relleno.
+    # "malwares" has the variant "malware"; "quiero" and "algo" are filler.
     assert uncovered_words(idea, corpus, variants) == ["odontologia"]
 
 
@@ -292,12 +292,12 @@ def test_a_lab_keeps_its_most_direct_member_of_a_work() -> None:
     )
     index = prepare_index(frame)
     labs = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="lab", limit=1)
-    # El responsable técnico de X es el papel más directo: X representa la obra, no Y.
+    # X's technical lead is the most direct role: X represents the work, not Y.
     assert labs["lab"].to_list() == ["X"]
 
 
 def depth_frame() -> pl.DataFrame:
-    """Una persona con una sola obra muy afín y otra con tres obras afines un poco menos."""
+    """One person with a single very close work and another with three slightly less close."""
     rows = [
         ("u", "Detección de cáncer de mama", "Artículo", "Una obra", [1.0, 0.0]),
         ("d1", "Mamografías con redes profundas", "Tesis", "De fondo", [0.97, 0.243]),
@@ -313,7 +313,7 @@ def depth_frame() -> pl.DataFrame:
 def test_depth_puts_who_works_the_topic_above_a_single_close_work() -> None:
     index = prepare_index(depth_frame())
     people = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="person")
-    # "Una obra" tiene el título más parecido, pero "De fondo" tiene tres obras afines.
+    # "Una obra" has the most similar title, but "De fondo" has three related works.
     assert people["person"].to_list() == ["De fondo", "Una obra"]
     related = people.filter(pl.col("person") == "De fondo")["related"][0].to_list()
     assert related == [
@@ -345,7 +345,7 @@ def test_depth_does_not_let_weak_works_beat_a_very_close_one() -> None:
         }
     )
     people = recommend(prepare_index(frame), ranked, group_by="person")
-    # 0.95 contra 0.50 + 0.49 / 2: la obra muy afín sigue arriba.
+    # 0.95 against 0.50 + 0.49 / 2: the very close work stays on top.
     assert people["person"].to_list() == ["Una obra", "Dos flojas"]
 
 
@@ -366,7 +366,7 @@ def test_a_work_listed_twice_counts_once() -> None:
         ("b", "Sistema para detectar cancer", "Proyecto", "Repetida", [0.99, 0.141]),
         ("b2", "Sistema para-detectar cancer", "Congreso", "Repetida", [0.98, 0.199]),
         ("c", "Otra obra afín", "Tesis", "Repetida", [0.9, 0.436]),
-        # Dos obras distintas, un poco menos afines que el proyecto repetido.
+        # Two different works, slightly less close than the repeated project.
         ("r1", "Clasificación de tumores", "Tesis", "Rival", [0.995, 0.0999]),
         ("r2", "Mamografías con redes profundas", "Artículo", "Rival", [0.97, 0.243]),
     ]
@@ -378,12 +378,13 @@ def test_a_work_listed_twice_counts_once() -> None:
     index = prepare_index(frame)
     people = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="person")
     repeated = people.filter(pl.col("person") == "Repetida").row(0, named=True)
-    # El mismo proyecto escrito de tres formas (mayúsculas, acentos, guion) es una obra: dos
-    # obras afines, no cuatro.
+    # The same project spelled three ways (case, accents, hyphen) is one work: two related
+    # works, not four.
     assert repeated["evidence_count"] == 2
     assert len(repeated["related"]) == 2
-    # Y no infla el orden: Repetida vale 1.0 + 0.9/2 = 1.45 y Rival 0.995 + 0.97/2 = 1.48.
-    # Si las copias sumaran, Repetida valdría 1.74 y quedaría arriba.
+    # And it does not inflate the order: Repetida scores 1.0 + 0.9/2 = 1.45 and Rival
+    # 0.995 + 0.97/2 = 1.48.
+    # If the copies added up, Repetida would score 1.74 and end up on top.
     assert people["person"].to_list() == ["Rival", "Repetida"]
 
 
@@ -404,7 +405,7 @@ def test_related_works_show_their_year_when_known() -> None:
     )
     index = prepare_index(frame)
     person = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="person").row(0, named=True)
-    # La tesis no tiene año en el catálogo: va sin paréntesis.
+    # The thesis has no year in the catalog: no parentheses.
     assert list(person["related"]) == [
         "Artículo · Detección de tumores (2024)",
         "Tesis · Clasificación de imágenes",
@@ -414,5 +415,5 @@ def test_related_works_show_their_year_when_known() -> None:
 def test_prepare_index_rejects_vectors_narrower_than_the_model() -> None:
     # Caught when the index is loaded, before a search pays to embed an idea it cannot use.
     narrow = index_frame()
-    with pytest.raises(ValueError, match="dimensión del modelo"):
+    with pytest.raises(ValueError, match="model.s dimension"):
         index_module.prepare_index(narrow)

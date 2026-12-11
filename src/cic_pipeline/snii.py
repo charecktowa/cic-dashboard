@@ -1,12 +1,12 @@
-"""Vincula al personal investigador del CIC con el padrón del SNII de SECIHTI.
+"""Links CIC research staff to SECIHTI's SNII roster (padrón).
 
-El padrón se publica en datos.gob.mx (CC BY 4.0), pero su servidor rechaza las descargas
-que no vienen de un navegador. Por eso se descarga a mano y este script solo lo lee:
+The roster is published on datos.gob.mx (CC BY 4.0), but its server rejects downloads that
+do not come from a browser. So it is downloaded by hand and this script only reads it:
 
     https://www.datos.gob.mx/dataset/sistema_nacional_investigadoras_investigadores_snii_s191
     uv run cic-snii ~/Downloads/s191_snii_2s_2025.csv
 
-Corre en tu máquina, después de cic-export; el VPS nunca lee el padrón.
+It runs on your machine, after cic-export; the VPS never reads the roster.
 """
 
 import re
@@ -23,34 +23,34 @@ DATA = data_dir()
 
 IPN = "Instituto Politecnico Nacional"
 LEVELS = {"C": "Candidato", "1": "Nivel I", "2": "Nivel II", "3": "Nivel III", "E": "Emérito"}
-# El padrón marca sin fin a quien no vence, como las personas eméritas: 2099 o más.
+# The roster marks a term that never ends, such as an emeritus one, with 2099 or later.
 NO_END = 2099
-# El padrón llena con "Sin Dato" el apellido que falta; no es parte del nombre.
+# The roster fills a missing surname with "Sin Dato"; it is not part of the name.
 FILLER = {"sin", "dato"}
-# "s191_snii_2s_2025.csv" es el corte del segundo semestre de 2025; el del primero de 2026
-# se publicó como "s191_snii_01s_2026.csv", con un cero que no cambia el semestre.
+# "s191_snii_2s_2025.csv" is the cut for the second half of 2025; the first half of 2026
+# was published as "s191_snii_01s_2026.csv", with a zero that does not change the half.
 CUT = re.compile(r"(\d)s_(\d{4})")
 
 
 def cut_label(path: Path) -> str:
-    """El corte del padrón según el nombre del archivo, como "2.º semestre de 2025"."""
+    """The roster's cut from the file name, as "2.º semestre de 2025" (shown to visitors)."""
     found = CUT.search(path.name)
     if not found:
-        raise SystemExit(f"No reconozco el corte en {path.name}; se espera algo como 2s_2025")
+        raise SystemExit(f"Cannot tell the cut from {path.name}; expected something like 2s_2025")
     half, year = found.groups()
     return f"{half}.º semestre de {year}"
 
 
 def match(people: list[str], roster: pl.DataFrame) -> tuple[pl.DataFrame, list[str]]:
-    """El registro del SNII de cada persona, solo si no hay duda; y lo que queda por revisar.
+    """Each person's SNII record, only when there is no doubt; and what is left to review.
 
-    Busca dentro del IPN, porque el padrón no distingue al CIC de los demás centros. Una
-    persona coincide con un registro si tienen exactamente las mismas palabras, sin acentos
-    y sin el relleno "Sin Dato" del padrón: así "Grigori Sidorov" encuentra "Grigori Sidorov
-    Sin Dato", pero "Juan Pérez" no se queda con "Juan Carlos Pérez López", que puede ser otra
-    persona. Tampoco se asigna un registro que reclaman dos personas, ni uno sin fecha de
-    inicio. Quien no aparece no queda en la tabla: el tablero nunca dice que alguien no está
-    en el SNII.
+    It searches within the IPN, since the roster does not tell the CIC apart from other
+    centers. A person matches a record when they have exactly the same words, without
+    accents and without the roster's "Sin Dato" filler: so "Grigori Sidorov" finds "Grigori
+    Sidorov Sin Dato", but "Juan Pérez" does not take "Juan Carlos Pérez López", who may be
+    someone else. A record claimed by two people is not assigned either, nor one without a
+    start date. Whoever is not found stays out of the table: the dashboard never says that
+    someone is not in the SNII.
     """
     records = roster_names(roster)
     claims: dict[str, list[tuple[str, dict]]] = {}
@@ -64,7 +64,7 @@ def match(people: list[str], roster: pl.DataFrame) -> tuple[pl.DataFrame, list[s
     found = []
     for claimants in claims.values():
         if len(claimants) > 1:
-            review += [f"{person}: el mismo registro que otra persona" for person, _ in claimants]
+            review += [f"{person}: same record as another person" for person, _ in claimants]
             continue
         ((person, record),) = claimants
         row, problem = published_row(person, record)
@@ -99,9 +99,9 @@ def find_record(person: str, records: list[Record]) -> tuple[dict | None, str | 
     if len(exact) == 1:
         return exact[0], None
     if exact:
-        return None, "varios registros con el mismo nombre"
+        return None, "several records with the same name"
     if any(name < record for record, _ in records):
-        return None, "solo hay nombres más largos en el padrón"
+        return None, "the roster only has longer names"
     return None, None
 
 
@@ -109,16 +109,16 @@ def published_row(person: str, record: dict) -> tuple[dict | None, str | None]:
     """The snii.parquet row for a matched record, or why it cannot be published."""
     start, end = year(record["inicio_vigencia"]), year(record["fin_vigencia"])
     if start is None:
-        return None, "el registro no tiene fecha de inicio"
+        return None, "the record has no start date"
     level = LEVELS.get((record["nivel"] or "").strip())
     if level is None:
         # A level code this script does not know yet: flag it instead of aborting the run.
-        return None, f"nivel desconocido en el padrón ({record['nivel']!r})"
+        return None, f"unknown level in the roster ({record['nivel']!r})"
     return {"person": person, "level": level, "start": start, "end": end or None}, None
 
 
 def year(date: str | None) -> int | None:
-    """El año de una fecha del padrón ("2025-01-01T00:00:00"); None si falta o no vence."""
+    """The year of a roster date ("2025-01-01T00:00:00"); None if missing or open-ended."""
     head = (date or "")[:4]
     if not head.isdigit():
         return None
@@ -136,10 +136,10 @@ def run(path: Path) -> None:
         people = pl.read_parquet(DATA / "people.parquet").drop_nulls("lab")["person"].to_list()
         found, review = match(people, roster)
         publish({"snii": found.with_columns(cut=pl.lit(cut_label(path)))}, DATA)
-    print(f"{found.height} de {len(people)} personas en el SNII ({cut_label(path)}).")
-    # No se asignó nada a estas personas: revísalas a mano en el padrón.
+    print(f"{found.height} of {len(people)} people in the SNII ({cut_label(path)}).")
+    # Nothing was assigned to these people: check them by hand in the roster.
     for line in review:
-        print(f"  Revisar: {line}")
+        print(f"  Review: {line}")
 
 
 def main(argv: list[str] | None = None) -> None:

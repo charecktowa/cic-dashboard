@@ -1,13 +1,13 @@
 #!/bin/sh
-# Despliega en el VPS una imagen que CI publicó desde main. Vive junto a compose.yaml.
+# Deploys on the VPS an image that CI published from main. It lives next to compose.yaml.
 #
-# La llave de GitHub Actions está forzada a correr este script (command= en
-# authorized_keys), así que lo único que GitHub puede mandar es el digest de la imagen, que
-# llega en SSH_ORIGINAL_COMMAND. Tú también puedes correrlo con tu llave para volver a una
-# versión anterior:   ~/cic-dashboard/deploy.sh sha256:<64 dígitos hexadecimales>
+# The GitHub Actions key is forced to run this script (command= in authorized_keys), so
+# the only thing GitHub can send is the image digest, which arrives in
+# SSH_ORIGINAL_COMMAND. You can also run it with your own key to go back to an earlier
+# version:   ~/cic-dashboard/deploy.sh sha256:<64 hex digits>
 #
-# Tras recrear el contenedor espera a que esté sano; si no lo logra, vuelve solo a la
-# imagen que corría antes y termina con error, para que el job de GitHub falle a la vista.
+# After recreating the container it waits for it to be healthy; if it never is, it goes
+# back to the image that ran before and exits with an error, so the GitHub job fails visibly.
 set -eu
 
 REPO="${DEPLOY_IMAGE_REPO:-ghcr.io/charecktowa/cic-dashboard}"
@@ -17,32 +17,32 @@ HEALTH_INTERVAL="${DEPLOY_HEALTH_INTERVAL:-5}"
 
 digest="${1:-${SSH_ORIGINAL_COMMAND:-}}"
 hex="${digest#sha256:}"
-# Exactamente "sha256:" y 64 dígitos hexadecimales en minúscula. Con case y no con grep:
-# grep revisa línea por línea y aceptaría un digest válido seguido de otra línea.
+# Exactly "sha256:" and 64 lowercase hex digits. With case, not grep: grep checks line by
+# line and would accept a valid digest followed by another line.
 case "$digest" in
     sha256:*) ;;
-    *) echo "Se esperaba sha256:<64 dígitos hexadecimales>." >&2; exit 2 ;;
+    *) echo "Expected sha256:<64 hex digits>." >&2; exit 2 ;;
 esac
 case "$hex" in
-    "" | *[!0-9a-f]*) echo "El digest solo lleva dígitos hexadecimales en minúscula." >&2; exit 2 ;;
+    "" | *[!0-9a-f]*) echo "The digest holds lowercase hex digits only." >&2; exit 2 ;;
 esac
 if [ "${#hex}" -ne 64 ]; then
-    echo "El digest lleva 64 dígitos hexadecimales." >&2
+    echo "The digest holds 64 hex digits." >&2
     exit 2
 fi
 
 cd "$(dirname "$0")"
 
-# Un despliegue a la vez, también si lo corres a mano mientras corre el de GitHub.
+# One deploy at a time, also when you run it by hand while GitHub's is running.
 if command -v flock >/dev/null 2>&1; then
     exec 9>.deploy.lock
-    flock -n 9 || { echo "Ya hay un despliegue en curso." >&2; exit 3; }
+    flock -n 9 || { echo "A deploy is already running." >&2; exit 3; }
 fi
 
-# Un contenedor que se creó pero nunca arrancó no tiene salud: entonces, su estado (created).
+# A container that was created but never started has no health: then, its state (created).
 health() {
     docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-        "$CONTAINER" 2>/dev/null || echo "sin contenedor"
+        "$CONTAINER" 2>/dev/null || echo "no container"
 }
 
 wait_healthy() {
@@ -55,36 +55,36 @@ wait_healthy() {
     return 1
 }
 
-# up -d baja la imagen solo si no está: así también vuelve a una que solo existe aquí, como
-# la que se construyó en el servidor antes de publicar en GHCR.
+# up -d pulls the image only if it is missing: so it can also go back to one that only
+# exists here, like the one built on the server before images were published to GHCR.
 run() {
     IMAGE="$1"
     export IMAGE
     docker compose up -d --quiet-pull
 }
 
-# La imagen que corre ahora, para volver a ella si la nueva no arranca.
+# The image running now, to go back to it if the new one does not start.
 previous="$(docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)"
 target="$REPO@$digest"
 
-echo "→ Desplegando $target"
-# Dentro del if, un error de compose no corta el script (set -e no aplica en condiciones):
-# compose puede fallar después de quitar el contenedor viejo, y aun así hay que volver.
+echo "→ Deploying $target"
+# Inside the if, a compose error does not stop the script (set -e does not apply in
+# conditions): compose can fail after removing the old container, and we still go back.
 if run "$target" && wait_healthy; then
-    echo "✓ Sano: $target"
-    # Solo las imágenes sin etiqueta ni contenedor; las de GHCR se pueden volver a bajar.
+    echo "✓ Healthy: $target"
+    # Only images without a tag or container; GHCR ones can be pulled again.
     docker image prune --force >/dev/null
     exit 0
 fi
 
-echo "✗ No quedó sano ($(health)). Últimas líneas del log:" >&2
+echo "✗ Not healthy ($(health)). Last log lines:" >&2
 docker logs --tail 30 "$CONTAINER" >&2 2>&1 || true
 if [ -n "$previous" ] && [ "$previous" != "$target" ]; then
-    echo "→ Volviendo a $previous" >&2
+    echo "→ Going back to $previous" >&2
     if run "$previous" && wait_healthy; then
-        echo "✓ De vuelta en la versión anterior." >&2
+        echo "✓ Back on the previous version." >&2
     else
-        echo "✗ La versión anterior tampoco quedó sana: revisa el servidor." >&2
+        echo "✗ The previous version is not healthy either: check the server." >&2
     fi
 fi
 exit 1

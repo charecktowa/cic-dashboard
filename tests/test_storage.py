@@ -41,10 +41,10 @@ def test_stale_tables_go_only_after_the_new_ones_are_in_place(
     frame(1).write_parquet(tmp_path / "meta.parquet")
 
     def fail_on_replace(self: Path, target: Path) -> Path:
-        raise OSError("se apagó la máquina")
+        raise OSError("the machine shut down")
 
     tables = {"meta": frame(2)}
     monkeypatch.setattr(Path, "replace", fail_on_replace)
-    with pytest.raises(OSError, match="apagó"):
+    with pytest.raises(OSError, match="shut down"):
         publish(tables, tmp_path, prune=lambda name: True)
     assert visible(tmp_path) == {"meta.parquet", "stale.parquet"}

@@ -1,7 +1,9 @@
-"""Ayudas de Qwen3.7 Flash para Encuentra tu lab, siempre verificadas contra el catálogo.
+"""Qwen3.7 Flash helpers for Encuentra tu lab, always checked against the catalog.
 
-El modelo propone; el catálogo decide. Una sugerencia de área vecina solo se muestra si sus
-palabras aparecen en títulos del CIC, y un resumen solo puede señalar una obra que se le dio.
+The model proposes; the catalog decides. A nearby-area suggestion is shown only if its
+words appear in CIC titles, and a summary can only point to a work it was given.
+
+The prompts and their JSON keys stay in Spanish: they shape what visitors read.
 """
 
 import re
@@ -12,13 +14,13 @@ from typing import Any
 from cic_dashboard import text
 from cic_dashboard.search.corpus import Corpus
 
-# (instrucciones, mensaje) -> el objeto JSON que respondió el modelo, como
-# DashScopeClient.chat_json. Se recibe como parámetro: las pruebas pasan uno falso.
+# (instructions, message) -> the JSON object the model answered, like
+# DashScopeClient.chat_json. Passed in as a parameter: tests pass a fake one.
 ChatJson = Callable[[str, str], dict[str, Any]]
 
-# Una sugerencia sirve si al menos un par de palabras suyo ("imágenes médicas") aparece en
-# MIN_TITLES títulos o más. Palabras sueltas no bastan: "análisis" o "desarrollo" están en
-# cientos de títulos y dejarían pasar cualquier cosa.
+# A suggestion counts if at least one of its word pairs ("imágenes médicas") appears in
+# MIN_TITLES titles or more. Single words are not enough: "análisis" or "desarrollo" are in
+# hundreds of titles and would let anything through.
 MIN_TITLES = 3
 MAX_SUGGESTIONS = 3
 MAX_TOPIC_CHARS = 60
@@ -39,14 +41,14 @@ No inventes trabajos, personas ni laboratorios."""
 
 @dataclass(frozen=True)
 class Suggestion:
-    """Un área vecina: un nombre corto para el botón y la búsqueda que lanza."""
+    """A nearby area: a short name for the button and the search it runs."""
 
     topic: str
     query: str
 
 
 def covered_pairs(query: str, corpus: Corpus) -> list[str]:
-    """Los pares de palabras de la búsqueda que aparecen en MIN_TITLES títulos o más."""
+    """The query's word pairs that appear in MIN_TITLES titles or more."""
     frequency = corpus.document_frequency
     return [
         term for term in text.terms(query) if " " in term and frequency.get(term, 0) >= MIN_TITLES
@@ -54,7 +56,7 @@ def covered_pairs(query: str, corpus: Corpus) -> list[str]:
 
 
 def known_words(label: str, corpus: Corpus) -> bool:
-    """Si cada palabra de contenido de la etiqueta aparece en algún título del catálogo."""
+    """Whether every content word of the label appears in some catalog title."""
     words = [term for term in text.terms(label) if " " not in term]
     return bool(words) and all(corpus.document_frequency.get(word, 0) for word in words)
 
@@ -62,10 +64,10 @@ def known_words(label: str, corpus: Corpus) -> bool:
 def neighbor_areas(
     chat_json: ChatJson, idea: str, missing: list[str], corpus: Corpus
 ) -> list[Suggestion]:
-    """Hasta MAX_SUGGESTIONS áreas cercanas a la idea que sí tienen trabajos en el catálogo.
+    """Up to MAX_SUGGESTIONS areas near the idea that do have works in the catalog.
 
-    Lanza dashscope.ChatError si el modelo no responde; una respuesta con otra forma,
-    o sugerencias sin cobertura, simplemente no dan sugerencias.
+    Raises dashscope.ChatError if the model does not answer; an answer of another shape,
+    or suggestions without coverage, simply yield no suggestions.
     """
     answer = chat_json(
         NEIGHBOR_INSTRUCTIONS,
@@ -85,9 +87,9 @@ def neighbor_areas(
         topic, query = topic.strip(), query.strip()
         if not topic or not query or len(topic) > MAX_TOPIC_CHARS or len(query) > MAX_QUERY_CHARS:
             continue
-        # La búsqueda, sin las palabras que no tienen trabajos y con al menos un par que sí
-        # los tiene. La etiqueta va bajo "Áreas cercanas con trabajos en el CIC": sus palabras
-        # también deben estar en el catálogo, aunque no sean las de la búsqueda.
+        # The query, without the words that have no works and with at least one pair that
+        # does. The label sits under "Áreas cercanas con trabajos en el CIC": its words must
+        # be in the catalog too, even if they are not the query's.
         if (
             not set(text.terms(query)) & uncovered
             and covered_pairs(query, corpus)
@@ -109,9 +111,9 @@ cada afirmación con su número entre corchetes, como [1] o [2][3]", \
 No copies los títulos completos: cítalos por su número. No inventes obras, cargos, fechas ni \
 datos que no estén en los títulos. Si la relación es parcial, dilo."""
 MAX_SUMMARY_CHARS = 900
-# Cada grupo entre corchetes que lleva un dígito es una cita, y debe ser un solo número:
-# "[2, 99]" o "[1-3]" mostrarían obras que nadie validó. Se buscan los grupos y luego el
-# dígito, sin una regex que pueda retroceder de más. Solo cifras ASCII: "[٢]" no es "[2]".
+# Every bracketed group with a digit is a citation and must be a single number: "[2, 99]"
+# or "[1-3]" would show works nobody validated. Groups are found first, then the digit,
+# without a regex that can backtrack too far. ASCII digits only: "[٢]" is not "[2]".
 BRACKETS = re.compile(r"\[([^\]]*)\]")
 DIGIT = re.compile(r"\d")
 NUMBER = re.compile(r"\d+", re.ASCII)
@@ -119,9 +121,9 @@ NUMBER = re.compile(r"\d+", re.ASCII)
 
 @dataclass(frozen=True)
 class Summary:
-    """Por qué una persona encaja con la idea, citando sus obras por número (1 = la primera).
+    """Why a person fits the idea, citing their works by number (1 = the first).
 
-    `work` es el número de la obra que mejor lo muestra.
+    `work` is the number of the work that shows it best.
     """
 
     text: str
@@ -131,19 +133,19 @@ class Summary:
 def advisor_summary(
     chat_json: ChatJson, idea: str, person: str, works: list[str]
 ) -> Summary | None:
-    """Un resumen de por qué `person` encaja con la idea, citando `works` por número.
+    """A summary of why `person` fits the idea, citing `works` by number.
 
-    `works` son títulos tal como se le muestran al visitante ("Tesis · título (año)"), y se
-    numeran desde 1. El resumen debe citar al menos una obra, y toda cita y la obra elegida
-    deben ser números de la lista; si no, o si la respuesta tiene otra forma, None. Lanza
-    dashscope.ChatError si el modelo no responde.
+    `works` are titles as the visitor sees them ("Tesis · título (año)"), numbered from 1.
+    The summary must cite at least one work, and every citation and the chosen work must be
+    numbers on the list; otherwise, or if the answer has another shape, None. Raises
+    dashscope.ChatError if the model does not answer.
     """
     if not works:
         return None
     listed = "\n".join(f"[{number}] {work}" for number, work in enumerate(works, start=1))
     answer = chat_json(SUMMARY_INSTRUCTIONS, f"Idea: {idea}\nPersona: {person}\nObras:\n{listed}")
     summary, chosen = answer.get("resumen"), answer.get("obra")
-    # bool es un int en Python: true no es una obra.
+    # bool is an int in Python: true is not a work.
     if not isinstance(summary, str) or type(chosen) is not int:
         return None
     summary = summary.strip()

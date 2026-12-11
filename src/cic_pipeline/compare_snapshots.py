@@ -1,16 +1,16 @@
-"""Compara dos instantáneas de data/ antes de publicar la nueva.
+"""Compares two data/ snapshots before publishing the new one.
 
-Después de recapturar y exportar, compara la instantánea nueva con un respaldo de la
-anterior: cuántas filas tiene cada tabla y qué personas, laboratorios, tesis, productos y
-proyectos entran o salen. Solo lee; no escribe en ninguna de las dos carpetas.
+After re-capturing and exporting, it compares the new snapshot with a backup of the
+previous one: how many rows each table has, and which people, labs, theses, outputs and
+projects come in or go out. It only reads; it writes to neither folder.
 
-    uv run cic-compare-snapshots ~/respaldo/data data
-    uv run --env-file .env cic-compare-snapshots ~/respaldo/data data --openalex
+    uv run cic-compare-snapshots ~/backup/data data
+    uv run --env-file .env cic-compare-snapshots ~/backup/data data --openalex
 
-Con --openalex audita además openalex_authors.csv contra la instantánea nueva: qué
-fracción de los títulos del CIC de cada persona aparece en su perfil de OpenAlex. Un
-perfil equivocado casi no comparte títulos con el catálogo (así apareció uno en diciembre
-de 2026). Esa parte sí llama a la API de OpenAlex.
+With --openalex it also audits openalex_authors.csv against the new snapshot: the share
+of each person's CIC titles that appear in their OpenAlex profile. A wrong profile shares
+almost no titles with the catalog (that is how one turned up in December 2026). That part
+does call the OpenAlex API.
 """
 
 import argparse
@@ -25,19 +25,21 @@ from cic_dashboard.text import words
 from cic_pipeline import openalex
 from cic_pipeline.title_documents import TITLE_DOCUMENT_SCHEMA, collect_title_documents
 
-# Menos de esta fracción de títulos del CIC en el perfil de OpenAlex: revisar a mano.
+# Below this share of CIC titles in the OpenAlex profile: review by hand.
 LOW_SHARE = 0.3
-# Cuántos elementos que entran o salen se listan por grupo; el resto solo se cuenta.
+# How many items coming in or going out are listed per group; the rest are only counted.
 SHOWN = 15
-# Sin estas tablas no hay nada que comparar.
+# Without these tables there is nothing to compare.
 REQUIRED = ("meta", "totals", "people", "thesis_titles", "output_titles", "project_titles")
-# Conteos por persona de people.parquet: si cambian, cambió su perfil aunque no su nombre.
+# Per-person counts in people.parquet: if they change, the profile changed even if the name did not.
 COUNTS = ("director_1", "director_2", "committee", "theses", "outputs", "projects")
+# totals.parquet's columns before they were renamed: a backup may still have them.
+LEGACY_TOTALS = {"metrica": "metric", "valor": "value"}
 
 
 @dataclass
 class Change:
-    """Lo que entra y lo que sale de un grupo entre las dos instantáneas."""
+    """What comes into and goes out of a group between the two snapshots."""
 
     label: str
     before: int
@@ -47,7 +49,7 @@ class Change:
 
 
 def diff(label: str, old: Iterable[str | None], new: Iterable[str | None]) -> Change:
-    """Compara con repeticiones: una segunda tesis con el mismo título también cuenta."""
+    """Compares with repeats: a second thesis with the same title counts too."""
     before = Counter(item for item in old if item is not None)
     after = Counter(item for item in new if item is not None)
     return Change(
@@ -60,7 +62,7 @@ def diff(label: str, old: Iterable[str | None], new: Iterable[str | None]) -> Ch
 
 
 def read(folder: Path, name: str) -> pl.DataFrame | None:
-    """Una tabla de la instantánea; None si no existe (SNII y OpenAlex son opcionales)."""
+    """A snapshot table; None if it does not exist (SNII and OpenAlex are optional)."""
     path = folder / f"{name}.parquet"
     return pl.read_parquet(path) if path.exists() else None
 
@@ -68,11 +70,11 @@ def read(folder: Path, name: str) -> pl.DataFrame | None:
 def check(folder: Path) -> None:
     missing = [name for name in REQUIRED if not (folder / f"{name}.parquet").exists()]
     if missing:
-        raise SystemExit(f"{folder} no parece una instantánea: faltan {', '.join(missing)}")
+        raise SystemExit(f"{folder} does not look like a snapshot: missing {', '.join(missing)}")
 
 
 def row_counts(old: Path, new: Path) -> pl.DataFrame:
-    """Filas de cada tabla en las dos instantáneas; nulo donde la tabla no existe."""
+    """Rows of each table in both snapshots; null where the table does not exist."""
     names = sorted({path.stem for folder in (old, new) for path in folder.glob("*.parquet")})
 
     def height(folder: Path, name: str) -> int | None:
@@ -81,20 +83,24 @@ def row_counts(old: Path, new: Path) -> pl.DataFrame:
 
     return pl.DataFrame(
         {
-            "tabla": names,
-            "antes": [height(old, name) for name in names],
-            "ahora": [height(new, name) for name in names],
+            "table": names,
+            "before": [height(old, name) for name in names],
+            "after": [height(new, name) for name in names],
         },
-        schema={"tabla": pl.String, "antes": pl.Int64, "ahora": pl.Int64},
-    ).with_columns(cambio=pl.col("ahora") - pl.col("antes"))
+        schema={"table": pl.String, "before": pl.Int64, "after": pl.Int64},
+    ).with_columns(change=pl.col("after") - pl.col("before"))
 
 
 def totals(old: Path, new: Path) -> pl.DataFrame:
-    """Las cifras generales de Inicio, antes y ahora."""
-    before = pl.read_parquet(old / "totals.parquet").rename({"valor": "antes"})
-    after = pl.read_parquet(new / "totals.parquet").rename({"valor": "ahora"})
-    return before.join(after, on="metrica", how="full", coalesce=True).with_columns(
-        cambio=pl.col("ahora") - pl.col("antes")
+    """The headline figures of Inicio, before and after."""
+
+    def read_totals(folder: Path, side: str) -> pl.DataFrame:
+        frame = pl.read_parquet(folder / "totals.parquet")
+        return frame.rename(LEGACY_TOTALS, strict=False).rename({"value": side})
+
+    before, after = read_totals(old, "before"), read_totals(new, "after")
+    return before.join(after, on="metric", how="full", coalesce=True).with_columns(
+        change=pl.col("after") - pl.col("before")
     )
 
 
@@ -103,65 +109,65 @@ def column(folder: Path, name: str, column: str) -> list[str | None]:
 
 
 def output_keys(folder: Path) -> list[str]:
-    """Un producto por año, tipo y título: si cambia el año, sale el viejo y entra el nuevo."""
+    """One output per year, kind and title: a changed year swaps the old one for the new one."""
     outputs = pl.read_parquet(folder / "output_titles.parquet")
-    # pl.format da nulo si falta el año, y diff descartaría el producto.
-    year = pl.col("year").cast(pl.String).fill_null("sin año")
+    # pl.format gives null when the year is missing, and diff would drop the output.
+    year = pl.col("year").cast(pl.String).fill_null("no year")
     return outputs.select(pl.format("{} {}: {}", year, "kind", "title")).to_series().to_list()
 
 
 def changes(old: Path, new: Path) -> list[Change]:
-    """Personas, laboratorios, tesis, productos y proyectos que entran o salen."""
+    """People, labs, theses, outputs and projects that come in or go out."""
 
     def both(label: str, name: str, field: str, *, once: bool = False) -> Change:
-        """Con `once`, cada valor cuenta una vez: la tabla repite la fila por persona."""
+        """With `once`, each value counts once: the table repeats the row per person."""
         before, after = column(old, name, field), column(new, name, field)
         if once:
             before, after = list(set(before)), list(set(after))
         return diff(label, before, after)
 
     result = [
-        both("Personas", "people", "person"),
-        # Un laboratorio por nombre, no por cada persona que tiene.
-        both("Laboratorios", "people", "lab", once=True),
-        # thesis_titles tiene una fila por tesis: dos con el mismo título son dos.
-        both("Tesis", "thesis_titles", "title"),
-        # Productos y proyectos traen una fila por cada autor o integrante del CIC.
-        diff("Artículos y congresos", set(output_keys(old)), set(output_keys(new))),
-        both("Proyectos", "project_titles", "title", once=True),
+        both("People", "people", "person"),
+        # A lab by name, not once per person it has.
+        both("Labs", "people", "lab", once=True),
+        # thesis_titles has one row per thesis: two with the same title are two.
+        both("Theses", "thesis_titles", "title"),
+        # Outputs and projects have one row per CIC author or member.
+        diff("Articles and conference papers", set(output_keys(old)), set(output_keys(new))),
+        both("Projects", "project_titles", "title", once=True),
     ]
-    # Opcionales: solo se comparan si las dos instantáneas las tienen.
-    for label, name in [("En el SNII", "snii"), ("Con perfil de OpenAlex", "openalex_authors")]:
+    # Optional: compared only when both snapshots have them.
+    for label, name in [("In the SNII", "snii"), ("With an OpenAlex profile", "openalex_authors")]:
         if all((folder / f"{name}.parquet").exists() for folder in (old, new)):
             result.append(both(label, name, "person"))
     return result
 
 
 def lab_moves(old: Path, new: Path) -> list[str]:
-    """Personas que siguen en el tablero pero cambiaron de laboratorio."""
+    """People still on the dashboard who changed labs."""
     before = pl.read_parquet(old / "people.parquet").select("person", "lab")
     after = pl.read_parquet(new / "people.parquet").select("person", "lab")
-    moved = before.join(after, on="person", suffix="_ahora").filter(
-        pl.col("lab").ne_missing(pl.col("lab_ahora"))
+    moved = before.join(after, on="person", suffix="_after").filter(
+        pl.col("lab").ne_missing(pl.col("lab_after"))
     )
     return [f"{p}: {a} → {b}" for p, a, b in moved.sort("person").iter_rows()]
 
 
 def count_changes(old: Path, new: Path) -> pl.DataFrame:
-    """Cuánto cambió cada conteo de las personas que siguen en el tablero.
+    """How much each count changed for the people still on the dashboard.
 
-    Atrapa lo que los títulos no muestran: una tesis que cambia de director o un producto que
-    gana un autor del CIC sin cambiar de título.
+    It catches what titles do not show: a thesis that changes director, or an output that
+    gains a CIC author without changing its title.
     """
     before = pl.read_parquet(old / "people.parquet").select("person", *COUNTS)
     after = pl.read_parquet(new / "people.parquet").select("person", *COUNTS)
-    # Los conteos son UInt32: una resta negativa daría la vuelta sin el cast.
+    # The counts are UInt32: a negative difference would wrap around without the cast.
     return (
-        before.join(after, on="person", suffix="_ahora")
+        before.join(after, on="person", suffix="_after")
         .select(
             "person",
             *[
-                (pl.col(f"{c}_ahora").cast(pl.Int64) - pl.col(c).cast(pl.Int64)).alias(c)
+                (pl.col(f"{c}_after").cast(pl.Int64) - pl.col(c).cast(pl.Int64)).alias(c)
                 for c in COUNTS
             ],
         )
@@ -171,10 +177,10 @@ def count_changes(old: Path, new: Path) -> pl.DataFrame:
 
 
 def stale_links(new: Path, mapping: list[dict[str, str]]) -> dict[str, list[str]]:
-    """Nombres con datos del SNII u OpenAlex que ya no están en el tablero.
+    """Names with SNII or OpenAlex data that are no longer on the dashboard.
 
-    Pasa cuando el catálogo corrige un nombre: el vínculo se queda con el viejo y el perfil
-    deja de mostrar el nivel o las publicaciones hasta que se corrige a mano.
+    It happens when the catalog fixes a name: the link keeps the old one, and the profile
+    stops showing the level or the publications until it is fixed by hand.
     """
     present = set(pl.read_parquet(new / "people.parquet")["person"])
     found = {
@@ -188,14 +194,14 @@ def stale_links(new: Path, mapping: list[dict[str, str]]) -> dict[str, list[str]
 
 
 def index_status(new: Path) -> str:
-    """Si el índice de «Encuentra tu lab» corresponde a esta instantánea."""
+    """Whether the «Encuentra tu lab» index matches this snapshot."""
     index = read(new, "title_embeddings")
     if index is None:
-        return "no hay title_embeddings.parquet: corre cic-title-index"
+        return "no title_embeddings.parquet: run cic-title-index"
     snapshot = pl.read_parquet(new / "meta.parquet")["snapshot"][0]
-    # El índice guarda cada vínculo título-persona-laboratorio con su vector. Se comparan
-    # filas completas: una segunda exportación el mismo día deja igual la fecha, pero puede
-    # quitar títulos o cambiar a alguien de laboratorio.
+    # The index stores each title-person-lab link with its vector. Whole rows are compared:
+    # a second export on the same day keeps the date, but can drop titles or move someone
+    # to another lab.
     columns = list(TITLE_DOCUMENT_SCHEMA)
     wanted = set(collect_title_documents(new).select(columns).iter_rows())
     indexed = set(index.select(columns).iter_rows())
@@ -203,21 +209,21 @@ def index_status(new: Path) -> str:
     stamp = set(index["snapshot"].to_list())
     if pending or obsolete or stamp != {snapshot}:
         return (
-            f"{pending} vínculos nuevos o cambiados sin indexar y {obsolete} que ya no existen; "
-            f"índice de {sorted(map(str, stamp))}, datos de {snapshot}: "
-            "corre cic-title-index"
+            f"{pending} new or changed links not indexed and {obsolete} that no longer exist; "
+            f"index from {sorted(map(str, stamp))}, data from {snapshot}: "
+            "run cic-title-index"
         )
-    return f"al día con la instantánea del {snapshot}"
+    return f"up to date with the {snapshot} snapshot"
 
 
 def plain(title: str | None) -> str:
-    """Un título comparable entre fuentes: sin acentos, mayúsculas ni puntuación."""
+    """A title comparable across sources: no accents, case or punctuation."""
     return " ".join(words(title or ""))
 
 
 @dataclass
 class Audit:
-    """Cuántos títulos del CIC de una persona están en sus perfiles de OpenAlex."""
+    """How many of a person's CIC titles are in their OpenAlex profiles."""
 
     person: str
     status: str
@@ -239,7 +245,7 @@ class Audit:
 
 
 def profile_titles(author_id: str) -> set[str]:
-    """Todos los títulos de un autor de OpenAlex, página por página."""
+    """Every title of an OpenAlex author, page by page."""
     titles: set[str] = set()
     cursor: str | None = "*"
     while cursor:
@@ -252,7 +258,7 @@ def profile_titles(author_id: str) -> set[str]:
 
 
 def audit_openalex(new: Path, mapping: list[dict[str, str]]) -> Iterator[Audit]:
-    """Una auditoría por cada persona con id de OpenAlex en el CSV, conforme se calcula."""
+    """One audit per person with an OpenAlex id in the CSV, as each is computed."""
     titles = pl.read_parquet(new / "output_titles.parquet")
     cic = {
         person: {plain(title) for title in group["title"]} - {""}
@@ -266,7 +272,7 @@ def audit_openalex(new: Path, mapping: list[dict[str, str]]) -> Iterator[Audit]:
 
 
 def other_profiles(audit: Audit) -> list[tuple[str, str, int]]:
-    """Otros autores del IPN con el mismo nombre: (id, nombre, títulos del CIC en común)."""
+    """Other IPN authors with the same name: (id, name, CIC titles in common)."""
     found = []
     for author in openalex.get("/authors", search=audit.person, per_page=10)["results"]:
         author_id = author["id"].rsplit("/", 1)[-1]
@@ -280,71 +286,69 @@ def other_profiles(audit: Audit) -> list[tuple[str, str, int]]:
 def show(change: Change) -> None:
     print(
         f"\n== {change.label}: {change.before} → {change.after} "
-        f"(entran {len(change.added)}, salen {len(change.removed)})"
+        f"(in {len(change.added)}, out {len(change.removed)})"
     )
     for sign, items in (("+", change.added), ("-", change.removed)):
         for item in items[:SHOWN]:
             print(f"  {sign} {item}")
         if len(items) > SHOWN:
-            print(f"  {sign} … y {len(items) - SHOWN} más")
+            print(f"  {sign} … and {len(items) - SHOWN} more")
 
 
 def report(old: Path, new: Path) -> None:
     for folder in (old, new):
         check(folder)
     meta = [pl.read_parquet(f / "meta.parquet")["snapshot"][0] for f in (old, new)]
-    print(f"Instantánea del {meta[0]} → {meta[1]}")
+    print(f"Snapshot {meta[0]} → {meta[1]}")
     with pl.Config(tbl_rows=-1, tbl_hide_dataframe_shape=True, fmt_str_lengths=60):
-        print("\n== Filas por tabla")
+        print("\n== Rows per table")
         print(row_counts(old, new))
-        print("\n== Cifras generales")
+        print("\n== Headline figures")
         print(totals(old, new))
     for change in changes(old, new):
         show(change)
     counts = count_changes(old, new)
-    print(f"\n== Personas con algún conteo distinto: {counts.height}")
+    print(f"\n== People with a changed count: {counts.height}")
     if counts.height:
         with pl.Config(tbl_rows=-1, tbl_hide_dataframe_shape=True, tbl_width_chars=140):
             print(counts)
     moves = lab_moves(old, new)
-    print(f"\n== Cambian de laboratorio: {len(moves)}")
+    print(f"\n== Changed labs: {len(moves)}")
     for line in moves:
         print(f"  {line}")
-    print("\n== Vínculos con nombres que ya no están en el tablero")
+    print("\n== Links to names no longer on the dashboard")
     for source, people in stale_links(new, openalex.read_mapping()).items():
-        print(f"  {source}: {', '.join(people) if people else 'ninguno'}")
-    print(f"\n== Índice semántico: {index_status(new)}")
+        print(f"  {source}: {', '.join(people) if people else 'none'}")
+    print(f"\n== Semantic index: {index_status(new)}")
 
 
 def report_openalex(new: Path, mapping: list[dict[str, str]]) -> None:
-    print(f"\n== OpenAlex: títulos del CIC en cada perfil (revisar con menos de {LOW_SHARE:.0%})")
+    print(f"\n== OpenAlex: CIC titles in each profile (review below {LOW_SHARE:.0%})")
     doubtful = []
     for audit in audit_openalex(new, mapping):
-        share = f"{audit.share:.0%}" if audit.share is not None else "sin títulos del CIC"
-        flag = "  <-- REVISAR" if audit.doubtful else ""
+        share = f"{audit.share:.0%}" if audit.share is not None else "no CIC titles"
+        flag = "  <-- REVIEW" if audit.doubtful else ""
         print(
             f"  {audit.status:<10} {audit.person:<36} CIC {len(audit.cic):>3}  "
-            f"perfil {len(audit.profile):>4}  en común {audit.shared:>3} ({share}){flag}",
+            f"profile {len(audit.profile):>4}  shared {audit.shared:>3} ({share}){flag}",
             flush=True,
         )
         if audit.doubtful:
             doubtful.append(audit)
-    print(f"\n== Otros perfiles del IPN con el mismo nombre ({len(doubtful)} dudosos)")
+    print(f"\n== Other IPN profiles with the same name ({len(doubtful)} doubtful)")
     for audit in doubtful:
         print(f"\n* {audit.person} [{audit.status}] {'|'.join(audit.ids)}: {audit.shared}")
         for author_id, name, shared in other_profiles(audit):
-            print(f"    candidato {author_id} {name!r}: {shared} títulos del CIC en común")
+            print(f"    candidate {author_id} {name!r}: {shared} CIC titles in common")
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("old", type=Path, help="instantánea anterior (un respaldo de data/)")
-    parser.add_argument("new", type=Path, help="instantánea nueva, normalmente data/")
-    parser.add_argument(
-        "--openalex", action="store_true", help="audita también los perfiles de OpenAlex"
-    )
+    parser.add_argument("old", type=Path, help="previous snapshot (a backup of data/)")
+    parser.add_argument("new", type=Path, help="new snapshot, usually data/")
+    parser.add_argument("--openalex", action="store_true", help="also audit the OpenAlex profiles")
     args = parser.parse_args(argv)
     old, new = args.old.expanduser(), args.new.expanduser()
     report(old, new)

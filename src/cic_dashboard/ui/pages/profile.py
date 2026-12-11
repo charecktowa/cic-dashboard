@@ -11,7 +11,7 @@ st.markdown(
     "dónde y cuánto publica, sus temas, con quién colabora y su perfil de OpenAlex."
 )
 
-# Ligado a la URL (?persona=...): un perfil se puede compartir o abrir desde otra página.
+# Bound to the URL (?persona=...): a profile can be shared or opened from another page.
 person = st.selectbox(
     "Nombre",
     load("people").sort("person")["person"].to_list(),

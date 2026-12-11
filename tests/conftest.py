@@ -1,8 +1,8 @@
-"""Una instantánea falsa para las pruebas.
+"""A fake snapshot for the tests.
 
-CI no tiene la base de datos ni data/, así que aquí se inventa un catálogo pequeño
-con la misma forma que devuelve `export.load()` y se pasa por `export.build()`, el
-mismo camino que siguen los datos reales.
+CI has neither the database nor data/, so a small catalog is made up here with the
+same shape `export.load()` returns, and passed through `export.build()`, the same
+path the real data follows.
 """
 
 import datetime
@@ -14,7 +14,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-# Debe fijarse antes de importar la app o el pipeline: export lee la ruta al importarse.
+# Must be set before importing the app or the pipeline: export reads the path on import.
 FAKE_DATA = Path(tempfile.mkdtemp(prefix="cic-data-"))
 os.environ["CIC_DATA_DIR"] = str(FAKE_DATA)
 
@@ -32,16 +32,16 @@ TOPICS = {
     "Ciberseguridad": ["criptografia ligera", "blockchain", "deteccion de intrusiones"],
     "Ciencias de la Información Cuántica": ["computacion cuantica", "algoritmos cuanticos"],
 }
-# Una tesis indexada en OpenAlex: nunca debe mostrarse.
+# A thesis indexed in OpenAlex: it must never be shown.
 OPENALEX_THESIS = "Mi tesis doctoral"
-# El trabajo más citado, con la llamada a nota al pie que OpenAlex copia del original.
+# The most cited work, with the footnote marker OpenAlex copies from the original.
 OPENALEX_TOP_WORK = "Observaciones de una fusión de estrellas de neutrones"
 QUOTES = [('"', '"'), ("“", "”")]
 VENUES = ["Computación y Sistemas", "IEEE Access", "Research in Computing Science", "MICAI"]
 
 
 def fake_catalog(seed: int = 7) -> dict[str, pl.DataFrame]:
-    """Un catálogo inventado: 4 laboratorios, 15 personas y unos cientos de títulos."""
+    """A made-up catalog: 4 labs, 15 people and a few hundred titles."""
     rng = random.Random(seed)
     labs = list(TOPICS)
     lab_ids = {lab: i for i, lab in enumerate(labs, start=1)}
@@ -56,8 +56,8 @@ def fake_catalog(seed: int = 7) -> dict[str, pl.DataFrame]:
     by_lab = {lab: [p[0] for p in people if p[3] == lab] for lab in labs}
     everyone = [p[0] for p in people]
 
-    # Cada fuente redacta distinto: si un título de tesis o de proyecto coincidiera con uno
-    # de producto, la prueba de privacidad no podría distinguir cuál se filtró.
+    # Each source is worded differently: if a thesis or project title matched an output's,
+    # the privacy test could not tell which one leaked.
     def title(lab: str, opening: str = "Estudio de") -> str:
         first, second = rng.sample(TOPICS[lab], 2)
         return f"{opening} {first} con {second}"
@@ -67,7 +67,7 @@ def fake_catalog(seed: int = 7) -> dict[str, pl.DataFrame]:
         lab = rng.choice(labs)
         director = rng.choice(by_lab[lab])
         thesis_title = title(lab, "Tesis sobre")
-        # El sitio del CIC entrega algunos títulos entre comillas, rectas o tipográficas.
+        # The CIC site delivers some titles in quotes, straight or curly.
         if director == 1:
             opening, closing = QUOTES[thesis_id % len(QUOTES)]
             thesis_title = f"{opening}{thesis_title}{closing}"
@@ -88,8 +88,8 @@ def fake_catalog(seed: int = 7) -> dict[str, pl.DataFrame]:
         ]
         participations += [(thesis_id, p, 3, "Comité tutorial") for p in committee]
 
-    # Una profesora que ya no está en el CIC y estuvo en un solo comité: no entra al
-    # tablero, así que su tesis la cuenta sin nombrarla.
+    # A professor no longer at the CIC who sat on a single committee: she is not on the
+    # dashboard, so her thesis counts her without naming her.
     retired = len(people) + 1
     people.append((retired, "Profesora Antigua", None, None))
     participations.append((1, retired, 3, "Comité tutorial"))
@@ -117,26 +117,26 @@ def fake_catalog(seed: int = 7) -> dict[str, pl.DataFrame]:
             (project_id, team[1], "Colaborador"),
         ]
 
-    # Un asesor externo que firma un producto no es personal investigador: sus títulos no
-    # se publican.
+    # An external advisor who signs an output is not research staff: their titles are not
+    # published.
     externals = [p[0] for p in people if p[3] is None]
     output_authors.append((1, externals[0]))
 
-    # Dos productos con el mismo título, año y tipo (por ejemplo, un artículo y su
-    # reedición) son dos publicaciones, y el perfil debe listar ambas.
+    # Two outputs with the same title, year and kind (say, an article and its reprint)
+    # are two publications, and the profile must list both.
     reprint_id = 242
     _, same_title, same_kind, same_year, _ = outputs[0]
     outputs.append((reprint_id, same_title, same_kind, same_year, VENUES[1]))
     output_labs += [(reprint_id, lab_id, lab) for pid, lab_id, lab in output_labs if pid == 1]
     output_authors += [(reprint_id, person) for pid, person in output_authors if pid == 1]
 
-    # Un año futuro es un error de captura: la instantánea debe descartarlo.
+    # A future year is a data-entry error: the snapshot must drop it.
     future_id = 241
     outputs.append((future_id, title(labs[0]), "Artículo", YEAR + 1, VENUES[0]))
-    # Compartido por dos laboratorios, para que también se note en lab_pairs.
+    # Shared by two labs, so it also shows in lab_pairs.
     output_labs += [(future_id, lab_ids[lab], lab) for lab in labs[:2]]
     output_authors += [(future_id, by_lab[lab][0]) for lab in labs[:2]]
-    # Lo mismo para un proyecto: no debe contar en totales, tendencias ni pares.
+    # Same for a project: it must not count in totals, trends or pairs.
     future_project = 41
     projects.append((future_project, title(labs[0], "Proyecto de"), YEAR + 1))
     project_labs += [(future_project, lab_ids[lab], lab) for lab in labs[:2]]
@@ -174,7 +174,7 @@ def tables(catalog: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
 
 
 def write_fake_snii() -> None:
-    """Tres personas en el SNII: una vigente, una con la vigencia ya pasada y una emérita."""
+    """Three people in the SNII: one current, one whose term has passed and one emeritus."""
     pl.DataFrame(
         {
             "person": ["Persona 1", "Persona 2", "Persona 4"],
@@ -188,7 +188,7 @@ def write_fake_snii() -> None:
 
 
 def write_fake_openalex(people: pl.DataFrame) -> None:
-    """Datos de OpenAlex para una sola persona: las demás no tienen perfil vinculado."""
+    """OpenAlex data for a single person: the others have no linked profile."""
     pl.DataFrame(
         {
             "person": ["Persona 1"],
@@ -223,7 +223,7 @@ def write_fake_openalex(people: pl.DataFrame) -> None:
     pl.DataFrame(
         {"person": ["Persona 1"] * 2, "venue": ["IEEE Access", "arXiv"], "works": [9, 4]}
     ).write_parquet(FAKE_DATA / "openalex_venues.parquet")
-    # Todo el CIC (lab nulo) y el laboratorio de Persona 1, la única con perfil.
+    # The whole CIC (null lab) and Persona 1's lab, the only one with a profile.
     lab = people.filter(pl.col("person") == "Persona 1")["lab"][0]
     pl.DataFrame(
         {"lab": [None, lab], "venue": ["IEEE Access"] * 2, "works": [9, 9]},

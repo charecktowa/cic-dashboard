@@ -97,7 +97,7 @@ def test_a_semantic_search_ranks_reranks_and_groups_once() -> None:
     results = SearchService(backend).run(IDEA)
     assert results.semantic
     assert results.reranked
-    assert results.mode == "semántica"
+    assert results.mode == "semantic"
     assert backend.calls == ["ranking", "rerank"]
     # The spinner, the slot and the billed action wrap the whole paid part, once.
     assert backend.busy_count == 1
@@ -169,7 +169,7 @@ def test_a_reached_limit_says_which_one() -> None:
     backend.ranking_error = QuotaExceededError(LimitReason.HOUR)
     results = SearchService(backend).run(IDEA)
     assert (results.fallback, results.limit) == (Fallback.QUOTA, LimitReason.HOUR)
-    assert results.mode == "por términos: tope (hora)"
+    assert results.mode == "by terms: limit (hour)"
 
 
 def test_a_provider_failure_falls_back_to_terms() -> None:
@@ -184,14 +184,13 @@ def test_a_failed_rerank_keeps_the_hybrid_order() -> None:
     results = SearchService(backend).run(IDEA)
     assert results.semantic
     assert not results.reranked
-    assert results.mode == "semántica sin reranker"
+    assert results.mode == "semantic without reranker"
 
 
 def test_results_say_how_they_were_resolved() -> None:
     empty = pl.DataFrame()
-    assert Results("q", [], empty, empty, fallback=Fallback.NO_INDEX).mode == (
-        "por términos: sin índice"
-    )
+    results = Results("q", [], empty, empty, fallback=Fallback.NO_INDEX)
+    assert results.mode == "by terms: no index"
 
 
 TITLES = [
