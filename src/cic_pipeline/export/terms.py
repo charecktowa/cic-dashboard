@@ -25,26 +25,32 @@ TRANSLATION = re.compile(
 )
 
 
+# Every title gets one document id, prefixed by its source so the three id spaces never clash.
+THESIS_DOC_ID = pl.format("thesis-{}", "thesis_id")
+OUTPUT_DOC_ID = pl.format("output-{}", "product_id")
+PROJECT_DOC_ID = pl.format("project-{}", "project_id")
+
+
 def documents(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
     """Each title as a document, with its labs and its people."""
     docs = pl.concat(
         [
             d["theses"].select(
-                doc_id=pl.format("thesis-{}", "thesis_id"),
+                doc_id=THESIS_DOC_ID,
                 source=pl.lit("Tesis"),
                 title="title",
                 year=pl.lit(None, dtype=pl.Int32),
                 level="level",
             ),
             d["outputs"].select(
-                doc_id=pl.format("output-{}", "product_id"),
+                doc_id=OUTPUT_DOC_ID,
                 source="kind",
                 title="title",
                 year=pl.col("year").cast(pl.Int32),
                 level=pl.lit(None, dtype=pl.String),
             ),
             d["projects"].select(
-                doc_id=pl.format("project-{}", "project_id"),
+                doc_id=PROJECT_DOC_ID,
                 source=pl.lit("Proyecto"),
                 title="title",
                 year=pl.col("year").cast(pl.Int32),
@@ -54,9 +60,9 @@ def documents(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
     )
     doc_labs = pl.concat(
         [
-            d["theses"].select(doc_id=pl.format("thesis-{}", "thesis_id"), lab="lab").drop_nulls(),
-            d["output_labs"].select(doc_id=pl.format("output-{}", "product_id"), lab="lab"),
-            d["project_labs"].select(doc_id=pl.format("project-{}", "project_id"), lab="lab"),
+            d["theses"].select(doc_id=THESIS_DOC_ID, lab="lab").drop_nulls(),
+            d["output_labs"].select(doc_id=OUTPUT_DOC_ID, lab="lab"),
+            d["project_labs"].select(doc_id=PROJECT_DOC_ID, lab="lab"),
         ]
     ).unique()
     # A person's topics come from the theses they direct (not the committee ones),
@@ -65,13 +71,9 @@ def documents(d: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
         [
             d["participations"]
             .filter(pl.col("role") != COMMITTEE)
-            .select(doc_id=pl.format("thesis-{}", "thesis_id"), person_id="person_id"),
-            d["output_authors"].select(
-                doc_id=pl.format("output-{}", "product_id"), person_id="person_id"
-            ),
-            d["project_members"].select(
-                doc_id=pl.format("project-{}", "project_id"), person_id="person_id"
-            ),
+            .select(doc_id=THESIS_DOC_ID, person_id="person_id"),
+            d["output_authors"].select(doc_id=OUTPUT_DOC_ID, person_id="person_id"),
+            d["project_members"].select(doc_id=PROJECT_DOC_ID, person_id="person_id"),
         ]
     ).unique()
     return {"docs": docs, "doc_labs": doc_labs, "doc_people": doc_people}

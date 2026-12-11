@@ -33,6 +33,7 @@ module-name = ["cic_dashboard", "cic_pipeline"]
 [dependency-groups]
 dev = [
     "bandit[toml]>=1.9.4",
+    "import-linter>=2.17",
     "mypy>=2.4.0",
     "pre-commit>=4.7.0",
     "pytest>=9",
@@ -79,3 +80,40 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = ["--import-mode=importlib", "-ra"]
 strict = true
+
+# The layering the refactor set up, checked on every run (`uv run lint-imports`).
+[tool.importlinter]
+root_packages = ["cic_dashboard", "cic_pipeline"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "The app never imports the offline pipeline"
+type = "forbidden"
+source_modules = ["cic_dashboard"]
+forbidden_modules = ["cic_pipeline"]
+
+[[tool.importlinter.contracts]]
+# Over whole packages, not a list of modules: a new module is covered from the start.
+name = "Only the UI (and app.py, which starts it) uses Streamlit and Plotly"
+type = "forbidden"
+source_modules = ["cic_dashboard", "cic_pipeline"]
+forbidden_modules = ["streamlit", "plotly"]
+ignore_imports = [
+    "cic_dashboard.app -> streamlit",
+    "cic_dashboard.ui.** -> streamlit",
+    "cic_dashboard.ui.** -> plotly",
+]
+
+[[tool.importlinter.contracts]]
+# Exhaustive: a new top-level module (say, chat/) fails until it is given a layer here.
+# Higher layers may import lower ones, never the reverse; ":" joins modules of one layer
+# that may import each other.
+name = "Layers: app, then ui/, then everything else; every module placed"
+type = "layers"
+containers = ["cic_dashboard"]
+layers = [
+    "app",
+    "ui",
+    "config : domain : http_json : llm : search : snapshot : text",
+]
+exhaustive = true

@@ -60,10 +60,11 @@ class SearchLimiter:
             # threads arrive together, and drop_before() can prune from the left only.
             now = self.clock()
             drop_before(self._searches, now - DAY)
-            for key in list(self._clients):
-                drop_before(self._clients[key], now - HOUR)
-                if not self._clients[key]:
-                    del self._clients[key]
+            for times in self._clients.values():
+                drop_before(times, now - HOUR)
+            # Rebuilt rather than deleted from while iterating: visitors with no search in
+            # the last hour are forgotten.
+            self._clients = {key: times for key, times in self._clients.items() if times}
             mine = self._clients.get(client, deque())
             limit: LimitReason | None = None
             if len(self._searches) >= self.global_per_day:

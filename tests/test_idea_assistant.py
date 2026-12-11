@@ -52,7 +52,8 @@ def test_neighbor_areas_keep_only_what_the_catalog_covers() -> None:
     assert [s.topic for s in suggestions] == ["Imágenes médicas", "Radiografías"]
     assert suggestions[0].query == "segmentación de imágenes médicas"
     ((_, prompt),) = chat.asked
-    assert "deep learning para odontología" in prompt and "odontologia" in prompt
+    assert "deep learning para odontología" in prompt
+    assert "odontologia" in prompt
 
 
 @pytest.mark.parametrize(

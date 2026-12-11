@@ -33,7 +33,8 @@ def test_only_staff_titles_are_published(
     projects = set(catalog["projects"]["title"])
     theses = set(catalog["theses"]["title"])
     # If they repeated, a leaked title would pass for an allowed one unnoticed.
-    assert theses and projects
+    assert theses
+    assert projects
     assert not theses & (products | projects)
     assert not products & projects
     allowed = {"output_titles": products, "project_titles": projects, "thesis_titles": theses}
@@ -240,10 +241,9 @@ def test_failed_write_keeps_the_previous_snapshot(
         original(frame, path)
 
     monkeypatch.setattr(pl.DataFrame, "write_parquet", fail_on_totals)
+    tables = {"meta": pl.DataFrame({"v": [2]}), "totals": pl.DataFrame({"v": [2]})}
     with pytest.raises(OSError, match="disk full"):
-        export.write(
-            {"meta": pl.DataFrame({"v": [2]}), "totals": pl.DataFrame({"v": [2]})}, tmp_path
-        )
+        export.write(tables, tmp_path)
 
     files = snapshot_files(tmp_path)
     assert set(files) == set(before)

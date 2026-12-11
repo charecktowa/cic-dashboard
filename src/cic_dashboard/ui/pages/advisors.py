@@ -35,16 +35,15 @@ picked_levels = left.multiselect("Nivel", levels, default=levels)
 top_n = right.slider("Cuántas personas", 5, 30, 12)
 # On its own row: inside a column the buttons do not wrap to the next line, and
 # "Comité tutorial" was cut off, even on a phone.
-rank_by = st.segmented_control(
-    "Ordenar por", ["Todos los roles", *ROLES], default="Todos los roles", required=True
-)
+ALL_ROLES = "Todos los roles"
+rank_by = st.segmented_control("Ordenar por", [ALL_ROLES, *ROLES], default=ALL_ROLES, required=True)
 
 scoped = roles.filter(pl.col("level").is_in(picked_levels))
 ranking = (
     scoped.group_by("person")
     .agg(
         rank=pl.sum("theses")
-        if rank_by == "Todos los roles"
+        if rank_by == ALL_ROLES
         else pl.col("theses").filter(pl.col("role") == rank_by).sum(),
         total=pl.sum("theses"),
     )

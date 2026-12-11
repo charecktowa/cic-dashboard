@@ -185,7 +185,8 @@ def test_an_unhealthy_image_rolls_back_to_the_previous_one(server: Path) -> None
     result, calls = deploy(server, DIGEST, unhealthy=f"{REPO}@{DIGEST}")
     assert result.returncode == 1
     assert calls == [f"up {REPO}@{DIGEST}", f"up {PREVIOUS}"]
-    assert "Going back to" in result.stderr and "previous version" in result.stderr
+    assert "Going back to" in result.stderr
+    assert "previous version" in result.stderr
     # The container is left with the previous image.
     assert (server / "current").read_text().strip() == PREVIOUS
 
