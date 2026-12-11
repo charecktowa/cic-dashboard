@@ -161,7 +161,7 @@ class DashScopeClient:
         """Returns one vector per text, validating the size and DashScope's answer."""
         if not texts:
             return []
-        check_texts(texts, limit=MAX_BATCH_SIZE, what="textos")
+        check_texts(texts, limit=MAX_BATCH_SIZE, what="texts")
         if text_type not in ("query", "document"):
             raise ValueError("text_type must be 'query' or 'document'")
         parameters: dict[str, Any] = {"text_type": text_type, "dimension": DIMENSION}
