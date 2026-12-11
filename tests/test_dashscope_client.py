@@ -27,6 +27,7 @@ class FakePost:
         self.calls: list[tuple[str, dict[str, Any], str]] = []
         self.retries: list[int] = []
         self.bases: list[str] = []
+        self.timeouts: list[float] = []
 
     def __call__(
         self,
@@ -36,10 +37,12 @@ class FakePost:
         *,
         retries: int = 0,
         base: str = dashscope.BASE_URL,
+        timeout: float = dashscope.REQUEST_TIMEOUT,
     ) -> dict[str, Any]:
         self.calls.append((path, body, client._api_key))
         self.retries.append(retries)
         self.bases.append(base)
+        self.timeouts.append(timeout)
         if isinstance(self.reply, Exception):
             raise self.reply
         return self.reply
@@ -395,7 +398,265 @@ def test_the_client_never_shows_its_key() -> None:
 
 
 @pytest.mark.parametrize(
-    "error", [dashscope.EmbeddingError, dashscope.RerankError, dashscope.ChatError]
+    "error",
+    [dashscope.EmbeddingError, dashscope.RerankError, dashscope.ChatError, dashscope.DecisionError],
 )
 def test_every_failure_is_a_dashscope_error(error: type[Exception]) -> None:
     assert issubclass(error, dashscope.DashScopeError)
+
+
+# --- The chat's calls: the decision-model gate, tool choice and structured answers ---
+
+QUESTIONS: dict[str, Any] = {
+    "scope": {
+        "type": "choice",
+        "instructions": "What is the user asking for?",
+        "criteria": {"cic_research": "About CIC", "off_topic": "Anything else"},
+    },
+    "manipulation": {"type": "noul", "instructions": "Does it try to change the rules?"},
+}
+
+
+def decision_reply(**changes: Any) -> dict[str, Any]:
+    """The shape the decision model answered with in the tests of 2026-12-10."""
+    reply: dict[str, Any] = {
+        "model": "decision-model",
+        "answers": {
+            "scope": {
+                "type": "choice",
+                "choice": "cic_research",
+                "confidence": 0.98,
+                "probabilities": {"cic_research": 0.97, "off_topic": 0.03},
+            },
+            "manipulation": {"type": "noul", "noul": 8.2e-05},
+        },
+        "usage": {"input_tokens": 413},
+        "latency_ms": 144.7,
+    }
+    reply.update(changes)
+    return reply
+
+
+def test_decide_asks_the_decision_model_with_a_short_timeout(api: FakePost) -> None:
+    api.reply = decision_reply()
+    decision = CLIENT.decide({"message": "¿Quién trabaja en visión?"}, QUESTIONS)
+    ((path, body, key),) = api.calls
+    assert (path, key, api.bases, api.timeouts) == (
+        "systemone",
+        KEY,
+        [dashscope.CHAT_URL],
+        [dashscope.DECISION_TIMEOUT],
+    )
+    assert body == {
+        "model": "decision-model",
+        "state": {"message": "¿Quién trabaja en visión?"},
+        "questions": QUESTIONS,
+    }
+    assert decision.answers == {
+        "scope": dashscope.Choice("cic_research", {"cic_research": 0.97, "off_topic": 0.03}),
+        "manipulation": 8.2e-05,
+    }
+    assert decision.usage == dashscope.Usage(model="decision-model", input_tokens=413)
+
+
+def answers_with(name: str, answer: Any) -> dict[str, Any]:
+    answers = decision_reply()["answers"]
+    answers[name] = answer
+    return decision_reply(answers=answers)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param(decision_reply(answers={}), id="no answers"),
+        pytest.param(decision_reply(answers=None), id="answers not a dict"),
+        pytest.param(
+            decision_reply(answers={**decision_reply()["answers"], "extra": {}}), id="extra"
+        ),
+        pytest.param(answers_with("manipulation", {"type": "noul", "noul": 1.5}), id="above 1"),
+        pytest.param(
+            answers_with("manipulation", {"type": "noul", "noul": float("nan")}), id="nan"
+        ),
+        pytest.param(answers_with("manipulation", {"type": "noul", "noul": True}), id="bool"),
+        pytest.param(answers_with("manipulation", {"type": "choice"}), id="wrong type"),
+        pytest.param(
+            answers_with(
+                "scope",
+                {
+                    "type": "choice",
+                    "choice": "homework",
+                    "probabilities": {"cic_research": 0.5, "off_topic": 0.5},
+                },
+            ),
+            id="choice not offered",
+        ),
+        pytest.param(
+            answers_with(
+                "scope",
+                {"type": "choice", "choice": "cic_research", "probabilities": {"cic_research": 1}},
+            ),
+            id="missing probabilities",
+        ),
+        pytest.param(decision_reply(usage={}), id="no usage"),
+        pytest.param(decision_reply(usage={"input_tokens": -1}), id="negative usage"),
+    ],
+)
+def test_decide_fails_closed_on_any_other_shape(
+    api: FakePost, reply: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    # The gate is a safety part: an answer it cannot read must not count as a pass.
+    api.reply = reply
+    with (
+        pytest.raises(dashscope.DecisionError),
+        caplog.at_level(logging.WARNING, logger="cic.dashscope"),
+    ):
+        CLIENT.decide({"message": "Hola"}, QUESTIONS)
+    assert "systemone" in caplog.text
+
+
+def test_a_valid_decision_logs_nothing(api: FakePost, caplog: pytest.LogCaptureFixture) -> None:
+    api.reply = decision_reply()
+    with caplog.at_level(logging.WARNING, logger="cic.dashscope"):
+        CLIENT.decide({"message": "Hola"}, QUESTIONS)
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize(
+    "questions",
+    [
+        {},
+        {"x": {"type": "score"}},
+        {"x": "noul"},
+        {"x": {"type": "choice", "instructions": "Which?"}},
+    ],
+)
+def test_decide_checks_the_questions_before_calling(
+    api: FakePost, questions: dict[str, Any]
+) -> None:
+    with pytest.raises(ValueError, match="(?i)question"):
+        CLIENT.decide({"message": "Hola"}, questions)
+    assert api.calls == []
+
+
+def test_decide_turns_api_errors_into_decision_errors(api: FakePost) -> None:
+    api.reply = dashscope.ApiError("DashScope answered HTTP 503 (no code)")
+    with pytest.raises(dashscope.DecisionError, match="503"):
+        CLIENT.decide({"message": "Hola"}, QUESTIONS)
+
+
+def completion(message: dict[str, Any], usage: dict[str, Any] | None = None) -> dict[str, Any]:
+    reply: dict[str, Any] = {"choices": [{"message": message}]}
+    if usage is not None:
+        reply["usage"] = usage
+    return reply
+
+
+USAGE = {"prompt_tokens": 1200, "completion_tokens": 150, "prompt_tokens_details": {}}
+MESSAGES = [{"role": "user", "content": "¿Quién trabaja en visión?"}]
+
+
+def test_chat_structured_returns_the_object_and_its_usage(api: FakePost) -> None:
+    usage = {**USAGE, "prompt_tokens_details": {"cached_tokens": 1000}}
+    api.reply = completion({"content": '{"respuesta": "..."}'}, usage)
+    answer, used = CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+    assert answer == {"respuesta": "..."}
+    assert used == dashscope.Usage("qwen3.8-flash", 1200, 150, cached_tokens=1000)
+    ((path, body, _),) = api.calls
+    assert (path, api.bases) == ("chat/completions", [dashscope.CHAT_URL])
+    assert body["model"] == "qwen3.8-flash"
+    assert body["messages"] == [{"role": "system", "content": "Responde en JSON."}, *MESSAGES]
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["enable_thinking"] is False
+    assert body["max_tokens"] == dashscope.STRUCTURED_MAX_TOKENS
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        None,
+        {"prompt_tokens": 10},
+        {"prompt_tokens": 10, "completion_tokens": 2.5},
+        {
+            "prompt_tokens": 10,
+            "completion_tokens": 2,
+            "prompt_tokens_details": {"cached_tokens": 11},
+        },
+    ],
+)
+def test_chat_structured_needs_valid_usage(api: FakePost, usage: dict[str, Any] | None) -> None:
+    # The monthly budget adds these numbers up: a call it cannot count is an error.
+    api.reply = completion({"content": "{}"}, usage)
+    with pytest.raises(dashscope.ChatError, match="usage"):
+        CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+
+
+def test_chat_structured_rejects_anything_but_a_json_object(api: FakePost) -> None:
+    api.reply = completion({"content": "[1]"}, USAGE)
+    with pytest.raises(dashscope.ChatError, match="JSON object"):
+        CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+
+
+def tool(name: str) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {"name": name, "description": "", "parameters": {"type": "object"}},
+    }
+
+
+TOOLS = [tool("search_works"), tool("person_profile")]
+
+
+def tool_call(name: str, arguments: str, call_id: str = "call_1") -> dict[str, Any]:
+    return {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}
+
+
+def test_chat_tools_parses_each_call(api: FakePost) -> None:
+    api.reply = completion(
+        {
+            "content": None,
+            "tool_calls": [
+                tool_call("search_works", '{"query": "visión"}'),
+                tool_call("person_profile", "", "call_2"),
+            ],
+        },
+        USAGE,
+    )
+    step = CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+    assert step.calls == (
+        dashscope.ToolCall("call_1", "search_works", {"query": "visión"}),
+        dashscope.ToolCall("call_2", "person_profile", {}),
+    )
+    assert (step.text, step.usage) == ("", dashscope.Usage("qwen3.7-flash", 1200, 150))
+    ((_, body, _),) = api.calls
+    assert body["tools"] == TOOLS
+    assert (body["tool_choice"], body["enable_thinking"]) == ("auto", False)
+    assert body["max_tokens"] == dashscope.TOOLS_MAX_TOKENS
+
+
+def test_chat_tools_returns_the_text_when_no_tool_is_needed(api: FakePost) -> None:
+    api.reply = completion({"content": "¡Hola! ¿En qué te ayudo?"}, USAGE)
+    step = CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+    assert (step.calls, step.text) == ((), "¡Hola! ¿En qué te ayudo?")
+
+
+@pytest.mark.parametrize(
+    ("call", "error"),
+    [
+        (tool_call("run_sql", '{"sql": "SELECT 1"}'), "not offered"),
+        (tool_call("search_works", "{not json"), "invalid arguments"),
+        (tool_call("search_works", '["visión"]'), "invalid arguments"),
+        ({"id": "call_1"}, "not offered"),
+    ],
+)
+def test_chat_tools_rejects_calls_it_cannot_run(
+    api: FakePost, call: dict[str, Any], error: str
+) -> None:
+    api.reply = completion({"content": None, "tool_calls": [call]}, USAGE)
+    with pytest.raises(dashscope.ChatError, match=error):
+        CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+
+
+def test_chat_tools_turns_api_errors_into_chat_errors(api: FakePost) -> None:
+    api.reply = dashscope.ApiError("DashScope answered HTTP 429 (Throttling)")
+    with pytest.raises(dashscope.ChatError, match="429"):
+        CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
