@@ -1430,9 +1430,13 @@ def test_the_idea_box_keeps_the_last_search_after_leaving_the_page(example: str 
     assert not app.exception, app.exception
     assert app.text_area[0].value == "redes neuronales"
     assert "Laboratorios afines" in [s.value for s in app.subheader]
-    # Searching again from here searches the same idea, not an old one.
+    # Searching again from here searches the same idea, not an old one. The first results are
+    # still in the session, so check that this click made new ones and that they show.
+    before = app.session_state["results"]
     next(b for b in app.form_submit_button if b.label == "Buscar afinidades").click().run()
+    assert app.session_state["results"] is not before
     assert app.session_state["results"].query == "redes neuronales"
+    assert "Laboratorios afines" in [s.value for s in app.subheader]
 
 
 @pytest.mark.usefixtures("tables")
