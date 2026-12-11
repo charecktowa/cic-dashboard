@@ -28,6 +28,15 @@ class Usage:
     # Part of input_tokens that hit the prompt cache, billed at a lower price.
     cached_tokens: int = 0
 
+    def __post_init__(self) -> None:
+        # The budget adds these up: a negative count, or more cached tokens than input
+        # tokens, would subtract from what was spent.
+        counts = (self.input_tokens, self.output_tokens, self.cached_tokens)
+        if any(type(count) is not int or count < 0 for count in counts):
+            raise ValueError("Token counts must be non-negative integers")
+        if self.cached_tokens > self.input_tokens:
+            raise ValueError("Cached tokens cannot exceed input tokens")
+
 
 # International prices (ap-southeast-1), checked on 2026-12-10.
 PRICES = {
@@ -41,11 +50,21 @@ class UnknownModelError(KeyError):
     """A model with no price: its calls cannot be counted against the budget."""
 
 
+def price_of(model: str) -> Price:
+    """The model's price; UnknownModelError if it has none.
+
+    The client checks it before a billable call, so no call is made that cost() could not
+    count afterwards.
+    """
+    price = PRICES.get(model)
+    if price is None:
+        raise UnknownModelError(f"No price for model {model!r}")
+    return price
+
+
 def cost(usage: Usage) -> float:
     """The call's cost in USD."""
-    price = PRICES.get(usage.model)
-    if price is None:
-        raise UnknownModelError(f"No price for model {usage.model!r}")
+    price = price_of(usage.model)
     cached_price = price.input if price.cached_input is None else price.cached_input
     fresh = usage.input_tokens - usage.cached_tokens
     cached = usage.cached_tokens * cached_price

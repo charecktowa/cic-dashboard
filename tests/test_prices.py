@@ -34,3 +34,24 @@ def test_a_model_without_a_price_is_an_error_not_a_free_call() -> None:
 @pytest.mark.parametrize("model", [dashscope.CHAT_MODEL, dashscope.DECISION_MODEL])
 def test_every_chat_model_the_client_uses_has_a_price(model: str) -> None:
     assert model in prices.PRICES
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        {"input_tokens": -1},
+        {"input_tokens": 10, "output_tokens": -5},
+        {"input_tokens": 10, "cached_tokens": 11},
+        {"input_tokens": 2.5},
+        {"input_tokens": True},
+    ],
+)
+def test_usage_cannot_subtract_from_the_budget(counts: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="(?i)token"):
+        Usage("qwen3.7-flash", **counts)  # type: ignore[arg-type]
+
+
+def test_price_of_names_the_missing_model() -> None:
+    assert prices.price_of("qwen3.8-flash").cached_input == 0.016
+    with pytest.raises(prices.UnknownModelError, match="qwen9-max"):
+        prices.price_of("qwen9-max")

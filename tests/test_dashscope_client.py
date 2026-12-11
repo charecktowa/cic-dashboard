@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from cic_dashboard import http_json
-from cic_dashboard.llm import dashscope
+from cic_dashboard.llm import dashscope, prices
 
 KEY = "secret-for-test"
 
@@ -497,6 +497,20 @@ def answers_with(name: str, answer: Any) -> dict[str, Any]:
             ),
             id="missing probabilities",
         ),
+        pytest.param(
+            answers_with("manipulation", {"type": "noul", "noul": 10**400}), id="huge int"
+        ),
+        pytest.param(
+            answers_with(
+                "scope",
+                {
+                    "type": "choice",
+                    "choice": ["cic_research"],
+                    "probabilities": {"cic_research": 0.5, "off_topic": 0.5},
+                },
+            ),
+            id="choice not a string",
+        ),
         pytest.param(decision_reply(usage={}), id="no usage"),
         pytest.param(decision_reply(usage={"input_tokens": -1}), id="negative usage"),
     ],
@@ -525,9 +539,14 @@ def test_a_valid_decision_logs_nothing(api: FakePost, caplog: pytest.LogCaptureF
     "questions",
     [
         {},
-        {"x": {"type": "score"}},
+        {"x": {"type": "score", "instructions": "How much?"}},
         {"x": "noul"},
+        {"x": {"type": "noul"}},
+        {"x": {"type": "noul", "instructions": "  "}},
         {"x": {"type": "choice", "instructions": "Which?"}},
+        {"x": {"type": "choice", "instructions": "Which?", "criteria": {}}},
+        {"x": {"type": "choice", "instructions": "Which?", "criteria": ["a", "b"]}},
+        {"x": {"type": "choice", "instructions": "Which?", "criteria": {"a": ""}}},
     ],
 )
 def test_decide_checks_the_questions_before_calling(
@@ -659,4 +678,72 @@ def test_chat_tools_rejects_calls_it_cannot_run(
 def test_chat_tools_turns_api_errors_into_chat_errors(api: FakePost) -> None:
     api.reply = dashscope.ApiError("DashScope answered HTTP 429 (Throttling)")
     with pytest.raises(dashscope.ChatError, match="429"):
+        CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+
+
+def test_a_rejected_decision_still_reports_what_it_cost(api: FakePost) -> None:
+    # The call was answered and billed: the budget must count it even though it failed.
+    api.reply = decision_reply(answers={})
+    with pytest.raises(dashscope.DecisionError) as raised:
+        CLIENT.decide({"message": "Hola"}, QUESTIONS)
+    assert raised.value.usage == dashscope.Usage("decision-model", 413)
+
+
+def test_a_rejected_answer_still_reports_what_it_cost(api: FakePost) -> None:
+    api.reply = completion({"content": "[1]"}, USAGE)
+    with pytest.raises(dashscope.ChatError) as raised:
+        CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+    assert raised.value.usage == dashscope.Usage("qwen3.8-flash", 1200, 150)
+    api.reply = completion({"content": None, "tool_calls": [tool_call("run_sql", "{}")]}, USAGE)
+    with pytest.raises(dashscope.ChatError) as raised:
+        CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+    assert raised.value.usage == dashscope.Usage("qwen3.7-flash", 1200, 150)
+
+
+def test_an_api_failure_carries_no_usage(api: FakePost) -> None:
+    api.reply = dashscope.ApiError("DashScope answered HTTP 429 (Throttling)")
+    with pytest.raises(dashscope.ChatError) as raised:
+        CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+    assert raised.value.usage is None
+
+
+def test_a_model_without_a_price_is_never_called(api: FakePost) -> None:
+    # Its cost could not be counted afterwards, so the call is not made.
+    with pytest.raises(prices.UnknownModelError):
+        CLIENT.chat_structured("qwen9-max", "Responde en JSON.", MESSAGES)
+    with pytest.raises(prices.UnknownModelError):
+        CLIENT.chat_tools("qwen9-max", "Usa las herramientas.", MESSAGES, TOOLS)
+    assert api.calls == []
+
+
+@pytest.mark.parametrize("content", ['{"total": NaN}', '{"total": Infinity}', '{"n": -Infinity}'])
+def test_non_standard_json_numbers_are_rejected(api: FakePost, content: str) -> None:
+    api.reply = completion({"content": content}, USAGE)
+    with pytest.raises(dashscope.ChatError, match="JSON"):
+        CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+    api.reply = completion(
+        {"content": None, "tool_calls": [tool_call("search_works", content)]}, USAGE
+    )
+    with pytest.raises(dashscope.ChatError, match="invalid arguments"):
+        CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+
+
+@pytest.mark.parametrize(
+    ("message", "error"),
+    [
+        ({"content": None}, "neither text nor tool calls"),
+        ({"content": "   ", "tool_calls": []}, "neither text nor tool calls"),
+        ({"content": 0}, "invalid message"),
+        ({"content": "Hola", "tool_calls": {}}, "invalid message"),
+        (
+            {"content": None, "tool_calls": [{"id": "c", "function": {"name": ["search_works"]}}]},
+            "not offered",
+        ),
+    ],
+)
+def test_chat_tools_rejects_empty_or_malformed_messages(
+    api: FakePost, message: dict[str, Any], error: str
+) -> None:
+    api.reply = completion(message, USAGE)
+    with pytest.raises(dashscope.ChatError, match=error):
         CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)

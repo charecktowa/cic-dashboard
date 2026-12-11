@@ -17,11 +17,11 @@ import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, TypeIs
+from typing import Any, Literal, NoReturn, TypeIs
 
 from cic_dashboard import http_json
 from cic_dashboard.config import dashscope_api_key
-from cic_dashboard.llm.prices import Usage
+from cic_dashboard.llm.prices import Usage, price_of
 
 MODEL = "qwen3.7-text-embedding"
 RERANK_MODEL = "qwen3-rerank"
@@ -65,7 +65,13 @@ log = logging.getLogger("cic.dashscope")
 
 
 class DashScopeError(RuntimeError):
-    """Base of every DashScope failure: no key, no answer, or an invalid answer."""
+    """Base of every DashScope failure: no key, no answer, or an invalid answer.
+
+    `usage` is set when the call was answered (and billed) but the answer was rejected, so
+    the budget can still count it.
+    """
+
+    usage: Usage | None = None
 
 
 class MissingKeyError(DashScopeError):
@@ -297,6 +303,7 @@ class DashScopeClient:
         valid probabilities: the gate fails closed, so anything else raises DecisionError.
         """
         check_questions(questions)
+        price_of(DECISION_MODEL)
         body = {"model": DECISION_MODEL, "state": dict(state), "questions": dict(questions)}
         try:
             reply = self.post(DECISION_PATH, body, base=CHAT_URL, timeout=DECISION_TIMEOUT)
@@ -315,8 +322,10 @@ class DashScopeClient:
         """A JSON object from `model` after the conversation in `messages`, and its usage.
 
         Without reasoning and at a low temperature, like chat_json(). The caller validates
-        the object's fields.
+        the object's fields. A model without a price raises UnknownModelError before any
+        call, and a rejected answer's ChatError carries the call's usage.
         """
+        price_of(model)
         body = {
             "model": model,
             "messages": [{"role": "system", "content": instructions}, *map(dict, messages)],
@@ -326,7 +335,8 @@ class DashScopeClient:
             "max_tokens": max_tokens,
         }
         reply = self.complete(body)
-        return parse_json_object(reply), parse_chat_usage(reply, model)
+        usage = parse_chat_usage(reply, model)
+        return billed(usage, lambda: parse_json_object(reply)), usage
 
     def chat_tools(
         self,
@@ -340,8 +350,11 @@ class DashScopeClient:
         """The tools `model` calls for the conversation in `messages`, or its text if none.
 
         `tools` are OpenAI-style function definitions. A call to a tool that was not offered,
-        or with arguments that are not a JSON object, raises ChatError.
+        or with arguments that are not a JSON object, raises ChatError (with the call's usage).
+        The call `id` is kept but not required: tool results go to the answer model as
+        numbered rows, never back to this model.
         """
+        price_of(model)
         body = {
             "model": model,
             "messages": [{"role": "system", "content": instructions}, *map(dict, messages)],
@@ -351,9 +364,10 @@ class DashScopeClient:
             "max_tokens": max_tokens,
         }
         reply = self.complete(body)
+        usage = parse_chat_usage(reply, model)
         names = {tool["function"]["name"] for tool in tools}
-        calls, text = parse_tool_message(reply, names)
-        return ToolStep(calls=calls, text=text, usage=parse_chat_usage(reply, model))
+        calls, text = billed(usage, lambda: parse_tool_message(reply, names))
+        return ToolStep(calls=calls, text=text, usage=usage)
 
     def complete(self, body: dict[str, Any]) -> dict[str, Any]:
         """A chat/completions call; API failures become ChatError."""
@@ -363,26 +377,47 @@ class DashScopeClient:
             raise ChatError(str(error)) from None
 
 
+def billed[T](usage: Usage, parse: Callable[[], T]) -> T:
+    """parse(), attaching `usage` to the DashScopeError it raises: the call was billed anyway."""
+    try:
+        return parse()
+    except DashScopeError as error:
+        error.usage = usage
+        raise
+
+
+def is_text(value: object) -> TypeIs[str]:
+    """A string with something besides spaces."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def check_questions(questions: Mapping[str, Any]) -> None:
-    """At least one question, each of a known type; a choice lists its options."""
+    """At least one question, each of a known type and with instructions; a choice names
+    its options, each with a description."""
     if not questions:
         raise ValueError("Ask the decision model at least one question")
     for name, question in questions.items():
         kind = question.get("type") if isinstance(question, Mapping) else None
         if kind not in QUESTION_TYPES:
             raise ValueError(f"Question {name!r} must be of type {' or '.join(QUESTION_TYPES)}")
-        if kind == "choice" and not question.get("criteria"):
+        if not is_text(question.get("instructions")):
+            raise ValueError(f"Question {name!r} needs its instructions")
+        criteria = question.get("criteria")
+        if kind == "choice" and (
+            not isinstance(criteria, Mapping)
+            or not criteria
+            or not all(is_text(option) and is_text(text) for option, text in criteria.items())
+        ):
             raise ValueError(f"Choice question {name!r} needs its criteria")
 
 
 def is_probability(value: object) -> TypeIs[int | float]:
-    """A finite number in [0, 1] (bool is not a number here)."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and 0 <= value <= 1
-    )
+    """A number in [0, 1] (bool is not a number here).
+
+    The comparison alone rules out NaN, infinities and ints too big for a float, without
+    converting them (math.isfinite would raise OverflowError on a huge int).
+    """
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
 
 
 def is_count(value: object) -> TypeIs[int]:
@@ -392,17 +427,22 @@ def is_count(value: object) -> TypeIs[int]:
 
 def parse_decision(reply: dict[str, Any], questions: Mapping[str, Any]) -> Decision:
     """The answers to exactly `questions`, each of the type asked, and the usage."""
+    reported = reply.get("usage")
+    tokens = reported.get("input_tokens") if isinstance(reported, dict) else None
+    if not is_count(tokens):
+        raise rejected(DECISION_PATH, "The decision model did not report usage", DecisionError)
+    usage = Usage(model=DECISION_MODEL, input_tokens=tokens)
+    return Decision(answers=billed(usage, lambda: parse_answers(reply, questions)), usage=usage)
+
+
+def parse_answers(reply: dict[str, Any], questions: Mapping[str, Any]) -> dict[str, Answer]:
+    """Each question's answer; all of them and nothing else."""
     answers = reply.get("answers")
     if not isinstance(answers, dict) or set(answers) != set(questions):
         raise rejected(DECISION_PATH, "The decision model skipped questions", DecisionError)
-    parsed = {
+    return {
         name: parse_answer(name, answers[name], question) for name, question in questions.items()
     }
-    usage = reply.get("usage")
-    tokens = usage.get("input_tokens") if isinstance(usage, dict) else None
-    if not is_count(tokens):
-        raise rejected(DECISION_PATH, "The decision model did not report usage", DecisionError)
-    return Decision(answers=parsed, usage=Usage(model=DECISION_MODEL, input_tokens=tokens))
 
 
 def parse_answer(name: str, answer: object, question: Mapping[str, Any]) -> Answer:
@@ -414,16 +454,18 @@ def parse_answer(name: str, answer: object, question: Mapping[str, Any]) -> Answ
             raise rejected(DECISION_PATH, f"Invalid answer to {name!r}", DecisionError)
         return float(answer["noul"])
     options = set(question["criteria"])
+    choice = answer.get("choice")
     probabilities = answer.get("probabilities")
     if (
-        answer.get("choice") not in options
+        not isinstance(choice, str)
+        or choice not in options
         or not isinstance(probabilities, dict)
         or set(probabilities) != options
         or not all(is_probability(value) for value in probabilities.values())
     ):
         raise rejected(DECISION_PATH, f"Invalid answer to {name!r}", DecisionError)
     return Choice(
-        choice=answer["choice"],
+        choice=choice,
         probabilities={option: float(value) for option, value in probabilities.items()},
     )
 
@@ -439,10 +481,20 @@ def chat_message(reply: dict[str, Any]) -> dict[str, Any]:
     return message
 
 
+def no_constant(name: str) -> NoReturn:
+    """json.loads accepts NaN and Infinity, which are not JSON: refuse them."""
+    raise ValueError(f"{name} is not valid JSON")
+
+
+def strict_json(text: str) -> object:
+    """Standard JSON only."""
+    return json.loads(text, parse_constant=no_constant)
+
+
 def parse_json_object(reply: dict[str, Any]) -> dict[str, Any]:
     """The JSON object the model wrote as its content."""
     try:
-        answer = json.loads(chat_message(reply)["content"])
+        answer = strict_json(chat_message(reply)["content"])
     except (KeyError, TypeError, ValueError):
         raise rejected(CHAT_PATH, "The chat did not return JSON", ChatError) from None
     if not isinstance(answer, dict):
@@ -456,31 +508,44 @@ def parse_chat_usage(reply: dict[str, Any], model: str) -> Usage:
     if not isinstance(usage, dict):
         raise rejected(CHAT_PATH, "The chat did not report usage", ChatError)
     details = usage.get("prompt_tokens_details") or {}
-    cached = details.get("cached_tokens", 0) if isinstance(details, dict) else None
-    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
-    if not (is_count(prompt) and is_count(completion) and is_count(cached)) or cached > prompt:
-        raise rejected(CHAT_PATH, "The chat reported invalid usage", ChatError)
-    return Usage(model=model, input_tokens=prompt, output_tokens=completion, cached_tokens=cached)
+    # Usage() validates the counts; details of the wrong type become an invalid count (-1).
+    try:
+        return Usage(
+            model=model,
+            input_tokens=usage["prompt_tokens"],
+            output_tokens=usage["completion_tokens"],
+            cached_tokens=details.get("cached_tokens", 0) if isinstance(details, dict) else -1,
+        )
+    except (KeyError, ValueError):
+        raise rejected(CHAT_PATH, "The chat reported invalid usage", ChatError) from None
 
 
 def parse_tool_message(reply: dict[str, Any], names: set[str]) -> tuple[tuple[ToolCall, ...], str]:
     """The tool calls (only to tools in `names`) and the text of the model's message."""
     message = chat_message(reply)
-    text = message.get("content") or ""
-    raw_calls = message.get("tool_calls") or []
-    if not isinstance(text, str) or not isinstance(raw_calls, list):
+    content, raw_calls = message.get("content"), message.get("tool_calls")
+    # Checked before the defaults: a falsy value of the wrong type is still wrong.
+    if not isinstance(content, str | None) or not isinstance(raw_calls, list | None):
         raise rejected(CHAT_PATH, "The chat returned an invalid message", ChatError)
-    return tuple(parse_tool_call(call, names) for call in raw_calls), text
+    if not raw_calls and not is_text(content):
+        raise rejected(CHAT_PATH, "The chat returned neither text nor tool calls", ChatError)
+    return tuple(parse_tool_call(call, names) for call in raw_calls or []), content or ""
 
 
 def parse_tool_call(call: object, names: set[str]) -> ToolCall:
     """One call: an offered tool and a JSON object of arguments (empty when there are none)."""
     function = call.get("function") if isinstance(call, dict) else None
     name = function.get("name") if isinstance(function, dict) else None
-    if not isinstance(call, dict) or not isinstance(function, dict) or name not in names:
+    if (
+        not isinstance(call, dict)
+        or not isinstance(function, dict)
+        or not isinstance(name, str)
+        or name not in names
+    ):
         raise rejected(CHAT_PATH, "The chat called a tool it was not offered", ChatError)
+    raw = function.get("arguments")
     try:
-        arguments = json.loads(function.get("arguments") or "{}")
+        arguments = strict_json("{}" if raw is None or raw == "" else raw)
     except (TypeError, ValueError):
         arguments = None
     if not isinstance(arguments, dict):
