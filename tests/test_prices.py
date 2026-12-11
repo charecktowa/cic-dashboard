@@ -42,7 +42,8 @@ def test_tiers_go_up_in_order_and_the_last_has_no_limit(model: str) -> None:
     limits = [tier.up_to for tier in tiers]
     assert limits[-1] is None
     bounded = [limit for limit in limits[:-1] if limit is not None]
-    assert bounded == sorted(bounded) and len(bounded) == len(limits) - 1
+    assert bounded == sorted(bounded)
+    assert len(bounded) == len(limits) - 1
 
 
 def test_one_gate_call_costs_a_fraction_of_a_cent() -> None:

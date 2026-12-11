@@ -188,22 +188,37 @@ def check_arguments(schema: Payload, arguments: Mapping[str, Any]) -> Payload:
 
 def check_value(name: str, value: Any, rule: Payload) -> Any:
     """One argument against its rule: type, length, range, allowed values."""
-    kind = rule["type"]
-    if kind == "string":
-        if not isinstance(value, str) or not value.strip():
-            raise ToolInputError(f"{name} debe ser un texto no vacío.")
-        longest = rule.get("maxLength")
-        if longest is not None and len(value) > longest:
-            raise ToolInputError(f"{name} admite hasta {longest} caracteres.")
-        if "enum" in rule and value not in rule["enum"]:
-            raise ToolInputError(f"{name} debe ser uno de: {', '.join(rule['enum'])}.")
-        return value.strip()
-    if kind == "integer":
-        if type(value) is not int or not rule["minimum"] <= value <= rule["maximum"]:
-            raise ToolInputError(
-                f"{name} debe ser un entero entre {rule['minimum']} y {rule['maximum']}."
-            )
-        return value
+    checks: dict[str, Callable[[str, Any, Payload], Any]] = {
+        "string": check_text,
+        "integer": check_integer,
+        "array": check_list,
+    }
+    return checks[rule["type"]](name, value, rule)
+
+
+def check_text(name: str, value: Any, rule: Payload) -> str:
+    """A non-empty text within its length and, if it has one, its list of allowed values."""
+    if not isinstance(value, str) or not value.strip():
+        raise ToolInputError(f"{name} debe ser un texto no vacío.")
+    longest = rule.get("maxLength")
+    if longest is not None and len(value) > longest:
+        raise ToolInputError(f"{name} admite hasta {longest} caracteres.")
+    if "enum" in rule and value not in rule["enum"]:
+        raise ToolInputError(f"{name} debe ser uno de: {', '.join(rule['enum'])}.")
+    return value.strip()
+
+
+def check_integer(name: str, value: Any, rule: Payload) -> int:
+    """An int (not a bool) within its range."""
+    if type(value) is not int or not rule["minimum"] <= value <= rule["maximum"]:
+        raise ToolInputError(
+            f"{name} debe ser un entero entre {rule['minimum']} y {rule['maximum']}."
+        )
+    return value
+
+
+def check_list(name: str, value: Any, rule: Payload) -> list[Any]:
+    """A list of the allowed size whose items each pass their own rule."""
     if not isinstance(value, list) or not rule["minItems"] <= len(value) <= rule["maxItems"]:
         raise ToolInputError(f"{name} debe ser una lista de 1 a {rule['maxItems']} textos.")
     return [check_value(name, item, rule["items"]) for item in value]

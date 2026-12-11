@@ -119,13 +119,15 @@ def test_a_profile_keeps_directed_and_committee_theses_apart(
     assert profile["tesis_dirigidas_doctorado"] == total("Doctorado", ["Director 1", "Director 2"])
     assert profile["comite_doctorado"] == total("Doctorado", ["Comité tutorial"])
     assert profile["tesis_dirigidas_maestria"] == total("Maestría", ["Director 1", "Director 2"])
-    assert profile["snii_nivel"] == "Nivel II" and profile["snii_vigente"] is True
+    assert profile["snii_nivel"] == "Nivel II"
+    assert profile["snii_vigente"] is True
     assert profile["openalex_citas"] == 900
 
 
 def test_a_missing_link_is_not_shown_as_zero(chat: ChatTools) -> None:
     (profile,) = run(chat, "person_profile", name="Persona 9")["perfil"]
-    assert profile["snii_vinculado"] is False and profile["openalex_vinculado"] is False
+    assert profile["snii_vinculado"] is False
+    assert profile["openalex_vinculado"] is False
     assert not {"snii_nivel", "openalex_citas", "openalex_h_index"} & set(profile)
 
 
@@ -144,7 +146,8 @@ def test_unknown_and_ambiguous_names_never_pick_someone(chat: ChatTools) -> None
 def test_rankings_go_down_and_share_places_on_ties(chat: ChatTools) -> None:
     ranking = run(chat, "rank_people", metric="publicaciones", limit=10)["ranking"]
     values = [row["valor"] for row in ranking]
-    assert values == sorted(values, reverse=True) and min(values) > 0
+    assert values == sorted(values, reverse=True)
+    assert min(values) > 0
     for earlier, later in zip(ranking, ranking[1:], strict=False):
         same = earlier["valor"] == later["valor"]
         assert (later["posicion"] == earlier["posicion"]) is same
@@ -226,7 +229,8 @@ def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
 def test_a_lab_is_not_its_own_collaborator(chat: ChatTools) -> None:
     payload = run(chat, "collaborations", lab="ciberseguridad")
     others = {row["laboratorio"] for row in payload["laboratorios_vinculados"]}
-    assert others and "Ciberseguridad" not in others
+    assert others
+    assert "Ciberseguridad" not in others
 
 
 def test_collaborations_of_a_person_come_from_their_shared_theses(
@@ -271,4 +275,5 @@ def test_bad_arguments_get_a_plain_error_back(
     chat: ChatTools, name: str, arguments: dict[str, Any], error: str
 ) -> None:
     payload = chat.run(name, arguments).payload
-    assert list(payload) == ["error"] and error in payload["error"]
+    assert list(payload) == ["error"]
+    assert error in payload["error"]
