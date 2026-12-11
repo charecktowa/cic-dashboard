@@ -22,6 +22,12 @@ TITLE_DOCUMENT_SCHEMA = {
 }
 
 
+# Every column, so the order is total. unique() does not keep the order, and rows that tie on
+# fewer keys (one title_id written two ways, or in two labs) came out differently on each run.
+# The index build sorts with it too: prepare_index() keeps each title's first row.
+DOCUMENT_ORDER = ["title_id", "source", "year", "level", "person", "role", "title", "lab"]
+
+
 def normalize_title(title: str) -> str:
     """Normalizes case and whitespace, keeping accents and distinctive punctuation."""
     return " ".join(unicodedata.normalize("NFKC", title).casefold().split())
@@ -112,14 +118,8 @@ def collect_title_documents(data_dir: Path = DATA) -> pl.DataFrame:
             role=project.get("role"),
         )
 
-    # Sorted by every column: unique() does not keep the order, and rows that tie on fewer
-    # keys (the same title_id written two ways, or in two labs) came out in a different
-    # order on each run.
     return (
         pl.DataFrame(rows, schema=TITLE_DOCUMENT_SCHEMA)
         .unique()
-        .sort(
-            ["title_id", "source", "year", "level", "person", "role", "title", "lab"],
-            nulls_last=True,
-        )
+        .sort(DOCUMENT_ORDER, nulls_last=True)
     )

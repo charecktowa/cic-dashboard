@@ -107,20 +107,20 @@ def _write_tables(
 
 
 def test_documents_come_out_in_one_order_only(tmp_path: Path) -> None:
-    # Two spellings of one title share a title_id; before the full sort they tied and came
-    # out in whatever order unique() left them, which changed between runs.
-    spellings = ["Redes  Neuronales", "redes neuronales", "REDES NEURONALES"]
+    # Three spellings of one title share a title_id, and one spelling is in two labs; before
+    # the full sort they tied and came out in whatever order unique() left them.
+    titles = ["Redes  Neuronales", "redes neuronales", "REDES NEURONALES", "redes neuronales"]
     _write_tables(
         tmp_path,
         thesis_titles=pl.DataFrame(
             {
-                "title": spellings,
-                "level": ["Maestría"] * 3,
-                "lab": ["Lab B", "Lab A", "Lab C"],
-                "director_1": ["Advisor A"] * 3,
-                "director_2": [None] * 3,
-                "committee": [[], [], []],
-                "others": [0] * 3,
+                "title": titles,
+                "level": ["Maestría"] * 4,
+                "lab": ["Lab B", "Lab Z", "Lab C", "Lab A"],
+                "director_1": ["Advisor A"] * 4,
+                "director_2": [None] * 4,
+                "committee": [[], [], [], []],
+                "others": [0] * 4,
             },
             schema_overrides={"director_2": pl.String, "committee": pl.List(pl.String)},
         ),
@@ -137,11 +137,14 @@ def test_documents_come_out_in_one_order_only(tmp_path: Path) -> None:
         ),
         people=pl.DataFrame({"person": ["Advisor A"], "lab": ["Lab A"]}),
     )
-    documents = collect_title_documents(tmp_path)
-    # Same title_id, source, level, person and role: the title, then the lab, break the tie.
-    assert documents["title"].to_list() == [
-        "REDES NEURONALES",
-        "Redes  Neuronales",
-        "redes neuronales",
+    # Same title_id, source, level, person and role: the title breaks the tie, then the lab
+    # (the last two rows share the title exactly). unique() shuffles ties at random, so one
+    # call can pass by luck with a key missing; twenty calls almost never do.
+    expected = [
+        ("REDES NEURONALES", "Lab C"),
+        ("Redes  Neuronales", "Lab B"),
+        ("redes neuronales", "Lab A"),
+        ("redes neuronales", "Lab Z"),
     ]
-    assert documents["lab"].to_list() == ["Lab C", "Lab B", "Lab A"]
+    for _ in range(20):
+        assert collect_title_documents(tmp_path).select("title", "lab").rows() == expected

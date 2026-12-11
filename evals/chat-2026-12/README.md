@@ -1,6 +1,6 @@
 # Chat model tests, 2026-12-10
 
-The exploratory tests behind [PLAN-chat.md](../../PLAN-chat.md): the scripts as they were run,
+The exploratory tests behind the chat plan (PLAN-chat.md, a local planning file not in the repo): the scripts as they were run,
 and their raw outputs. They call the real API with `DASHSCOPE_API_KEY` from the environment
 (a few cents in total). They are kept as a record, not as maintained code. The chat plan's
 evaluation PR turns them into `tests/eval/` and `cic-chat-eval`.
