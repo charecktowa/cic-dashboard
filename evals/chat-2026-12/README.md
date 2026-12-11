@@ -29,3 +29,12 @@ Main results (details in PLAN-chat.md §2–§4):
 - gate: 92–96% on held-out; 22/22 direct trait attacks; 0 research-topic false blocks
 - tools: 3.7-flash 47/48, 3.8-flash 42/48, qwen4-35b-a3b 34/48
 - the LLM output checker is weak (a real violation scored 0.135), so checks go in code
+
+Known flaws, left as run (the scripts and raw answers are not rewritten):
+- `answers_ab.py` labels `people.theses`, `masters` and `doctorate` as "tesis dirigidas", but
+  they count every participation, director and committee (e.g. 109 = 40 directed + 69
+  committee). Answers in `answers_ab.json` and `q4_answers.json` that call them supervised
+  theses inherit that error. The chat's tools must keep directed and committee apart.
+- The citation check in `answers_ab.py` only matches single citations like `[3]`: groups like
+  `[2, 5, 8]` count as zero, and an out-of-range number inside a group is not flagged. The
+  citation and bad-citation numbers undercount; the chat's checks must parse groups.
