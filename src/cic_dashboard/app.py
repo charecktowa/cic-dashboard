@@ -29,18 +29,21 @@ def configure_logging() -> None:
 configure_logging()
 st.set_page_config(page_title="El CIC en datos", page_icon="🔭", layout="wide")
 
-# (file in ui/pages/, title, Material icon, public URL path). Files are named in English;
-# the URL paths keep the Spanish addresses, and every shared ?persona= link, as they were.
+# (file in ui/pages/, title, Material icon, public URL path, shown in the menu). Files are
+# named in English; the URL paths keep the Spanish addresses, and every shared ?persona= link,
+# as they were.
 PAGES = [
-    ("home", "Inicio", "home", None),
-    ("finder", "Encuentra tu lab", "explore", "encuentra"),
-    ("labs", "Laboratorios", "science", "laboratorios"),
-    ("advisors", "Asesores", "school", "asesores"),
-    ("profile", "Perfil de asesor", "person_search", "perfil"),
-    ("topics", "Temas", "trending_up", "temas"),
-    ("collaboration", "Colaboración", "hub", "colaboracion"),
-    ("production", "Producción", "article", "produccion"),
-    ("about", "Acerca de", "info", "acerca"),
+    ("home", "Inicio", "home", None, True),
+    ("finder", "Encuentra tu lab", "explore", "encuentra", True),
+    ("labs", "Laboratorios", "science", "laboratorios", True),
+    ("advisors", "Asesores", "school", "asesores", True),
+    ("profile", "Perfil de asesor", "person_search", "perfil", True),
+    ("topics", "Temas", "trending_up", "temas", True),
+    ("collaboration", "Colaboración", "hub", "colaboracion", True),
+    ("production", "Producción", "article", "produccion", True),
+    ("about", "Acerca de", "info", "acerca", True),
+    # Hidden until the chat's evaluation passes (PLAN-chat.md, PR 6): reachable at /pregunta.
+    ("chat", "Pregúntale al CIC", "forum", "pregunta", False),
 ]
 pages = [
     # The page without a URL path is the default one, served at "/".
@@ -50,7 +53,8 @@ pages = [
         icon=f":material/{icon}:",
         url_path=url_path,
         default=url_path is None,
+        visibility="visible" if listed else "hidden",
     )
-    for file, title, icon, url_path in PAGES
+    for file, title, icon, url_path, listed in PAGES
 ]
 st.navigation(pages, position="top").run()

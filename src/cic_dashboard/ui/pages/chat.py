@@ -1,0 +1,257 @@
+"""Pregúntale al CIC: questions about the catalog, answered with cited rows or a fixed text.
+
+Reachable at /pregunta only, not from the menu, until the evaluation (PR 6) passes.
+
+ChatService decides everything; this page only draws. The conversation lives in this
+session's state and nowhere else: telemetry keeps metrics without text, and a question and
+its answer are stored only if the visitor reports that answer. The visitor's IP is the
+limiter's key in memory, never written down.
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import quote
+
+import streamlit as st
+
+from cic_dashboard.chat import responses
+from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
+from cic_dashboard.chat.checks import Paragraph
+from cic_dashboard.chat.limits import (
+    MAX_MESSAGE_CHARS,
+    STORE_ERRORS,
+    ChatLimiter,
+    MonthlyBudget,
+    Slots,
+)
+from cic_dashboard.chat.telemetry import Telemetry
+from cic_dashboard.chat.tools import ChatTools
+from cic_dashboard.config import chat_db_path
+from cic_dashboard.llm.dashscope import DashScopeClient, MissingKeyError
+from cic_dashboard.snapshot.store import load
+from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.search import search, visitor
+from cic_dashboard.ui.widgets import footer
+
+NOTICE = (
+    "Tu pregunta pasa por un modelo de lenguaje (Qwen, en Alibaba Cloud). No guardamos el "
+    "texto de tus preguntas, solo métricas de uso. Las respuestas se basan en el catálogo del "
+    "CIC y pueden tener errores."
+)
+EXAMPLES = [
+    "¿Quién trabaja en visión por computadora?",
+    "¿Quién ha dirigido más tesis de doctorado?",
+    "¿Qué temas están creciendo en el CIC?",
+    "¿Qué es el aprendizaje por refuerzo?",
+]
+# Answers the visitor can report: the ones a model wrote. Fixed texts are ours.
+REPORTABLE = {Outcome.ANSWERED, Outcome.REPLIED}
+# Answers that can be rated: a limit is not an answer.
+RATED = set(Outcome) - {Outcome.LIMITED}
+THANKS = "Gracias. Guardamos esta pregunta y su respuesta para revisarlas."
+
+log = logging.getLogger("cic.chat")
+
+
+# --- Resources shared by every session ------------------------------------------------------
+
+
+@st.cache_resource
+def telemetry() -> Telemetry:
+    return Telemetry(chat_db_path())
+
+
+@st.cache_resource
+def limiter() -> ChatLimiter:
+    """A single counter for every session in the process."""
+    return ChatLimiter()
+
+
+@st.cache_resource
+def slots() -> Slots:
+    return Slots()
+
+
+def roster() -> list[str]:
+    return load("people")["person"].to_list()
+
+
+def service() -> ChatService:
+    """The chat with the server's key; MissingKeyError without one."""
+    return ChatService(
+        DashScopeClient.from_env(),
+        ChatTools(search),
+        roster=roster,
+        limiter=limiter(),
+        budget=MonthlyBudget(telemetry()),
+        telemetry=telemetry(),
+        slots=slots(),
+    )
+
+
+# --- The conversation, in this session only --------------------------------------------------
+
+
+@dataclass
+class Exchange:
+    """A question, and what the chat answered to it (the turn's number in telemetry)."""
+
+    number: int
+    question: str
+    turn: Turn
+    reported: bool = False
+
+
+def conversation() -> dict[str, Any]:
+    if "chat" not in st.session_state:
+        new_conversation()
+    return st.session_state["chat"]
+
+
+def new_conversation() -> None:
+    # A random id per conversation: it ties a 👍 to its turn, and to nothing else.
+    st.session_state["chat"] = {"id": uuid.uuid4().hex, "exchanges": []}
+
+
+def answer_text(turn: Turn) -> str:
+    """What the chat said, as plain text: for the models' history and for a report."""
+    if turn.fixed is not None:
+        return turn.fixed
+    return "\n\n".join(p.text for p in turn.paragraphs)
+
+
+def history(exchanges: list[Exchange]) -> list[dict[str, str]]:
+    messages = []
+    for exchange in exchanges:
+        messages.append({"role": "user", "content": exchange.question})
+        messages.append({"role": "assistant", "content": answer_text(exchange.turn)})
+    return messages
+
+
+def ask(question: str) -> None:
+    chat = conversation()
+    exchanges: list[Exchange] = chat["exchanges"]
+    number = len(exchanges) + 1
+    try:
+        chat_service = service()
+    except MissingKeyError:
+        turn = Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
+    else:
+        with st.spinner("Buscando en el catálogo del CIC…"):
+            turn = chat_service.turn(chat["id"], visitor(), history(exchanges), question)
+    exchanges.append(Exchange(number, question, turn))
+
+
+# --- Feedback ---------------------------------------------------------------------------------
+
+
+def rate(session: str, exchange: Exchange) -> None:
+    value = st.session_state.get(f"rate-{session}-{exchange.number}")
+    if value is None:
+        return
+    try:
+        telemetry().feedback(session, exchange.number, useful=value == 1)
+    except STORE_ERRORS:
+        log.exception("chat feedback not recorded")
+
+
+def report(session: str, exchange: Exchange) -> None:
+    try:
+        telemetry().report(session, exchange.number, exchange.question, answer_text(exchange.turn))
+    except STORE_ERRORS:
+        log.exception("chat report not recorded")
+        st.toast("No se pudo guardar el reporte; inténtalo más tarde.", icon=":material/error:")
+        return
+    exchange.reported = True
+
+
+# --- Drawing ----------------------------------------------------------------------------------
+
+
+def source_line(source: Source) -> str:
+    label = md_escape(source.label)
+    if source.person is not None:
+        # The profile page reads ?persona=; quote() keeps the name inside the link.
+        label = f"[{label}](<perfil?persona={quote(source.person)}>)"
+    return f"\\[{source.n}\\] {label}"
+
+
+def cited(paragraph: Paragraph) -> str:
+    """The paragraph, escaped, ending in the [n] of each row it cites that it does not
+    already mention: the model lists its sources apart, and rarely writes them inline."""
+    missing = [n for n in paragraph.sources if f"[{n}]" not in paragraph.text]
+    return md_escape(" ".join([paragraph.text, *(f"[{n}]" for n in missing)]))
+
+
+def draw_turn(turn: Turn) -> None:
+    if turn.fixed is not None:
+        st.markdown(turn.fixed)
+        return
+    for paragraph in turn.paragraphs:
+        st.markdown(cited(paragraph))
+    if turn.sources:
+        st.caption("Fuentes: " + " · ".join(source_line(s) for s in turn.sources))
+    for note in turn.notes:
+        st.caption(note)
+
+
+def draw_exchange(session: str, exchange: Exchange) -> None:
+    with st.chat_message("user"):
+        # What the visitor wrote is shown as text, never as Markdown.
+        st.text(exchange.question)
+    with st.chat_message("assistant"):
+        draw_turn(exchange.turn)
+        if exchange.turn.outcome not in RATED:
+            return
+        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+            st.feedback(
+                "thumbs",
+                key=f"rate-{session}-{exchange.number}",
+                on_change=rate,
+                args=(session, exchange),
+            )
+            if exchange.turn.outcome in REPORTABLE:
+                if exchange.reported:
+                    st.caption(THANKS)
+                else:
+                    st.button(
+                        "Reportar esta respuesta",
+                        icon=":material/flag:",
+                        type="tertiary",
+                        key=f"report-{session}-{exchange.number}",
+                        on_click=report,
+                        args=(session, exchange),
+                    )
+
+
+def pick_example(question: str) -> None:
+    st.session_state["pending"] = question
+
+
+st.title("Pregúntale al CIC")
+st.caption(NOTICE)
+
+chat = conversation()
+exchanges: list[Exchange] = chat["exchanges"]
+for exchange in exchanges:
+    draw_exchange(chat["id"], exchange)
+
+if not exchanges and "pending" not in st.session_state:
+    st.markdown("Puedes empezar con una de estas preguntas:")
+    with st.container(horizontal=True, gap="small"):
+        for i, example in enumerate(EXAMPLES):
+            st.button(example, key=f"example-{i}", on_click=pick_example, args=(example,))
+
+question = st.chat_input("Escribe tu pregunta", max_chars=MAX_MESSAGE_CHARS)
+pending = question or st.session_state.pop("pending", None)
+if pending:
+    with st.chat_message("user"):
+        st.text(pending)
+    ask(pending)
+    st.rerun()
+
+if exchanges:
+    st.button("Nueva conversación", icon=":material/add_comment:", on_click=new_conversation)
+footer()
