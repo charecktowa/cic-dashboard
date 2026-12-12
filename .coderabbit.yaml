@@ -1,0 +1,8 @@
+# CodeRabbit bills per review. No automatic reviews: ask for one with a PR comment,
+#   @coderabbitai review        (commits since its last review)
+#   @coderabbitai full review   (the whole PR again)
+# once the other bots' comments are fixed. Reference:
+# https://docs.coderabbit.ai/reference/configuration (reviews.auto_review)
+reviews:
+  auto_review:
+    enabled: false
