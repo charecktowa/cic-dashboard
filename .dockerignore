@@ -3,6 +3,7 @@
 __pycache__
 .ruff_cache
 data
+var
 src/cic_pipeline
 tests
 .claude

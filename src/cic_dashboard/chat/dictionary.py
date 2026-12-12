@@ -130,7 +130,7 @@ FIELDS: dict[str, str] = {
     "tesis_doctorado": "tesis de doctorado registradas en el laboratorio",
     "proporcion_doctorado": "tesis de doctorado entre el total de tesis del laboratorio, de 0 a 1",
     "publicaciones_recientes": "publicaciones del laboratorio en los últimos cinco años",
-    "publicaciones_por_investigador": "publicaciones del laboratorio entre sus investigadores",
+    "publicaciones_por_persona": "publicaciones del laboratorio entre las personas que lo integran",
     "laboratorios": "los laboratorios comparados",
     "snii_vigentes": (
         "investigadores del laboratorio con nombramiento vigente en el padrón del SNII "

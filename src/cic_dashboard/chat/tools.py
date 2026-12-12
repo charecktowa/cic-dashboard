@@ -173,6 +173,14 @@ def definitions() -> list[Payload]:
     ]
 
 
+def argument_names() -> dict[str, frozenset[str]]:
+    """Each tool's argument names, as its schema defines them."""
+    return {
+        tool["function"]["name"]: frozenset(tool["function"]["parameters"]["properties"])
+        for tool in definitions()
+    }
+
+
 def check_arguments(schema: Payload, arguments: Mapping[str, Any]) -> Payload:
     """The arguments, if they fit the tool's schema; ToolInputError otherwise."""
     properties = schema["properties"]
@@ -256,7 +264,9 @@ def person_or_reply(query: str) -> str:
     if match.found is not None:
         return match.found
     raise Reply(
-        {"candidatos": list(match.candidates)} if match.candidates else {"encontrado": False}
+        {"candidatos": [{"nombre": name} for name in match.candidates]}
+        if match.candidates
+        else {"encontrado": False}
     )
 
 
@@ -266,7 +276,9 @@ def lab_or_reply(query: str) -> str:
     if match.found is not None:
         return match.found
     raise Reply(
-        {"candidatos": list(match.candidates)} if match.candidates else {"encontrado": False}
+        {"candidatos": [{"laboratorio": lab} for lab in match.candidates]}
+        if match.candidates
+        else {"encontrado": False}
     )
 
 
@@ -436,7 +448,7 @@ class ChatTools:
                     "proporcion_doctorado": round(row["doctorate_share"] or 0, 2),
                     "publicaciones": row["outputs"],
                     "publicaciones_recientes": row["recent_outputs"],
-                    "publicaciones_por_investigador": row["outputs_per_researcher"],
+                    "publicaciones_por_persona": row["outputs_per_researcher"],
                     "proyectos": row["projects"],
                     "snii_vigentes": lab_snii.height,
                     "snii_por_nivel": [

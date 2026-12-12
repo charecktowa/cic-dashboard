@@ -140,6 +140,8 @@ def test_unknown_and_ambiguous_names_never_pick_someone(chat: ChatTools) -> None
     assert run(chat, "person_profile", name="Fulano de Tal") == {"encontrado": False}
     candidates = run(chat, "person_profile", name="Persona")["candidatos"]
     assert len(candidates) == tools.names.MAX_CANDIDATES
+    # Each candidate is a numbered row, so an answer can cite it when it asks which one.
+    assert [row["n"] for row in candidates] == list(range(1, tools.names.MAX_CANDIDATES + 1))
     assert run(chat, "compare_labs", labs=["Laboratorio de Cocina"]) == {"encontrado": False}
 
 
