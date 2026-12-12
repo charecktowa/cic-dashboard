@@ -1801,7 +1801,7 @@ def test_the_chat_searches_through_the_finder_limits(
         usage=Usage("qwen3.7-flash", 400, 30),
     )
     monkeypatch.setattr(DashScopeClient, "decide", lambda self, state, questions: decision())
-    monkeypatch.setattr(DashScopeClient, "chat_tools", lambda self, *args: step)
+    monkeypatch.setattr(DashScopeClient, "chat_tools", lambda self, *args, **kwargs: step)
     monkeypatch.setattr(
         DashScopeClient,
         "chat_structured",
