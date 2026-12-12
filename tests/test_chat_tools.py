@@ -1,0 +1,354 @@
+"""The chat's tools on the fake snapshot: right numbers, honest gaps, no guesses."""
+
+from typing import Any
+
+import polars as pl
+import pytest
+
+from cic_dashboard.chat import dictionary, tools
+from cic_dashboard.chat.tools import ChatTools
+from cic_dashboard.config import current_year
+from cic_dashboard.search.service import Fallback, Results
+from tests.conftest import YEAR
+
+ROBOTICS = "Robótica y Mecatrónica"
+
+
+def semantic_results(query: str) -> Results:
+    people = pl.DataFrame(
+        {
+            "person": ["Persona 1", "Persona 2"],
+            "score": [2.0, 1.0],
+            "affinity": [100.0, 50.0],
+            "matched": ["Tesis de maestría · Robots móviles", "Artículo · Control difuso"],
+            "evidence_title": ["Robots móviles", "Control difuso"],
+            "evidence_source": ["Tesis de maestría", "Artículo"],
+            "evidence_count": [3, 1],
+            "related": [["Navegación autónoma"], []],
+            "lab": [ROBOTICS, None],
+        },
+        schema_overrides={"evidence_count": pl.UInt32},
+    )
+    labs = people.drop("person").with_columns(lab=pl.lit(ROBOTICS)).head(1)
+    return Results(query, ["robots"], labs, people)
+
+
+def term_results(query: str) -> Results:
+    people = pl.DataFrame(
+        {
+            "person": ["Persona 3"],
+            "score": [1.0],
+            "matched": ["robots"],
+            "lab": [ROBOTICS],
+            "affinity": [100.0],
+        }
+    )
+    labs = pl.DataFrame(
+        {"lab": [ROBOTICS], "score": [1.0], "matched": ["robots"], "affinity": [100.0]}
+    )
+    return Results(query, ["robots"], labs, people, fallback=Fallback.NO_KEY)
+
+
+@pytest.fixture
+def chat(tables: dict[str, pl.DataFrame]) -> ChatTools:
+    return ChatTools(semantic_results)
+
+
+def run(chat: ChatTools, tool: str, /, **arguments: Any) -> dict[str, Any]:
+    return chat.run(tool, arguments).payload
+
+
+def test_the_model_sees_six_strict_tools() -> None:
+    definitions = tools.definitions()
+    assert [d["function"]["name"] for d in definitions] == [
+        "search_works",
+        "person_profile",
+        "rank_people",
+        "compare_labs",
+        "topic_trends",
+        "collaborations",
+    ]
+    assert all(d["function"]["parameters"]["additionalProperties"] is False for d in definitions)
+
+
+CALLS = [
+    ("search_works", {"query": "robots"}),
+    ("person_profile", {"name": "Persona 1"}),
+    ("person_profile", {"name": "Persona 9"}),
+    ("rank_people", {"metric": "tesis_dirigidas"}),
+    ("rank_people", {"metric": "openalex_citas", "lab": "robótica"}),
+    ("rank_people", {"metric": "articulos", "since_year": YEAR - 3}),
+    ("compare_labs", {}),
+    ("topic_trends", {"years": 3}),
+    ("collaborations", {"person": "Persona 1"}),
+    ("collaborations", {"lab": "ciberseguridad"}),
+    ("collaborations", {}),
+]
+
+
+@pytest.mark.parametrize(("name", "arguments"), CALLS)
+def test_every_field_a_tool_returns_has_a_meaning(
+    chat: ChatTools, name: str, arguments: dict[str, Any]
+) -> None:
+    output = chat.run(name, arguments)
+    assert "error" not in output.payload
+    # run() already refuses undocumented fields; the glossary lists every one it sent.
+    sent = dict.fromkeys(tools.fields(output.payload))
+    assert output.glossary == dictionary.glossary(sent)
+
+
+def test_rows_are_numbered_from_where_the_last_call_ended(chat: ChatTools) -> None:
+    first = chat.run("person_profile", {"name": "Persona 1"})
+    rows = [first.payload["perfil"][0]["n"], *(w["n"] for w in first.payload["trabajos_recientes"])]
+    assert rows == list(range(1, first.next_row))
+    second = chat.run("rank_people", {"metric": "publicaciones"}, first_row=first.next_row)
+    assert second.payload["ranking"][0]["n"] == first.next_row
+
+
+def test_a_profile_keeps_directed_and_committee_theses_apart(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    (profile,) = run(chat, "person_profile", name="Persona 1")["perfil"]
+    roles = tables["advisor_roles"].filter(pl.col("person") == "Persona 1")
+
+    def total(level: str, role: list[str]) -> int:
+        return int(
+            roles.filter((pl.col("level") == level) & pl.col("role").is_in(role))["theses"].sum()
+        )
+
+    assert profile["tesis_dirigidas_doctorado"] == total("Doctorado", ["Director 1", "Director 2"])
+    assert profile["comite_doctorado"] == total("Doctorado", ["Comité tutorial"])
+    assert profile["tesis_dirigidas_maestria"] == total("Maestría", ["Director 1", "Director 2"])
+    assert profile["snii_nivel"] == "Nivel II"
+    assert profile["snii_vigente"] is True
+    assert profile["openalex_citas"] == 900
+
+
+def test_a_missing_link_is_not_shown_as_zero(chat: ChatTools) -> None:
+    (profile,) = run(chat, "person_profile", name="Persona 9")["perfil"]
+    assert profile["snii_vinculado"] is False
+    assert profile["openalex_vinculado"] is False
+    assert not {"snii_nivel", "openalex_citas", "openalex_h_index"} & set(profile)
+
+
+def test_an_expired_snii_term_is_marked(chat: ChatTools) -> None:
+    (profile,) = run(chat, "person_profile", name="Persona 2")["perfil"]
+    assert (profile["snii_nivel"], profile["snii_vigente"]) == ("Nivel I", False)
+
+
+def test_unknown_and_ambiguous_names_never_pick_someone(chat: ChatTools) -> None:
+    assert run(chat, "person_profile", name="Fulano de Tal") == {"encontrado": False}
+    candidates = run(chat, "person_profile", name="Persona")["candidatos"]
+    assert len(candidates) == tools.names.MAX_CANDIDATES
+    assert run(chat, "compare_labs", labs=["Laboratorio de Cocina"]) == {"encontrado": False}
+
+
+def test_rankings_go_down_and_share_places_on_ties(chat: ChatTools) -> None:
+    ranking = run(chat, "rank_people", metric="publicaciones", limit=10)["ranking"]
+    values = [row["valor"] for row in ranking]
+    assert values == sorted(values, reverse=True)
+    assert min(values) > 0
+    for earlier, later in zip(ranking, ranking[1:], strict=False):
+        same = earlier["valor"] == later["valor"]
+        assert (later["posicion"] == earlier["posicion"]) is same
+
+
+def test_a_tie_at_the_cut_is_shown_whole(chat: ChatTools, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Who is left out must not depend on alphabetical order.
+    tied = pl.DataFrame({"person": ["Persona 3", "Persona 1", "Persona 2"], "valor": [5, 5, 3]})
+    monkeypatch.setattr(tools, "metric_values", lambda metric, since_year: tied)
+    ranking = run(chat, "rank_people", metric="publicaciones", limit=1)["ranking"]
+    assert [(row["posicion"], row["nombre"]) for row in ranking] == [
+        (1, "Persona 1"),
+        (1, "Persona 3"),
+    ]
+
+
+def test_a_tie_longer_than_the_list_says_how_many_are_left_out(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch, tables: dict[str, pl.DataFrame]
+) -> None:
+    everyone = tables["people"].select("person").with_columns(valor=pl.lit(2))
+    monkeypatch.setattr(tools, "metric_values", lambda metric, since_year: everyone)
+    monkeypatch.setattr(tools, "MAX_RANKED", 3)
+    payload = run(chat, "rank_people", metric="publicaciones", limit=1)
+    assert len(payload["ranking"]) == 3
+    assert payload["empatados_sin_mostrar"] == everyone.height - 3
+
+
+def test_a_linked_openalex_author_with_zero_citations_is_ranked(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    linked = pl.DataFrame({"person": ["Persona 1", "Persona 2"], "valor": [7, 0]})
+    monkeypatch.setattr(tools, "metric_values", lambda metric, since_year: linked)
+    payload = run(chat, "rank_people", metric="openalex_citas", limit=10)
+    assert payload["con_dato"] == 2
+    assert [row["valor"] for row in payload["ranking"]] == [7, 0]
+
+
+def test_openalex_rankings_say_who_is_left_out(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    payload = run(chat, "rank_people", metric="openalex_citas")
+    # Only Persona 1 has a linked profile in the fake snapshot.
+    assert (payload["con_dato"], payload["sin_dato"]) == (1, tables["people"].height - 1)
+    assert [row["nombre"] for row in payload["ranking"]] == ["Persona 1"]
+
+
+def test_since_year_only_counts_publications_from_then_on(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    since = YEAR - 3
+    payload = run(chat, "rank_people", metric="articulos", since_year=since, limit=1)
+    top = payload["ranking"][0]
+    expected = (
+        tables["person_year"]
+        .filter(
+            (pl.col("person") == top["nombre"])
+            & (pl.col("kind") == "Artículo")
+            & (pl.col("year") >= since)
+        )["outputs"]
+        .sum()
+    )
+    assert (payload["desde_anio"], top["valor"]) == (since, expected)
+    error = run(chat, "rank_people", metric="proyectos", since_year=since)["error"]
+    assert "since_year" in error
+
+
+def test_a_lab_ranking_only_ranks_that_lab(chat: ChatTools) -> None:
+    payload = run(chat, "rank_people", metric="publicaciones", lab="robótica")
+    assert payload["laboratorio"] == ROBOTICS
+    assert {row["laboratorio"] for row in payload["ranking"]} == {ROBOTICS}
+
+
+def test_compare_labs_counts_only_current_snii_terms(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    rows = run(chat, "compare_labs")["laboratorios"]
+    assert len(rows) == tables["lab_stats"].height
+    # Persona 2's term has ended: of the three SNII people, only 1 (Nivel II) and 4 (Emérito).
+    assert sum(row["snii_vigentes"] for row in rows) == 2
+    levels = {level["snii_nivel"] for row in rows for level in row["snii_por_nivel"]}
+    assert levels == {"Nivel II", "Emérito"}
+
+
+def test_compare_labs_keeps_the_order_asked(chat: ChatTools) -> None:
+    rows = run(chat, "compare_labs", labs=["ciberseguridad", "robótica", "Robótica y Mecatrónica"])
+    assert [row["laboratorio"] for row in rows["laboratorios"]] == ["Ciberseguridad", ROBOTICS]
+
+
+def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
+    payload = run(chat, "topic_trends", years=3)
+    year = current_year()
+    assert (payload["periodo_reciente"], payload["periodo_anterior"]) == (
+        f"{year - 2}–{year}",
+        f"{year - 5}–{year - 3}",
+    )
+    assert all(row["cambio_puntos"] > 0 for row in payload["crecen"])
+    assert all(row["cambio_puntos"] < 0 for row in payload["bajan"])
+
+
+def test_a_lab_is_not_its_own_collaborator(chat: ChatTools) -> None:
+    payload = run(chat, "collaborations", lab="ciberseguridad")
+    others = {row["laboratorio"] for row in payload["laboratorios_vinculados"]}
+    assert others
+    assert "Ciberseguridad" not in others
+
+
+def test_collaborations_of_a_person_come_from_their_shared_theses(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    payload = run(chat, "collaborations", person="Persona 1")
+    expected = tables["person_pairs"].filter(pl.col("person") == "Persona 1")["theses"].max()
+    assert payload["colaboradores"][0]["tesis_compartidas"] == expected
+    error = run(chat, "collaborations", person="Persona 1", lab="robótica")["error"]
+    assert "no de ambos" in error
+
+
+def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.DataFrame]) -> None:
+    semantic = ChatTools(semantic_results).run("search_works", {"query": "robots"}).payload
+    assert semantic["busqueda"] == "semántica"
+    first = semantic["asesores_afines"][0]
+    assert (first["trabajo_mas_cercano"], first["trabajos_cercanos"]) == (
+        "Tesis de maestría · Robots móviles",
+        3,
+    )
+    assert semantic["asesores_afines"][1]["laboratorio"] is None
+    by_terms = ChatTools(term_results).run("search_works", {"query": "robots"}).payload
+    assert by_terms["busqueda"] == "por términos"
+    assert by_terms["asesores_afines"][0]["terminos_coincidentes"] == "robots"
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "error"),
+    [
+        ("rank_people", {"metric": "edad"}, "metric debe ser uno de"),
+        ("rank_people", {"metric": "articulos", "limit": 50}, "entero entre 1 y 10"),
+        ("rank_people", {"metric": "articulos", "limit": True}, "entero"),
+        ("rank_people", {}, "Faltan argumentos: metric"),
+        ("rank_people", {"metric": None}, "Faltan argumentos: metric"),
+        ("person_profile", {"name": "Persona 1", "genero": "x"}, "Argumentos desconocidos: genero"),
+        ("person_profile", {"name": "   "}, "texto no vacío"),
+        ("search_works", {"query": "x" * 501}, "500 caracteres"),
+        ("compare_labs", {"labs": ["a", "b", "c", "d", "e"]}, "lista de 1 a 4"),
+        ("run_sql", {"sql": "SELECT 1"}, "No existe la herramienta run_sql"),
+    ],
+)
+def test_bad_arguments_get_a_plain_error_back(
+    chat: ChatTools, name: str, arguments: dict[str, Any], error: str
+) -> None:
+    payload = chat.run(name, arguments).payload
+    assert list(payload) == ["error"]
+    assert error in payload["error"]
+
+
+def test_padded_text_is_trimmed_before_it_is_checked(chat: ChatTools) -> None:
+    payload = run(chat, "rank_people", metric="  articulos  ")
+    assert payload["metrica"] == "articulos"
+
+
+def test_an_snii_term_counts_only_once_it_has_started() -> None:
+    terms = pl.DataFrame(
+        {"start": [YEAR + 1, YEAR - 2, YEAR - 6, YEAR - 9], "end": [YEAR + 4, YEAR, YEAR - 1, None]}
+    )
+    assert terms.select(tools.in_force(YEAR))["start"].to_list() == [False, True, False, True]
+
+
+def test_recent_works_keep_repeats_and_date_projects_by_their_last_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = {
+        "output_titles": pl.DataFrame(
+            {
+                "person": ["P"] * 2,
+                "title": ["Mismo título"] * 2,
+                "kind": ["Artículo"] * 2,
+                "year": [YEAR - 3] * 2,
+            }
+        ),
+        "project_titles": pl.DataFrame(
+            {"person": ["P"], "title": ["Proyecto largo"], "years": [[YEAR - 6, YEAR - 1]]}
+        ),
+    }
+    monkeypatch.setattr(tools, "load_optional", fake.get)
+    works = tools.recent_works("P")
+    assert [(w["titulo"], w["anio"]) for w in works] == [
+        ("Proyecto largo", YEAR - 1),
+        ("Mismo título", YEAR - 3),
+        ("Mismo título", YEAR - 3),
+    ]
+
+
+def test_recent_works_without_title_tables_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tools, "load_optional", lambda name: None)
+    assert tools.recent_works("P") == []
+
+
+def test_an_unreadable_snapshot_is_an_error_not_a_crash(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(name: str) -> pl.DataFrame:
+        raise FileNotFoundError(name)
+
+    monkeypatch.setattr(tools, "load", missing)
+    output = chat.run("rank_people", {"metric": "articulos"})
+    assert list(output.payload) == ["error"]
