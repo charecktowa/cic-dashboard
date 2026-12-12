@@ -65,6 +65,9 @@ def test_feedback_lands_on_its_turn(tmp_path: Path) -> None:
     telemetry.record(TurnRecord("s1", 2, "answered"))
     telemetry.feedback("s1", 2, useful=False)
     assert [row["feedback"] for row in telemetry.turns_since(0)] == [None, 0]
+    # Clicking the chosen thumb again takes the rating back.
+    telemetry.feedback("s1", 2, useful=None)
+    assert [row["feedback"] for row in telemetry.turns_since(0)] == [None, None]
 
 
 def test_a_repeated_turn_keeps_both_rows(tmp_path: Path) -> None:

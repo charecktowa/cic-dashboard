@@ -17,6 +17,8 @@ import pytest
 # Must be set before importing the app or the pipeline: export reads the path on import.
 FAKE_DATA = Path(tempfile.mkdtemp(prefix="cic-data-"))
 os.environ["CIC_DATA_DIR"] = str(FAKE_DATA)
+# The chat page's telemetry, never the repository's var/chat.sqlite.
+os.environ["CIC_CHAT_DB"] = str(FAKE_DATA / "chat.sqlite")
 
 from cic_pipeline import export  # noqa: E402
 

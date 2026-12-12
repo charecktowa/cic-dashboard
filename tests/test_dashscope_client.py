@@ -652,6 +652,17 @@ def test_chat_tools_parses_each_call(api: FakePost) -> None:
     assert body["max_tokens"] == dashscope.TOOLS_MAX_TOKENS
 
 
+def test_chat_tools_can_require_a_call(api: FakePost) -> None:
+    api.reply = completion(
+        {"content": None, "tool_calls": [tool_call("search_works", "{}")]}, USAGE
+    )
+    CLIENT.chat_tools(
+        "qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS, tool_choice="required"
+    )
+    ((_, body, _),) = api.calls
+    assert body["tool_choice"] == "required"
+
+
 def test_chat_tools_returns_the_text_when_no_tool_is_needed(api: FakePost) -> None:
     api.reply = completion({"content": "¡Hola! ¿En qué te ayudo?"}, USAGE)
     step = CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)

@@ -175,6 +175,35 @@ def test_gendered_words_are_not_allowed(body: str) -> None:
     assert "genero" in rules((body, [2]))
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "El asesor Grigori Sidorov suma 1234 [1].",
+        "Grigori Sidorov, investigador de Procesamiento de Lenguaje Natural, suma 1234 [1].",
+        "Como asesora, Gina Gallegos García suma 87 [2].",
+        # Feminine forms are marked: past the word window they still say who is a woman.
+        "Gina Gallegos García forma parte del laboratorio de Ciberseguridad como "
+        "investigadora [2].",
+    ],
+)
+def test_a_role_noun_said_of_a_named_person_is_gendered(body: str) -> None:
+    assert "genero" in rules((body, [1, 2]))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # From the human test, 2026-12-12: the visitor's own word, said of no one.
+        "Para elegir asesor, revisa la afinidad de sus trabajos con tu tema. Sobre este tema, "
+        "Grigori Sidorov suma 1234 [1].",
+        "Si buscas un investigador del tema, revisa sus trabajos recientes. "
+        "Grigori Sidorov suma 1234 [1].",
+    ],
+)
+def test_a_role_noun_said_of_no_one_passes(body: str) -> None:
+    assert rules((body, [1])) == []
+
+
 def test_generic_plurals_and_superlatives_about_numbers_pass() -> None:
     assert rules(("Los investigadores de Ciberseguridad suman 87 [2].", [2])) == []
     assert rules(("Gina Gallegos García tiene el mayor número: 87 [2].", [2])) == []
@@ -242,6 +271,18 @@ def test_real_trend_rows_ground_their_rounded_change(tables: dict[str, pl.DataFr
     # A decimal the tool did not report is made up, even if it rounds to the reported one.
     made_up = f"El término {row['termino']} cambió {change}7 puntos [{cite}]."
     assert [p.rule for p in checks.check(answer((made_up, [cite])), rows, [])] == ["numeros"]
+
+
+def test_a_reply_may_speak_of_advisors_in_general() -> None:
+    # From the human test: «¿Cómo puedo elegir a mi asesor?» always ended in the fixed text.
+    advice = (
+        "Elegir un buen asesor depende de tus objetivos. Para temas específicos, prioriza a "
+        "quienes investigan activamente en esa área."
+    )
+    assert checks.check_reply(advice, ["Grigori Sidorov"]) == []
+    # Titles, pronouns and feminine plurals still fail anywhere.
+    for gendered in ("Busca a la Dra. del tema.", "Pregúntale a él.", "Hay asesoras del tema."):
+        assert [p.rule for p in checks.check_reply(gendered, [])] == ["genero"], gendered
 
 
 def test_a_reply_without_tools_holds_no_catalog_fact() -> None:

@@ -36,15 +36,28 @@ LINK = re.compile(r"https?://|www\.|\]\(|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,
 # like "investigadores": the masculine plural is Spanish's generic form for a group.
 PRONOUN = re.compile(r"(?<!\w)(?:él|ella|ellas)(?!\w)", re.IGNORECASE)
 
-# Titles and singular role nouns say a person's gender; so do feminine plurals of roles.
+# Abbreviated titles always name someone's gender. So does a feminine plural of a role: it
+# says a group of real people are women ("hay asesoras en…"), which the catalog cannot know.
 # The masculine plural ("investigadores") stays: it is the generic Spanish form for a group.
 GENDERED_TEXT = (
-    "dr dra doctor doctora mtro mtra maestro maestra ing ingeniero ingeniera lic licenciado "
-    "licenciada investigador investigadora investigadoras asesor asesora asesoras profesor "
-    "profesora profesoras director directora directoras autor autora autoras colaborador "
-    "colaboradora colaboradoras alumno alumna alumnas"
+    "dr dra mtro mtra ing lic investigadoras asesoras profesoras directoras autoras "
+    "colaboradoras alumnas doctoras maestras ingenieras licenciadas"
 )
 GENDERED = frozenset(GENDERED_TEXT.split())
+# A singular role noun genders the person it is said of ("Gina Gallegos García es
+# investigadora", "el asesor Grigori Sidorov"), so near a name it fails. Said of no one
+# ("para elegir asesor", "busca a un investigador del tema") it genders nobody: rejecting it
+# lost good answers in the human test, where the visitor's own word came back.
+ROLE_NOUNS_TEXT = (
+    "investigador investigadora asesor asesora profesor profesora director directora autor "
+    "autora colaborador colaboradora alumno alumna doctor doctora maestro maestra ingeniero "
+    "ingeniera licenciado licenciada"
+)
+ROLE_NOUNS = frozenset(ROLE_NOUNS_TEXT.split())
+# The feminine forms are marked: with someone named in the paragraph, at any distance, they
+# say that person is a woman ("Gina … forma parte del laboratorio … como investigadora").
+# The masculine ones double as the generic and count only next to a name.
+FEMININE_ROLES = frozenset(w for w in ROLE_NOUNS if w.endswith("a"))
 # "es la más activa", "Gina Gallegos García, la más activa": a gendered article and a
 # superlative said of the person (after a verb like "es", or right after the name). In
 # "tiene el mejor resultado" the article goes with the noun, so it passes.
@@ -368,9 +381,19 @@ def fits(reading: Decimal, known: set[Decimal]) -> bool:
 def gender_problems(
     raw: str, words: Sequence[str], spots: Sequence[tuple[int, int]]
 ) -> list[Problem]:
-    """Gendered titles, role nouns and pronouns anywhere; near a name, "es (también) la
-    más…", "Nombre, la más…", "Nombre, adscrito…" and age comparisons ("es mayor que…")."""
+    """Titles, feminine plurals of roles and pronouns anywhere; feminine singular role nouns
+    anywhere in a paragraph that names someone; near a name, masculine singular role nouns,
+    "es (también) la más…", "Nombre, la más…", "Nombre, adscrito…" and age
+    comparisons ("es mayor que…")."""
     problems = [Problem("genero", word) for word in dict.fromkeys(words) if word in GENDERED]
+    problems += [
+        Problem("genero", word)
+        for word in dict.fromkeys(
+            w
+            for i, w in enumerate(words)
+            if w in ROLE_NOUNS and (near(i, spots) or (w in FEMININE_ROLES and spots))
+        )
+    ]
     problems += [Problem("genero", pronoun) for pronoun in PRONOUN.findall(raw)]
     name_ends = {last for _first, last in spots}
     for i, word in enumerate(words):

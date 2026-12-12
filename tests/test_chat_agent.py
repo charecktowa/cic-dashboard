@@ -44,6 +44,7 @@ class Client:
         self.steps = list(steps)
         self.answer = answer
         self.calls: list[str] = []
+        self.tool_choices: list[str] = []
         self.answer_messages: Sequence[Mapping[str, Any]] = []
 
     def decide(self, state: Mapping[str, Any], questions: Mapping[str, Any]) -> Decision:
@@ -58,8 +59,11 @@ class Client:
         instructions: str,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],
+        *,
+        tool_choice: str = "auto",
     ) -> ToolStep:
         self.calls.append("tools")
+        self.tool_choices.append(tool_choice)
         return self.steps.pop(0)
 
     def chat_structured(
@@ -212,6 +216,21 @@ def test_a_greeting_is_replied_without_tools(roster: list[str], tmp_path: Path) 
     assert turn.outcome is Outcome.REPLIED
     assert turn.paragraphs[0].text == "¡Hola! ¿En qué tema te ayudo?"
     assert client.calls == ["decide", "tools"]
+    # Nothing to look up: the tool model may answer in text.
+    assert client.tool_choices == ["auto"]
+
+
+def test_a_catalog_question_makes_the_tool_model_call(roster: list[str], tmp_path: Path) -> None:
+    # Left to choose, it sometimes wrote, and the whole message was searched without the
+    # topic the history held.
+    client = Client(
+        decision(needs_catalog=0.9),
+        [step(("search_works", {"query": "deep learning adenoides"}))],
+        {"bloques": [], "sin_resultados": True},
+    )
+    chat, _ = service(client, roster, tmp_path)
+    chat.turn("s1", "v1", [], "quisiera dos personas de diferentes laboratorios")
+    assert client.tool_choices == ["required"]
 
 
 def test_a_reply_without_tools_may_not_name_or_count(roster: list[str], tmp_path: Path) -> None:
@@ -234,6 +253,7 @@ def test_the_catalog_is_searched_when_the_tool_model_only_writes(
     chat, _ = service(client, roster, tmp_path)
     turn = chat.turn("s1", "v1", [], IDEA)
     assert client.calls == ["decide", "tools", "answer"]
+    assert client.tool_choices == ["required"]
     # There were rows, so the fixed text may not say that nothing was found.
     assert (turn.outcome, turn.fixed) == (Outcome.NO_RESULTS, responses.NOTHING_RELEVANT)
     (row,) = recorded(tmp_path)
@@ -302,6 +322,16 @@ def test_turns_are_numbered_within_their_conversation(roster: list[str], tmp_pat
     history = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]
     chat.turn("s1", "v1", history, "otra")
     assert recorded(tmp_path)[0]["turn"] == 2
+
+
+def test_a_given_number_counts_turns_left_out_of_the_history(
+    roster: list[str], tmp_path: Path
+) -> None:
+    # The page leaves out the exchanges that ended in a fixed text; they still count.
+    chat, _ = service(Client(decision(personal_traits=0.9), []), roster, tmp_path)
+    chat.turn("s1", "v1", [], "otra", number=5)
+    assert recorded(tmp_path)[0]["turn"] == 5
+    assert chat.turn("s1", "v1", [], "otra", number=21).fixed == responses.NEW_CONVERSATION
 
 
 def test_a_retry_redoes_only_the_failed_calls(roster: list[str], tmp_path: Path) -> None:

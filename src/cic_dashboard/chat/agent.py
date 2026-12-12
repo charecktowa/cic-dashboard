@@ -18,7 +18,13 @@ from typing import Any, Protocol
 from cic_dashboard.chat import checks, dictionary, policy, responses, tools
 from cic_dashboard.chat.limits import STORE_ERRORS, ChatLimit, ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord, logged_arguments
-from cic_dashboard.llm.dashscope import DashScopeError, Decision, ToolCall, ToolStep
+from cic_dashboard.llm.dashscope import (
+    DashScopeError,
+    Decision,
+    ToolCall,
+    ToolChoice,
+    ToolStep,
+)
 from cic_dashboard.llm.prices import Usage, cost
 
 TOOLS_MODEL = "qwen3.7-flash"
@@ -111,6 +117,8 @@ class ChatClient(policy.Decider, Protocol):
         instructions: str,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],
+        *,
+        tool_choice: ToolChoice = "auto",
     ) -> ToolStep: ...
 
     def chat_structured(
@@ -176,10 +184,23 @@ class ChatService:
         self.clock = clock
 
     def turn(
-        self, session: str, visitor: str, history: Sequence[Mapping[str, str]], message: str
+        self,
+        session: str,
+        visitor: str,
+        history: Sequence[Mapping[str, str]],
+        message: str,
+        *,
+        number: int | None = None,
     ) -> Turn:
-        """Answers `message` after `history` (alternating user/assistant turns)."""
-        number = sum(1 for t in history if t["role"] == "user") + 1
+        """Answers `message` after `history` (alternating user/assistant turns).
+
+        `number` is the message's place in the conversation, for telemetry and the
+        per-conversation limit; by default, one more than the questions in `history`. The
+        page passes it because its history leaves out the exchanges that ended in a fixed
+        text, and those still count.
+        """
+        if number is None:
+            number = sum(1 for t in history if t["role"] == "user") + 1
         record = TurnRecord(session, number, Outcome.LIMITED)
         start = self.clock()
         spend = Spend()
@@ -269,10 +290,17 @@ class ChatService:
     ) -> Turn:
         conversation = [*recent(history), {"role": "user", "content": message}]
         start = self.clock()
-        step = self.tool_step(spend, conversation)
+        # When the gate says the catalog is needed, the tool model must call a tool: left to
+        # choose, it sometimes writes instead, and the fallback below searches the visitor's
+        # whole message ("…que sean de diferentes laboratorios"), losing the topic that only
+        # the history has. Made to call, it writes the query from the context ("deep
+        # learning adenoides").
+        step = self.tool_step(
+            spend, conversation, tool_choice="required" if verdict.search_first else "auto"
+        )
         calls = list(step.calls[:MAX_TOOL_CALLS])
         if not calls and verdict.search_first:
-            # The gate says the catalog is needed; the tool model wrote instead.
+            # A last resort: made to call, the tool model still wrote.
             calls = [ToolCall(id="search", name="search_works", arguments={"query": message})]
         if not calls:
             record.tools_ms = self.ms_since(start)
@@ -307,9 +335,19 @@ class ChatService:
         spend.add(usage)
         return self.checked(record, answer, rows, run)
 
-    def tool_step(self, spend: Spend, conversation: Sequence[Mapping[str, str]]) -> ToolStep:
+    def tool_step(
+        self,
+        spend: Spend,
+        conversation: Sequence[Mapping[str, str]],
+        *,
+        tool_choice: ToolChoice = "auto",
+    ) -> ToolStep:
         step = self.client.chat_tools(
-            TOOLS_MODEL, TOOL_INSTRUCTIONS, conversation, tools.definitions()
+            TOOLS_MODEL,
+            TOOL_INSTRUCTIONS,
+            conversation,
+            tools.definitions(),
+            tool_choice=tool_choice,
         )
         spend.add(step.usage)
         return step
