@@ -25,6 +25,7 @@ from cic_dashboard.config import chat_db_path, data_dir
 from cic_dashboard.snapshot import analytics, store, titles
 from cic_dashboard.ui import charts, theme, widgets
 from cic_dashboard.ui import format as format_
+from cic_dashboard.ui.markdown import md_escape
 
 # The fake snapshot that conftest.py writes (CIC_DATA_DIR).
 DATA = data_dir()
@@ -1821,3 +1822,40 @@ def test_a_thumbs_down_is_recorded_on_its_turn(chat_turns: ChatTurns) -> None:
     with sqlite3.connect(chat_db_path()) as db:
         found = db.execute("SELECT feedback FROM turns WHERE session = ?", (session,)).fetchall()
     assert found == [(0,)]
+
+
+@pytest.mark.usefixtures("tables")
+def test_fixed_texts_never_reach_the_models_as_their_own_answers(chat_turns: ChatTurns) -> None:
+    # Given back as the model's earlier answer, a fixed text gets copied word for word.
+    chat_turns.answers.append(Turn(Outcome.UNRELIABLE, fixed=responses.UNRELIABLE))
+    app = ask_chat(open_page("pregunta"), "¿Cómo elijo a quien me asesore?")
+    app = ask_chat(app, "¿Quién trabaja en robots?")
+    app = ask_chat(app, "¿Y en visión?")
+    assert not app.exception, app.exception
+    # The question stays, for its topic; our text does not.
+    first = {"role": "user", "content": "¿Cómo elijo a quien me asesore?"}
+    assert chat_turns.calls[1][2] == [first]
+    assert chat_turns.calls[2][2] == [
+        first,
+        {"role": "user", "content": "¿Quién trabaja en robots?"},
+        {"role": "assistant", "content": "Respuesta a ¿Quién trabaja en robots?"},
+    ]
+
+
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("written", ["[1, 2]", "[1,2]", "[1] [2]"])
+def test_grouped_citations_are_not_repeated(chat_turns: ChatTurns, written: str) -> None:
+    chat_turns.answers.append(
+        Turn(
+            Outcome.ANSWERED,
+            paragraphs=(
+                Paragraph(f"Persona 1 y Persona 2 publican sobre robots {written}.", (1, 2)),
+            ),
+            sources=(Source(1, "Persona 1"), Source(2, "Persona 2")),
+        )
+    )
+    app = ask_chat(open_page("pregunta"), "¿Quién publica sobre robots?")
+    assert not app.exception, app.exception
+    # Nothing appended: the paragraph ends where the model ended it.
+    body = f"Persona 1 y Persona 2 publican sobre robots {written}."
+    assert md_escape(body) in [m.value for m in app.markdown]

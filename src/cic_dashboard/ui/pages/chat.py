@@ -9,6 +9,7 @@ limiter's key in memory, never written down.
 """
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -50,6 +51,8 @@ EXAMPLES = [
 REPORTABLE = {Outcome.ANSWERED, Outcome.REPLIED}
 # Answers that can be rated: a limit is not an answer.
 RATED = set(Outcome) - {Outcome.LIMITED}
+# A citation the model wrote inline: [3], [4, 5], [4,5].
+CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 THANKS = "Gracias. Guardamos esta pregunta y su respuesta para revisarlas."
 
 log = logging.getLogger("cic.chat")
@@ -123,10 +126,18 @@ def answer_text(turn: Turn) -> str:
 
 
 def history(exchanges: list[Exchange]) -> list[dict[str, str]]:
+    """The conversation for the models: every question, and only the answers a model wrote.
+
+    A fixed text is ours, not the model's: given as its earlier answer, the model takes it
+    for its own style and repeats it ("No pude generar una respuesta confiable…") to
+    whatever comes next. The question stays, for its topic; the agent also counts turns by
+    the questions.
+    """
     messages = []
     for exchange in exchanges:
         messages.append({"role": "user", "content": exchange.question})
-        messages.append({"role": "assistant", "content": answer_text(exchange.turn)})
+        if exchange.turn.fixed is None:
+            messages.append({"role": "assistant", "content": answer_text(exchange.turn)})
     return messages
 
 
@@ -178,10 +189,16 @@ def source_line(source: Source) -> str:
     return f"\\[{source.n}\\] {label}"
 
 
+def inline_citations(text: str) -> set[int]:
+    """The row numbers a text already cites: [3], and grouped, [4, 5] or [4,5]."""
+    return {int(n) for group in CITATION.findall(text) for n in re.findall(r"\d+", group)}
+
+
 def cited(paragraph: Paragraph) -> str:
     """The paragraph, escaped, ending in the [n] of each row it cites that it does not
     already mention: the model lists its sources apart, and rarely writes them inline."""
-    missing = [n for n in paragraph.sources if f"[{n}]" not in paragraph.text]
+    inline = inline_citations(paragraph.text)
+    missing = [n for n in paragraph.sources if n not in inline]
     return md_escape(" ".join([paragraph.text, *(f"[{n}]" for n in missing)]))
 
 
