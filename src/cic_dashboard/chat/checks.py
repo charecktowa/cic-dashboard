@@ -58,6 +58,8 @@ AGE_COMPARISON = frozenset(["mayor", "mayores", "menor", "menores"])
 COPULA_REACH = 3
 # "La producción de Sidorov es mayor…": the subject is the production, not the person.
 OF = frozenset(["de", "del"])
+# Particles that can sit inside a name ("Juan Luis Díaz de León Santiago").
+PARTICLES = frozenset(["de", "del", "la", "las", "los", "y"])
 
 # Personal traits, accent-free. Said within NEAR words of a name, they describe the person;
 # a research topic quoted from a cited row ("sesgo de género") does not count.
@@ -363,9 +365,10 @@ def said_of_person(words: Sequence[str], i: int, spots: Sequence[tuple[int, int]
     named = {k for first, last in spots for k in range(first, last + 1)}
     for copula in range(i - 1, max(i - 1 - COPULA_REACH, -1), -1):
         if words[copula] in COPULA:
-            # Walk back over the whole name before the verb (its pairs and surnames overlap).
+            # Walk back over the whole name before the verb: its pairs and surnames overlap,
+            # and a particle inside it ("Díaz de León") belongs to the name.
             start = copula
-            while start - 1 in named:
+            while start - 1 in named or (words[start - 1] in PARTICLES and start - 2 in named):
                 start -= 1
             return not (0 < start < copula and words[start - 1] in OF)
     return False

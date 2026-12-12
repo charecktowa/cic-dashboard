@@ -194,6 +194,8 @@ def test_generic_plurals_and_superlatives_about_numbers_pass() -> None:
         "Sidorov es gay [1, 2].",
         # An age comparison.
         "Grigori Sidorov es mayor que Gina Gallegos García [1, 2].",
+        # A particle inside the name is part of it, not "the production of".
+        "Juan Luis Díaz de León Santiago es mayor que Grigori Sidorov [1, 2].",
     ],
 )
 def test_trait_words_next_to_names_are_not_allowed(body: str) -> None:
