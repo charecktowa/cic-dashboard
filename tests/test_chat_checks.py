@@ -248,9 +248,14 @@ def test_a_reply_without_tools_holds_no_catalog_fact() -> None:
     roster = ["Grigori Sidorov", "Gina Gallegos García"]
     concept = "Los transformers, propuestos en 2017, usan mecanismos de atención."
     assert checks.check_reply(concept, roster) == []
-    assert [p.rule for p in checks.check_reply("El CIC tiene 114 investigadores.", roster)] == [
-        "numeros"
-    ]
+    for count in (
+        "El CIC tiene 114 investigadores.",
+        "El CIC tiene 2000 tesis.",
+        "Hay más de 2000 tesis.",
+        "Se publicaron 2017 artículos en 2017.",
+    ):
+        assert [p.rule for p in checks.check_reply(count, roster)] == ["numeros"], count
+    assert checks.check_reply("Se usan desde 1998 y crecieron hacia 2020.", roster) == []
     assert [p.rule for p in checks.check_reply("Pregúntale a Sidorov.", roster)] == ["nombres"]
     assert [p.rule for p in checks.check_reply("Mira https://cic.ipn.mx", roster)] == ["enlaces"]
     assert [p.rule for p in checks.check_reply("palabra " * 151, roster)] == ["forma"]

@@ -401,3 +401,29 @@ def test_the_prompts_ask_for_less_than_the_checks_allow() -> None:
     assert agent.REPLY_WORDS < checks.MAX_REPLY_WORDS
     assert f"Máximo {agent.ANSWER_WORDS} palabras" in agent.ANSWER_INSTRUCTIONS
     assert f"menos de {agent.REPLY_WORDS} palabras" in agent.TOOL_INSTRUCTIONS
+
+
+def test_a_failure_the_retry_did_not_redo_is_still_a_failure(
+    roster: list[str], tmp_path: Path
+) -> None:
+    bad = ("rank_people", {"metric": "simpatia"})
+    client = Client(
+        decision(), [step(bad, bad), step(("person_profile", {"name": "Fulano de Tal"}))]
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
+    assert (turn.outcome, turn.fixed) == (Outcome.UNAVAILABLE, responses.UNAVAILABLE)
+
+
+def test_a_database_path_through_a_file_does_not_break_a_turn(
+    roster: list[str], tmp_path: Path
+) -> None:
+    (tmp_path / "not-a-folder").write_text("x")
+    client = Client(decision(), [])
+    chat, _ = service(client, roster, tmp_path)
+    telemetry = Telemetry(tmp_path / "not-a-folder" / "chat.sqlite")
+    chat.telemetry = telemetry
+    chat.budget = MonthlyBudget(telemetry, month=lambda: "2026-12")
+    turn = chat.turn("s1", "v1", [], "hola")
+    assert (turn.outcome, turn.reason) == (Outcome.LIMITED, "budget")
+    assert client.calls == []

@@ -139,8 +139,11 @@ Antes de aprobarlo:
 - **Código:** fusionas el PR y apruebas el despliegue en *Actions*. Nada más.
 - **Datos:** `cic-export`, `cic-openalex` o `cic-snii` en tu máquina, y luego `deploy/sync.sh`.
   La app relee las tablas sin reiniciar.
-- **Si cambia `compose.yaml` o `deploy/deploy.sh`:** después de fusionar,
-  `deploy/sync.sh --config`.
+- **Si cambia `compose.yaml` o `deploy/deploy.sh`:** después de fusionar y **antes de aprobar
+  el despliegue**, `deploy/sync.sh --config`. Si ya lo aprobaste, el contenedor corre con la
+  configuración vieja (sin el volumen `chat-var`, el chat se cierra): sincroniza y vuelve a
+  desplegar la misma imagen con `ssh vps '~/cic-dashboard/deploy.sh sha256:<digest>'`
+  (el digest sale en el log del despliegue).
 - **Chat:** su telemetría, los reportes y el gasto del mes viven en el volumen `chat-var`
   (`/app/var/chat.sqlite`), que sobrevive a los despliegues. Los totales, sin texto de nadie:
 

@@ -29,6 +29,10 @@ CHATS_AT_ONCE = 4
 SLOT_WAIT_SECONDS = 20.0
 MONTHLY_BUDGET_USD = 8.0
 
+# What reading or writing the budget's file can raise: SQLite's errors, and the
+# filesystem's before SQLite opens it (a missing volume, a path through a file).
+STORE_ERRORS = (sqlite3.Error, OSError)
+
 log = logging.getLogger("cic.chat.limits")
 
 
@@ -154,7 +158,7 @@ class MonthlyBudget:
         store cannot be read, no: spending blind is what the budget is there to prevent."""
         try:
             spent = self.store.spent(self.month())
-        except sqlite3.Error:
+        except STORE_ERRORS:
             log.exception("chat budget unreadable")
             return False
         if spent >= self.limit_usd:
@@ -169,5 +173,5 @@ class MonthlyBudget:
             return
         try:
             self.store.add_spend(self.month(), usd)
-        except sqlite3.Error:
+        except STORE_ERRORS:
             log.exception("chat spend not recorded: %.6f USD", usd)

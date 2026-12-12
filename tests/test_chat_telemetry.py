@@ -12,6 +12,7 @@ from cic_dashboard.chat.telemetry import (
     logged_arguments,
     percentile,
 )
+from cic_dashboard.chat.tools import argument_names
 
 IDEA = "quiero estudiar detección temprana de cáncer de mama con visión"
 
@@ -27,17 +28,18 @@ class Clock:
 def test_a_turn_row_keeps_no_visitor_text(tmp_path: Path) -> None:
     telemetry = Telemetry(tmp_path / "var" / "chat.sqlite")
     catalog = {"Grigori Sidorov", "articulos"}
+    keys = argument_names()
+
+    def logged(tool: str, arguments: dict[str, object]) -> dict[str, object]:
+        return {"name": tool, "arguments": logged_arguments(arguments, catalog, keys[tool])}
+
     tools = [
-        {"name": "search_works", "arguments": logged_arguments({"query": IDEA}, catalog)},
-        {"name": "person_profile", "arguments": logged_arguments({"name": IDEA}, catalog)},
-        {
-            "name": "collaborations",
-            "arguments": logged_arguments({"person": "Grigori Sidorov"}, catalog),
-        },
-        {
-            "name": "rank_people",
-            "arguments": logged_arguments({"metric": "articulos", "limit": 5}, catalog),
-        },
+        logged("search_works", {"query": IDEA}),
+        logged("person_profile", {"name": IDEA}),
+        logged("collaborations", {"person": "Grigori Sidorov"}),
+        logged("rank_people", {"metric": "articulos", "limit": 5}),
+        # An argument name the model made up is the visitor's text too: only counted.
+        logged("search_works", {IDEA: 1, "query": "x"}),
     ]
     telemetry.record(
         TurnRecord("s1", 1, "answered", gate={"needs_catalog": 0.9}, tools=tools, rows=7)
@@ -50,6 +52,10 @@ def test_a_turn_row_keeps_no_visitor_text(tmp_path: Path) -> None:
     assert row["tools"][1]["arguments"] == {"name": {"caracteres": len(IDEA)}}
     assert row["tools"][2]["arguments"] == {"person": "Grigori Sidorov"}
     assert row["tools"][3]["arguments"] == {"metric": "articulos", "limit": 5}
+    assert row["tools"][4]["arguments"] == {
+        "query": {"caracteres": 1},
+        "argumentos_desconocidos": 1,
+    }
     assert row["gate"] == {"needs_catalog": 0.9}
 
 

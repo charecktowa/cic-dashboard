@@ -435,7 +435,9 @@ def near(position: int, spots: Sequence[tuple[int, int]]) -> bool:
 
 # A reply with no tools (a greeting, a short concept) cites nothing, so it may hold no
 # catalog fact at all.
-YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?![\d.,]\d)")
+# Only after a word that makes it a date ("en 2017", "desde 1998"): "de" is left out because
+# "más de 2000 tesis" is a count.
+DATED_YEAR = re.compile(r"\b(?:en|desde|hacia|año)\s+(?:19|20)\d{2}(?![\d.,]\d)", re.IGNORECASE)
 
 
 def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
@@ -447,9 +449,9 @@ def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
     words = text.words(reply)
     names = NameIndex(roster)
     problems = [Problem("nombres", "un nombre sin fuente") for _spot in names.spots(words)][:1]
-    # A year can date a concept ("los transformers, de 2017"); any other figure would be a
-    # count with nothing to cite.
-    if re.search(r"\d", YEAR.sub(" ", reply)):
+    # A year can date a concept ("propuestos en 2017"); any other figure would be a count
+    # with nothing to cite.
+    if re.search(r"\d", DATED_YEAR.sub(" ", reply)):
         problems.append(Problem("numeros", "una cifra sin fuente"))
     if LINK.search(reply):
         problems.append(Problem("enlaces", "el texto trae un enlace"))

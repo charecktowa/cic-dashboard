@@ -124,7 +124,18 @@ class BrokenStore:
         raise sqlite3.OperationalError("database or disk is full")
 
 
-def test_a_broken_budget_store_closes_the_chat_without_raising() -> None:
-    budget = MonthlyBudget(BrokenStore(), month=lambda: "2026-12")
+class MissingFolder:
+    def spent(self, month: str) -> float:
+        raise NotADirectoryError("var")
+
+    def add_spend(self, month: str, usd: float) -> None:
+        raise PermissionError("read-only file system")
+
+
+@pytest.mark.parametrize("store", [BrokenStore(), MissingFolder()])
+def test_a_broken_budget_store_closes_the_chat_without_raising(
+    store: BrokenStore | MissingFolder,
+) -> None:
+    budget = MonthlyBudget(store, month=lambda: "2026-12")
     assert not budget.allows()
     budget.add(0.001)

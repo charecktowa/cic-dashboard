@@ -8,7 +8,6 @@ visitor without passing checks.py. Each turn leaves one telemetry row, without t
 
 import json
 import logging
-import sqlite3
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,7 +15,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from cic_dashboard.chat import checks, dictionary, policy, responses, tools
-from cic_dashboard.chat.limits import ChatLimit, ChatLimiter, MonthlyBudget, Slots
+from cic_dashboard.chat.limits import STORE_ERRORS, ChatLimit, ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord, logged_arguments
 from cic_dashboard.llm.dashscope import DashScopeError, Decision, ToolCall, ToolStep
 from cic_dashboard.llm.prices import Usage, cost
@@ -201,7 +200,7 @@ class ChatService:
         """Records the turn; a failed write is logged and the answer still goes out."""
         try:
             self.telemetry.record(record)
-        except sqlite3.Error:
+        except STORE_ERRORS:
             log.exception("chat turn not recorded")
 
     def limited_turn(
@@ -282,7 +281,10 @@ class ChatService:
             retry = self.tool_step(spend, [*conversation, tool_errors(run.errors)])
             again = retry.calls[: len(run.errors)]
             if again:
+                # A failure the retry did not redo is still unresolved.
+                unredone = run.errors[len(again) :]
                 run = self.run_tools(again, run)
+                run.errors += unredone
         record.tools = run.calls
         record.tools_ms = self.ms_since(start)
         rows = checks.numbered_rows(run.payloads)
@@ -324,9 +326,10 @@ class ChatService:
             )
         )
         catalog = {*self.roster(), *tools.METRICS}
+        keys = tools.argument_names()
         for call in calls:
             output = self.tools.run(call.name, call.arguments, first_row=run.next_row)
-            arguments = logged_arguments(call.arguments, catalog)
+            arguments = logged_arguments(call.arguments, catalog, keys.get(call.name, ()))
             run.calls.append({"name": call.name, "arguments": arguments})
             if "error" in output.payload:
                 run.errors.append(f"{call.name}: {output.payload['error']}")

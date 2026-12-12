@@ -1,8 +1,9 @@
 """The chat's SQLite file: one metrics row per turn (no text), reports, and the budget.
 
-- `turns` never holds what a visitor wrote or what the chat answered. A tool argument is kept
-  only when it is a catalog value (a researcher's name, a metric) or a number; any other text
-  may be the visitor's own words, so only its length is kept. Turns are deleted after
+- `turns` never holds what a visitor wrote or what the chat answered. Only the arguments a
+  tool defines are kept, each only when it is a catalog value (a researcher's name, a metric)
+  or a number; any other text may be the visitor's own words, so only its length is kept, and
+  an argument name the model made up is only counted. Turns are deleted after
   TURN_DAYS.
 - `reports` holds a question and its answer only when the visitor reports that answer, and
   each report is deleted after REPORT_DAYS (checked on every turn, so a report never outlives
@@ -91,10 +92,19 @@ class TurnRecord:
     error: str | None = None
 
 
-def logged_arguments(arguments: Mapping[str, Any], catalog: Container[str]) -> dict[str, Any]:
-    """A tool call's arguments for the log: texts in `catalog` as they are, numbers as they
-    are, and any other text (a search idea, a name the catalog lacks) only by its length."""
-    return {name: logged_value(value, catalog) for name, value in arguments.items()}
+def logged_arguments(
+    arguments: Mapping[str, Any], catalog: Container[str], keys: Container[str]
+) -> dict[str, Any]:
+    """A tool call's arguments for the log: of the tool's own `keys`, texts in `catalog` and
+    numbers as they are, and any other text (a search idea, a name the catalog lacks) only by
+    its length. Other argument names may be anything the model wrote: only their count."""
+    logged = {
+        name: logged_value(value, catalog) for name, value in arguments.items() if name in keys
+    }
+    unknown = sum(1 for name in arguments if name not in keys)
+    if unknown:
+        logged["argumentos_desconocidos"] = unknown
+    return logged
 
 
 def logged_value(value: Any, catalog: Container[str]) -> Any:
