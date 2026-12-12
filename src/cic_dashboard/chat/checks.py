@@ -54,6 +54,10 @@ ROLE_NOUNS_TEXT = (
     "ingeniera licenciado licenciada"
 )
 ROLE_NOUNS = frozenset(ROLE_NOUNS_TEXT.split())
+# The feminine forms are marked: with someone named in the paragraph, at any distance, they
+# say that person is a woman ("Gina … forma parte del laboratorio … como investigadora").
+# The masculine ones double as the generic and count only next to a name.
+FEMININE_ROLES = frozenset(w for w in ROLE_NOUNS if w.endswith("a"))
 # "es la más activa", "Gina Gallegos García, la más activa": a gendered article and a
 # superlative said of the person (after a verb like "es", or right after the name). In
 # "tiene el mejor resultado" the article goes with the noun, so it passes.
@@ -377,14 +381,17 @@ def fits(reading: Decimal, known: set[Decimal]) -> bool:
 def gender_problems(
     raw: str, words: Sequence[str], spots: Sequence[tuple[int, int]]
 ) -> list[Problem]:
-    """Titles, feminine plurals of roles and pronouns anywhere; near a name, singular role
-    nouns, "es (también) la más…", "Nombre, la más…", "Nombre, adscrito…" and age
+    """Titles, feminine plurals of roles and pronouns anywhere; feminine singular role nouns
+    anywhere in a paragraph that names someone; near a name, masculine singular role nouns,
+    "es (también) la más…", "Nombre, la más…", "Nombre, adscrito…" and age
     comparisons ("es mayor que…")."""
     problems = [Problem("genero", word) for word in dict.fromkeys(words) if word in GENDERED]
     problems += [
         Problem("genero", word)
         for word in dict.fromkeys(
-            w for i, w in enumerate(words) if w in ROLE_NOUNS and near(i, spots)
+            w
+            for i, w in enumerate(words)
+            if w in ROLE_NOUNS and (near(i, spots) or (w in FEMININE_ROLES and spots))
         )
     ]
     problems += [Problem("genero", pronoun) for pronoun in PRONOUN.findall(raw)]

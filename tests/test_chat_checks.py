@@ -181,6 +181,9 @@ def test_gendered_words_are_not_allowed(body: str) -> None:
         "El asesor Grigori Sidorov suma 1234 [1].",
         "Grigori Sidorov, investigador de Procesamiento de Lenguaje Natural, suma 1234 [1].",
         "Como asesora, Gina Gallegos García suma 87 [2].",
+        # Feminine forms are marked: past the word window they still say who is a woman.
+        "Gina Gallegos García forma parte del laboratorio de Ciberseguridad como "
+        "investigadora [2].",
     ],
 )
 def test_a_role_noun_said_of_a_named_person_is_gendered(body: str) -> None:

@@ -157,13 +157,14 @@ class Telemetry:
             db.execute(f"INSERT INTO turns ({columns}) VALUES ({marks})", row)  # noqa: S608  # nosec B608
             expire(db, row["ts"])
 
-    def feedback(self, session: str, turn: int, *, useful: bool) -> None:
-        """👍 or 👎 on an answer already recorded (its latest run, if it ran twice)."""
+    def feedback(self, session: str, turn: int, *, useful: bool | None) -> None:
+        """👍 or 👎 on an answer already recorded (its latest run, if it ran twice); None when
+        the visitor takes the thumb back."""
         with self.connection() as db:
             db.execute(
                 "UPDATE turns SET feedback = ? WHERE rowid = "
                 "(SELECT max(rowid) FROM turns WHERE session = ? AND turn = ?)",
-                (int(useful), session, turn),
+                (None if useful is None else int(useful), session, turn),
             )
 
     def report(self, session: str, turn: int, question: str, answer: str) -> None:

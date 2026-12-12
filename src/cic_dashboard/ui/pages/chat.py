@@ -163,11 +163,10 @@ def ask(question: str) -> None:
 
 
 def rate(session: str, exchange: Exchange) -> None:
+    # None when the visitor clicks the chosen thumb again: the rating is taken back.
     value = st.session_state.get(f"rate-{session}-{exchange.number}")
-    if value is None:
-        return
     try:
-        telemetry().feedback(session, exchange.number, useful=value == 1)
+        telemetry().feedback(session, exchange.number, useful=None if value is None else value == 1)
     except STORE_ERRORS:
         log.exception("chat feedback not recorded")
 

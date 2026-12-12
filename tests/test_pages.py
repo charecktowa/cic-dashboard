@@ -1854,6 +1854,14 @@ def test_a_thumbs_down_is_recorded_on_its_turn(chat_turns: ChatTurns) -> None:
     with sqlite3.connect(chat_db_path()) as db:
         found = db.execute("SELECT feedback FROM turns WHERE session = ?", (session,)).fetchall()
     assert found == [(0,)]
+    # Clicking it again clears the widget, and the stored rating with it.
+    thumbs = next(w for w in app.get("feedback") if w.key == f"rate-{session}-1")
+    assert isinstance(thumbs, Feedback)
+    thumbs.set_value(None).run()
+    assert not app.exception, app.exception
+    with sqlite3.connect(chat_db_path()) as db:
+        found = db.execute("SELECT feedback FROM turns WHERE session = ?", (session,)).fetchall()
+    assert found == [(None,)]
 
 
 @pytest.mark.usefixtures("tables")
