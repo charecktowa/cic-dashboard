@@ -141,6 +141,12 @@ Antes de aprobarlo:
   La app relee las tablas sin reiniciar.
 - **Si cambia `compose.yaml` o `deploy/deploy.sh`:** después de fusionar,
   `deploy/sync.sh --config`.
+- **Chat:** su telemetría, los reportes y el gasto del mes viven en el volumen `chat-var`
+  (`/app/var/chat.sqlite`), que sobrevive a los despliegues. Los totales, sin texto de nadie:
+
+  ```bash
+  ssh vps 'docker exec cic-dashboard python -m cic_dashboard.chat.stats --days 7'
+  ```
 - **Volver a una versión anterior:** con tu llave, no desde *Actions*. GitHub solo despliega
   la punta de `main`, aunque vuelvas a correr una ejecución vieja; regresar es una decisión
   tuya. Toma el digest del log de aquel despliegue (`→ Deploying …@sha256:…`) y córrelo:

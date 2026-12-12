@@ -256,7 +256,9 @@ def person_or_reply(query: str) -> str:
     if match.found is not None:
         return match.found
     raise Reply(
-        {"candidatos": list(match.candidates)} if match.candidates else {"encontrado": False}
+        {"candidatos": [{"nombre": name} for name in match.candidates]}
+        if match.candidates
+        else {"encontrado": False}
     )
 
 
@@ -266,7 +268,9 @@ def lab_or_reply(query: str) -> str:
     if match.found is not None:
         return match.found
     raise Reply(
-        {"candidatos": list(match.candidates)} if match.candidates else {"encontrado": False}
+        {"candidatos": [{"laboratorio": lab} for lab in match.candidates]}
+        if match.candidates
+        else {"encontrado": False}
     )
 
 

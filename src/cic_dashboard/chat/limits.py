@@ -1,0 +1,151 @@
+"""Limits on the chat: per conversation, per visitor, per day, at once, and a monthly budget.
+
+Like search/limits.py, the counters live in memory (one process serves every session) and
+reset with the container. The monthly budget does not: it is kept in SQLite (telemetry.py),
+because the account's $15 cap is shared with search and the chat must run out first.
+"""
+
+import datetime
+import logging
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from enum import StrEnum
+from typing import Protocol
+
+from cic_dashboard.search.limits import DAY, HOUR, drop_before
+
+MAX_MESSAGE_CHARS = 500
+PER_CONVERSATION = 20
+PER_VISITOR_PER_HOUR = 30
+PER_VISITOR_PER_DAY = 150
+GLOBAL_PER_DAY = 1500
+# A turn takes 3-5 s and holds little memory; the cap bounds what 512 MB must hold at once.
+CHATS_AT_ONCE = 4
+# How long a turn waits for a free slot before the visitor is told to try again.
+SLOT_WAIT_SECONDS = 20.0
+MONTHLY_BUDGET_USD = 8.0
+
+log = logging.getLogger("cic.chat.limits")
+
+
+class ChatLimit(StrEnum):
+    """Which limit a message reached. The values go to the log and to telemetry."""
+
+    LENGTH = "length"
+    CONVERSATION = "conversation"
+    VISITOR_HOUR = "visitor_hour"
+    VISITOR_DAY = "visitor_day"
+    DAY = "day"
+    BUDGET = "budget"
+    BUSY = "busy"
+
+
+class ChatLimiter:
+    """Sliding windows per visitor (hour and day) and for everyone (day), safe across
+    threads. A blocked message counts too: the gate call is cheap, but not free."""
+
+    def __init__(
+        self,
+        *,
+        per_visitor_per_hour: int = PER_VISITOR_PER_HOUR,
+        per_visitor_per_day: int = PER_VISITOR_PER_DAY,
+        global_per_day: int = GLOBAL_PER_DAY,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.per_visitor_per_hour = per_visitor_per_hour
+        self.per_visitor_per_day = per_visitor_per_day
+        self.global_per_day = global_per_day
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._messages: deque[float] = deque()
+        self._visitors: dict[str, deque[float]] = {}
+
+    def allow(self, visitor: str, *, message: str, earlier_turns: int) -> ChatLimit | None:
+        """Records the message if it fits every limit; otherwise the limit it reached.
+
+        `earlier_turns` is how many messages the visitor already sent in this conversation.
+        """
+        if len(message) > MAX_MESSAGE_CHARS:
+            return ChatLimit.LENGTH
+        if earlier_turns >= PER_CONVERSATION:
+            return ChatLimit.CONVERSATION
+        with self._lock:
+            now = self.clock()
+            drop_before(self._messages, now - DAY)
+            for times in self._visitors.values():
+                drop_before(times, now - DAY)
+            self._visitors = {key: times for key, times in self._visitors.items() if times}
+            mine = self._visitors.get(visitor, deque())
+            limit: ChatLimit | None = None
+            if len(self._messages) >= self.global_per_day:
+                limit = ChatLimit.DAY
+            elif len(mine) >= self.per_visitor_per_day:
+                limit = ChatLimit.VISITOR_DAY
+            elif sum(1 for t in mine if t > now - HOUR) >= self.per_visitor_per_hour:
+                limit = ChatLimit.VISITOR_HOUR
+            if limit:
+                log.warning("chat limit reached: %s", limit)
+                return limit
+            self._messages.append(now)
+            mine.append(now)
+            self._visitors[visitor] = mine
+            return None
+
+
+class Slots:
+    """At most CHATS_AT_ONCE turns run together; the rest wait up to SLOT_WAIT_SECONDS."""
+
+    def __init__(self, size: int = CHATS_AT_ONCE, wait: float = SLOT_WAIT_SECONDS) -> None:
+        self._semaphore = threading.BoundedSemaphore(size)
+        self.wait = wait
+
+    @contextmanager
+    def slot(self) -> Iterator[bool]:
+        """Yields True with a slot held, or False if none freed up in time."""
+        acquired = self._semaphore.acquire(timeout=self.wait)
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                self._semaphore.release()
+
+
+class BudgetStore(Protocol):
+    def spent(self, month: str) -> float: ...
+    def add_spend(self, month: str, usd: float) -> None: ...
+
+
+def this_month(now: datetime.datetime | None = None) -> str:
+    """The budget month, "2026-12", in UTC (the provider's billing months)."""
+    return (now or datetime.datetime.now(datetime.UTC)).strftime("%Y-%m")
+
+
+class MonthlyBudget:
+    """What the chat spent this month, kept in a store that survives restarts."""
+
+    def __init__(
+        self,
+        store: BudgetStore,
+        *,
+        limit_usd: float = MONTHLY_BUDGET_USD,
+        month: Callable[[], str] = this_month,
+    ) -> None:
+        self.store = store
+        self.limit_usd = limit_usd
+        self.month = month
+
+    def allows(self) -> bool:
+        """Whether another turn may start. A turn in progress may go slightly past the
+        limit; at about $0.001 a turn, four at once overshoot by a fraction of a cent."""
+        spent = self.store.spent(self.month())
+        if spent >= self.limit_usd:
+            log.warning("chat budget reached: %.4f USD", spent)
+            return False
+        return True
+
+    def add(self, usd: float) -> None:
+        if usd > 0:
+            self.store.add_spend(self.month(), usd)
