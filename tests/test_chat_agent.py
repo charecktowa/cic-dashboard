@@ -427,3 +427,19 @@ def test_a_database_path_through_a_file_does_not_break_a_turn(
     turn = chat.turn("s1", "v1", [], "hola")
     assert (turn.outcome, turn.reason) == (Outcome.LIMITED, "budget")
     assert client.calls == []
+
+
+def test_another_tool_in_the_retry_does_not_resolve_a_failure(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(
+        decision(),
+        [
+            step(("rank_people", {"metric": "simpatia"})),
+            step(("person_profile", {"name": "Fulano de Tal"})),
+        ],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
+    # The ranking never ran, so "nothing found" would be a claim it cannot make.
+    assert (turn.outcome, turn.fixed) == (Outcome.UNAVAILABLE, responses.UNAVAILABLE)

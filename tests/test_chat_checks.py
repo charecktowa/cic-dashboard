@@ -246,16 +246,18 @@ def test_real_trend_rows_ground_their_rounded_change(tables: dict[str, pl.DataFr
 
 def test_a_reply_without_tools_holds_no_catalog_fact() -> None:
     roster = ["Grigori Sidorov", "Gina Gallegos García"]
-    concept = "Los transformers, propuestos en 2017, usan mecanismos de atención."
+    concept = "Los transformers usan mecanismos de atención para procesar secuencias."
     assert checks.check_reply(concept, roster) == []
     for count in (
         "El CIC tiene 114 investigadores.",
         "El CIC tiene 2000 tesis.",
         "Hay más de 2000 tesis.",
         "Se publicaron 2017 artículos en 2017.",
+        "La cantidad aumentó en 2000 tesis.",
+        # A year as well: no rule tells a date from a count that looks like one.
+        "Los transformers, propuestos en 2017, usan atención.",
     ):
         assert [p.rule for p in checks.check_reply(count, roster)] == ["numeros"], count
-    assert checks.check_reply("Se usan desde 1998 y crecieron hacia 2020.", roster) == []
     assert [p.rule for p in checks.check_reply("Pregúntale a Sidorov.", roster)] == ["nombres"]
     assert [p.rule for p in checks.check_reply("Mira https://cic.ipn.mx", roster)] == ["enlaces"]
     assert [p.rule for p in checks.check_reply("palabra " * 151, roster)] == ["forma"]

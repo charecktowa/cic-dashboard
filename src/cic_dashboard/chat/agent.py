@@ -37,7 +37,7 @@ TOOL_INSTRUCTIONS = (
     "tesis, proyectos o publicaciones del CIC debes usar las herramientas; nunca inventes "
     "nombres ni cifras. Puedes llamar hasta tres herramientas a la vez. Para saludos, "
     "agradecimientos o explicaciones breves de conceptos de computación responde sin "
-    "herramientas, sin nombres de personas y sin cifras, en menos de "
+    "herramientas, sin nombres de personas y sin cifras ni años, en menos de "
     f"{REPLY_WORDS} palabras. No uses palabras con género para hablar de personas "
     "(investigador, asesor, profesor, director); di «personas» o «quien»."
 )
@@ -145,7 +145,9 @@ class ToolRun:
 
     payloads: list[dict[str, Any]] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
+    # (tool, what was wrong) for each failed call, and the tools that worked, in this run.
+    failures: list[tuple[str, str]] = field(default_factory=list)
+    succeeded: list[str] = field(default_factory=list)
     used: set[str] = field(default_factory=set)
     next_row: int = 1
 
@@ -275,21 +277,24 @@ class ChatService:
             record.tools_ms = self.ms_since(start)
             return self.reply(record, step.text)
         run = self.run_tools(calls)
-        if run.errors:
+        if run.failures:
             # Bad arguments go back to the tool model once, with what was wrong. Only the
             # failed calls are redone: at most MAX_TOOL_CALLS calls return data in a turn.
-            retry = self.tool_step(spend, [*conversation, tool_errors(run.errors)])
-            again = retry.calls[: len(run.errors)]
+            retry = self.tool_step(spend, [*conversation, tool_errors(run.failures)])
+            again = retry.calls[: len(run.failures)]
             if again:
-                # A failure the retry did not redo is still unresolved.
-                unredone = run.errors[len(again) :]
-                run = self.run_tools(again, run)
-                run.errors += unredone
+                retried = self.run_tools(again, run)
+                # A failure is resolved only if the retry got that same tool to work; another
+                # tool's rows do not complete it.
+                retried.failures += [
+                    failure for failure in run.failures if failure[0] not in retried.succeeded
+                ]
+                run = retried
         record.tools = run.calls
         record.tools_ms = self.ms_since(start)
         rows = checks.numbered_rows(run.payloads)
         record.rows = len(rows)
-        if not rows and run.errors:
+        if not rows and run.failures:
             # The lookup failed; "nothing found" would be a claim about the catalog.
             record.error = "tools"
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
@@ -332,8 +337,9 @@ class ChatService:
             arguments = logged_arguments(call.arguments, catalog, keys.get(call.name, ()))
             run.calls.append({"name": call.name, "arguments": arguments})
             if "error" in output.payload:
-                run.errors.append(f"{call.name}: {output.payload['error']}")
+                run.failures.append((call.name, str(output.payload["error"])))
                 continue
+            run.succeeded.append(call.name)
             run.payloads.append(output.payload)
             run.used.add(call.name)
             run.next_row = output.next_row
@@ -388,11 +394,11 @@ def recent(history: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
     ]
 
 
-def tool_errors(errors: Sequence[str]) -> dict[str, str]:
+def tool_errors(failures: Sequence[tuple[str, str]]) -> dict[str, str]:
     return {
         "role": "user",
         "content": "Estas llamadas fallaron: "
-        + "; ".join(errors)
+        + "; ".join(f"{name}: {error}" for name, error in failures)
         + ". Vuelve a llamar las herramientas con argumentos válidos.",
     }
 
