@@ -1740,7 +1740,7 @@ def test_an_example_question_is_asked(chat_turns: ChatTurns) -> None:
 
 
 @pytest.mark.usefixtures("tables")
-def test_a_report_keeps_the_question_and_answer(chat_turns: ChatTurns) -> None:
+def test_a_report_keeps_the_question_and_the_answer_as_shown(chat_turns: ChatTurns) -> None:
     app = ask_chat(open_page("pregunta"), "¿Quién trabaja en robots?")
     session = chat_turns.calls[0][0]
     next(b for b in app.button if str(b.key) == f"report-{session}-1").click().run()
@@ -1749,7 +1749,13 @@ def test_a_report_keeps_the_question_and_answer(chat_turns: ChatTurns) -> None:
         rows = db.execute(
             "SELECT question, answer FROM reports WHERE session = ?", (session,)
         ).fetchall()
-    assert rows == [("¿Quién trabaja en robots?", "Respuesta a ¿Quién trabaja en robots?")]
+    # With the citations and sources the page added: the reviewer sees what the visitor saw.
+    shown = (
+        "Respuesta a ¿Quién trabaja en robots? [1]\n\n"
+        "Fuentes: [1] Persona 1 · [2] Robótica (y más)\n\n"
+        "Una nota sobre el ranking."
+    )
+    assert rows == [("¿Quién trabaja en robots?", shown)]
     assert not any(str(b.key).startswith("report-") for b in app.button)
 
 
@@ -1780,6 +1786,8 @@ def test_without_a_key_the_chat_says_it_is_unavailable(monkeypatch: pytest.Monke
     app = ask_chat(open_page("pregunta"), "¿Quién trabaja en robots?")
     assert not app.exception, app.exception
     assert responses.UNAVAILABLE in markdown_text(app)
+    # No telemetry row was written, so there is nothing a rating could land on.
+    assert not app.get("feedback")
 
 
 @pytest.mark.usefixtures("tables")
@@ -1789,9 +1797,11 @@ def test_the_chat_searches_through_the_finder_limits(
     """search_works runs the finder's own search: paid, cached and counted the same way."""
     import streamlit as st
 
+    from cic_dashboard.chat.limits import ChatLimiter
     from cic_dashboard.llm.dashscope import DashScopeClient, ToolCall, ToolStep
     from cic_dashboard.llm.prices import Usage
     from cic_dashboard.search.limits import SearchLimiter
+    from cic_dashboard.ui.search import search_limiter
     from tests.test_chat_policy import decision
 
     idea = "visión por computadora con redes neuronales"
@@ -1810,14 +1820,25 @@ def test_the_chat_searches_through_the_finder_limits(
             Usage("qwen3.8-flash", 1500, 10),
         ),
     )
-    charged: list[str] = []
-    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append(client))
+    charged: list[tuple[SearchLimiter, str]] = []
+    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append((self, client)))
+    chat_visitors: list[str] = []
+    allow_chat = ChatLimiter.allow
+
+    def counted(self: ChatLimiter, visitor: str, **kwargs: Any) -> Any:
+        chat_visitors.append(visitor)
+        return allow_chat(self, visitor, **kwargs)
+
+    monkeypatch.setattr(ChatLimiter, "allow", counted)
     st.cache_data.clear()
     app = ask_chat(open_page("pregunta"), "¿Quién trabaja en visión por computadora?")
     assert not app.exception, app.exception
     assert responses.NOTHING_RELEVANT in markdown_text(app)
     assert any(call == f"embedding: {idea}" for call in semantic_finder)
-    assert len(charged) == 1
+    # One charge, on the finder's own limiter, under the key the chat's limiter counted.
+    [(counter, client)] = charged
+    assert counter is search_limiter()
+    assert chat_visitors == [client]
 
 
 @pytest.mark.usefixtures("tables")
@@ -1854,7 +1875,7 @@ def test_exchanges_with_a_fixed_text_never_reach_the_models(chat_turns: ChatTurn
 
 
 @pytest.mark.usefixtures("tables")
-@pytest.mark.parametrize("written", ["[1, 2]", "[1,2]", "[1] [2]"])
+@pytest.mark.parametrize("written", ["[1, 2]", "[1,2]", "[1] [2]", "[ 1 ] [2 ]", "[ 1, 2 ]"])
 def test_grouped_citations_are_not_repeated(chat_turns: ChatTurns, written: str) -> None:
     chat_turns.answers.append(
         Turn(
@@ -1867,6 +1888,6 @@ def test_grouped_citations_are_not_repeated(chat_turns: ChatTurns, written: str)
     )
     app = ask_chat(open_page("pregunta"), "¿Quién publica sobre robots?")
     assert not app.exception, app.exception
-    # Nothing appended: the paragraph ends where the model ended it.
+    # Nothing appended: the paragraph is exactly what the model wrote.
     body = f"Persona 1 y Persona 2 publican sobre robots {written}."
     assert md_escape(body) in [m.value for m in app.markdown]

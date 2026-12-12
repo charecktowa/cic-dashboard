@@ -1,7 +1,8 @@
 """El CIC en datos: a public dashboard for CIC students.
 
-It only reads data/*.parquet, written by cic-export. It connects to no database,
-and every chart is built from aggregated counts.
+It reads data/*.parquet, written by cic-export, and every chart is built from aggregated
+counts. The only thing it writes is the chat's SQLite file (var/chat.sqlite, CIC_CHAT_DB):
+usage metrics without text, the monthly spend, and the answers visitors report.
 
     uv run streamlit run src/cic_dashboard/app.py
 """

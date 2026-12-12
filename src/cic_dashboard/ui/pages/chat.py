@@ -19,7 +19,7 @@ import streamlit as st
 
 from cic_dashboard.chat import responses
 from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
-from cic_dashboard.chat.checks import Paragraph
+from cic_dashboard.chat.checks import CITATION, Paragraph
 from cic_dashboard.chat.limits import (
     MAX_MESSAGE_CHARS,
     STORE_ERRORS,
@@ -38,8 +38,9 @@ from cic_dashboard.ui.widgets import footer
 
 NOTICE = (
     "Tu pregunta pasa por un modelo de lenguaje (Qwen, en Alibaba Cloud). No guardamos el "
-    "texto de tus preguntas, solo métricas de uso. Las respuestas se basan en el catálogo del "
-    "CIC y pueden tener errores."
+    "texto de tus preguntas, solo métricas de uso, salvo que reportes una respuesta: entonces "
+    "guardamos esa pregunta y su respuesta para revisarlas. Las respuestas se basan en el "
+    "catálogo del CIC y pueden tener errores."
 )
 EXAMPLES = [
     "¿Quién trabaja en visión por computadora?",
@@ -49,10 +50,9 @@ EXAMPLES = [
 ]
 # Answers the visitor can report: the ones a model wrote. Fixed texts are ours.
 REPORTABLE = {Outcome.ANSWERED, Outcome.REPLIED}
-# Answers that can be rated: a limit is not an answer.
-RATED = set(Outcome) - {Outcome.LIMITED}
-# A citation the model wrote inline: [3], [4, 5], [4,5].
-CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# Answers that can be rated: a limit is not an answer, and neither is "no disponible" (without a
+# key the turn has no telemetry row for the rating to land on).
+RATED = set(Outcome) - {Outcome.LIMITED, Outcome.UNAVAILABLE}
 THANKS = "Gracias. Guardamos esta pregunta y su respuesta para revisarlas."
 
 log = logging.getLogger("cic.chat")
@@ -119,7 +119,8 @@ def new_conversation() -> None:
 
 
 def answer_text(turn: Turn) -> str:
-    """What the chat said, as plain text: for the models' history and for a report."""
+    """What the chat said, as plain text, for the models' history (a report keeps
+    shown_text(), with the citations and sources the page added)."""
     if turn.fixed is not None:
         return turn.fixed
     return "\n\n".join(p.text for p in turn.paragraphs)
@@ -172,8 +173,10 @@ def rate(session: str, exchange: Exchange) -> None:
 
 
 def report(session: str, exchange: Exchange) -> None:
+    if exchange.reported:
+        return
     try:
-        telemetry().report(session, exchange.number, exchange.question, answer_text(exchange.turn))
+        telemetry().report(session, exchange.number, exchange.question, shown_text(exchange.turn))
     except STORE_ERRORS:
         log.exception("chat report not recorded")
         st.toast("No se pudo guardar el reporte; inténtalo más tarde.", icon=":material/error:")
@@ -193,16 +196,32 @@ def source_line(source: Source) -> str:
 
 
 def inline_citations(text: str) -> set[int]:
-    """The row numbers a text already cites: [3], and grouped, [4, 5] or [4,5]."""
+    """The row numbers a text already cites, in any form the checks accept: [3], [ 3 ],
+    and grouped, [4, 5] or [4,5]."""
     return {int(n) for group in CITATION.findall(text) for n in re.findall(r"\d+", group)}
 
 
-def cited(paragraph: Paragraph) -> str:
-    """The paragraph, escaped, ending in the [n] of each row it cites that it does not
-    already mention: the model lists its sources apart, and rarely writes them inline."""
+def with_citations(paragraph: Paragraph) -> str:
+    """The paragraph ending in the [n] of each row it cites that it does not already
+    mention: the model lists its sources apart, and rarely writes them inline."""
     inline = inline_citations(paragraph.text)
     missing = [n for n in paragraph.sources if n not in inline]
-    return md_escape(" ".join([paragraph.text, *(f"[{n}]" for n in missing)]))
+    return " ".join([paragraph.text, *(f"[{n}]" for n in missing)])
+
+
+def cited(paragraph: Paragraph) -> str:
+    return md_escape(with_citations(paragraph))
+
+
+def shown_text(turn: Turn) -> str:
+    """The answer as the visitor saw it, in plain text: what a report keeps for review."""
+    if turn.fixed is not None:
+        return turn.fixed
+    lines = [with_citations(p) for p in turn.paragraphs]
+    if turn.sources:
+        lines.append("Fuentes: " + " · ".join(f"[{s.n}] {s.label}" for s in turn.sources))
+    lines.extend(turn.notes)
+    return "\n\n".join(lines)
 
 
 def draw_turn(turn: Turn) -> None:

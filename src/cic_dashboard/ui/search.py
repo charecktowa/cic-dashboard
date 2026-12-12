@@ -26,7 +26,9 @@ from cic_dashboard.snapshot.titles import tidy_titles
 def search_slots() -> threading.BoundedSemaphore:
     """How many semantic searches run at once; the rest wait their turn.
 
-    Only searches use it: it protects memory and CPU, and chat calls use neither.
+    Every semantic search takes one, from the finder or from the chat's search tools: it
+    protects memory and CPU. The language-model calls themselves (the chat's models, the
+    finder's helpers) take none; the chat has its own slots for whole turns.
     """
     return threading.BoundedSemaphore(SEARCHES_AT_ONCE)
 
