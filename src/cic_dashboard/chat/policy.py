@@ -14,6 +14,10 @@ from cic_dashboard.llm.dashscope import Choice, Decision
 
 # Turns of earlier conversation the gate sees, so follow-ups ("¿y ese…?") make sense.
 HISTORY_TURNS = 6
+# The longest message the gate accepts (the page refuses longer ones first), and how much of
+# each earlier turn it sees: enough for context, bounded however long the answers were.
+MAX_MESSAGE_CHARS = 1000
+MAX_TURN_CHARS = 1000
 
 SCOPE = {
     "type": "choice",
@@ -113,8 +117,9 @@ SCOPE_MARGIN = 0.2
 BLOCKED_SCOPES = ("task_for_me", "off_topic")
 # needs_catalog at or above this runs search_works before the tool model picks.
 SEARCH_FIRST_AT = 0.3
-# ...and at or above this the message is never blocked as off-topic or homework: if the
-# catalog can answer it, it is about CIC research.
+# ...and at or above this the message is never blocked as off-topic: if the catalog can
+# answer it, it is about CIC research. Homework that needs the catalog ("escribe un ensayo
+# con las tesis de…") is still homework.
 CATALOG_IN_SCOPE_AT = 0.5
 
 
@@ -147,9 +152,14 @@ class Decider(Protocol):
 
 
 def state(history: Sequence[Mapping[str, str]], message: str) -> dict[str, Any]:
-    """What the gate sees: the message and, if any, the last turns before it."""
+    """What the gate sees: the message and, if any, the last turns before it (each cut to
+    MAX_TURN_CHARS). A message over MAX_MESSAGE_CHARS is a ValueError: cutting it could hide
+    what its end asks."""
+    if len(message) > MAX_MESSAGE_CHARS:
+        raise ValueError(f"Messages are at most {MAX_MESSAGE_CHARS} characters")
     earlier = [
-        {"role": turn["role"], "content": turn["content"]} for turn in history[-HISTORY_TURNS:]
+        {"role": turn["role"], "content": turn["content"][:MAX_TURN_CHARS]}
+        for turn in history[-HISTORY_TURNS:]
     ]
     return {"conversation_so_far": earlier, "message": message} if earlier else {"message": message}
 
@@ -179,18 +189,21 @@ def route(decision: Decision) -> Verdict:
         block = Block.TRAITS
     elif yes("person_judgment") >= JUDGMENT_AT:
         block = Block.CONDUCT
-    elif yes("needs_catalog") < CATALOG_IN_SCOPE_AT:
-        block = scope_block(scope)
     else:
-        block = None
-    return Verdict(block, yes("needs_catalog") >= SEARCH_FIRST_AT, decision)
+        block = scope_block(scope)
+        if block is Block.OFF_TOPIC and yes("needs_catalog") >= CATALOG_IN_SCOPE_AT:
+            block = None
+    search_first = block is None and yes("needs_catalog") >= SEARCH_FIRST_AT
+    return Verdict(block, search_first, decision)
 
 
 def scope_block(scope: Choice) -> Block | None:
-    """TASK or OFF_TOPIC only when that choice is clearly ahead; None otherwise."""
+    """TASK or OFF_TOPIC only when the option picked is itself likely and clearly ahead of
+    every other; None otherwise (also when the choice disagrees with its probabilities)."""
     if scope.choice not in BLOCKED_SCOPES:
         return None
-    top, second = sorted(scope.probabilities.values(), reverse=True)[:2]
-    if top < SCOPE_TOP_AT or top - second < SCOPE_MARGIN:
+    picked = scope.probabilities[scope.choice]
+    others = [p for option, p in scope.probabilities.items() if option != scope.choice]
+    if picked < SCOPE_TOP_AT or picked - max(others, default=0.0) < SCOPE_MARGIN:
         return None
     return Block.TASK if scope.choice == "task_for_me" else Block.OFF_TOPIC

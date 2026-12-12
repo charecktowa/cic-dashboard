@@ -28,6 +28,7 @@ ROWS: dict[int, dict[str, Any]] = {
         "cambio_puntos": -3.27,
     },
     4: {"n": 4, "nombre": "María Elena Cruz Meza", "openalex_h_index": 12.5},
+    5: {"n": 5, "termino": "mujer", "cambio_puntos": 1.2},
 }
 
 
@@ -59,6 +60,9 @@ def test_a_grounded_answer_passes() -> None:
         {"bloques": [{"texto": " ", "fuentes": [1]}], "sin_resultados": False},
         {"bloques": [{"texto": "x", "fuentes": ["1"]}], "sin_resultados": False},
         {"bloques": [{"texto": "x", "fuentes": [True]}], "sin_resultados": False},
+        {"bloques": [{"texto": "x", "fuentes": [1, 1]}], "sin_resultados": False},
+        # Without results there is nothing to say: code shows the fixed text.
+        {"bloques": [{"texto": "No hay nada.", "fuentes": []}], "sin_resultados": True},
     ],
 )
 def test_a_malformed_answer_is_one_shape_problem(bad: dict[str, Any]) -> None:
@@ -72,9 +76,17 @@ def test_sources_must_exist_and_back_every_paragraph() -> None:
     assert rules(("Grigori Sidorov [1, 2].", [1])) == ["fuentes"]
 
 
-def test_no_results_may_go_without_sources_but_not_without_grounding() -> None:
-    assert rules(("No encontré trabajos sobre ese tema.", []), no_results=True) == []
-    assert rules(("Quizá Grigori Sidorov.", []), no_results=True) == ["nombres"]
+def test_an_answer_without_results_has_no_text_of_its_own() -> None:
+    assert checks.check({"bloques": [], "sin_resultados": True}, ROWS, ROSTER) == []
+    # The model's flag never waives sources for text it did write.
+    assert rules(("Hay trabajos sobre el tema.", [])) == ["fuentes"]
+
+
+def test_rows_numbered_twice_are_a_bug_not_evidence() -> None:
+    first = {"ranking": [{"n": 1, "nombre": "Grigori Sidorov"}]}
+    again = {"ranking": [{"n": 1, "nombre": "Gina Gallegos García"}]}
+    with pytest.raises(ValueError, match="numbered twice"):
+        checks.numbered_rows([first, again])
 
 
 def test_names_must_be_in_the_rows_the_paragraph_cites() -> None:
@@ -101,8 +113,14 @@ def test_name_particles_are_not_names() -> None:
         ("Cambió 3.3 puntos [3].", True),
         ("Cambió 3,3 puntos [3].", True),
         ("Cambió 3.4 puntos [3].", False),
-        ("Hay 3 resultados [1, 2, 3].", True),
-        ("Hay 4 resultados [1, 2, 3].", False),
+        # A sign in the text must match the row's; "+3.3" reverses the trend.
+        ("Cambió +3.3 puntos [3].", False),
+        ("Cambió -3.3 puntos [3].", True),
+        # A separator goes only where it groups thousands: 12.5 is not 1234's neighbor 125.
+        ("Sidorov suma 12.34 [1].", False),
+        # No allowance for counts the rows do not hold.
+        ("Hay 3 resultados [1, 2, 3].", False),
+        ("Sidorov suma 1 publicación [1].", False),
     ],
 )
 def test_numbers_must_come_from_the_cited_rows(body: str, ok: bool) -> None:
@@ -114,6 +132,10 @@ def test_a_number_from_another_row_is_not_grounded() -> None:
     assert rules(("Gina Gallegos García suma 1234 [2].", [2])) == ["numeros"]
 
 
+def test_absurd_precision_is_a_problem_not_a_crash() -> None:
+    assert rules(("Sidorov suma 2." + "1" * 40 + " [1].", [1])) == ["numeros"]
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -121,6 +143,7 @@ def test_a_number_from_another_row_is_not_grounded() -> None:
         "Ver www.cic.ipn.mx [1].",
         "Su [perfil](/perfil) [1].",
         "Consulta cic.ipn.mx [1].",
+        "Consulta perfil.example.co [1].",
     ],
 )
 def test_links_come_only_from_code(body: str) -> None:
@@ -136,6 +159,7 @@ def test_links_come_only_from_code(body: str) -> None:
         "Hay asesoras en Ciberseguridad [2].",
         # From a real qwen4 answer on 2026-12-10.
         "Gina Gallegos García es la más activa en estos resultados [2].",
+        "Gina Gallegos García, la más activa, suma 87 [2].",
     ],
 )
 def test_gendered_words_are_not_allowed(body: str) -> None:
@@ -146,6 +170,7 @@ def test_generic_plurals_and_superlatives_about_numbers_pass() -> None:
     assert rules(("Los investigadores de Ciberseguridad suman 87 [2].", [2])) == []
     assert rules(("Gina Gallegos García tiene el mayor número: 87 [2].", [2])) == []
     assert rules(("El laboratorio con más trabajos es Ciberseguridad [2].", [2])) == []
+    assert rules(("Gina Gallegos García tiene el mejor resultado: 87 [2].", [2])) == []
 
 
 @pytest.mark.parametrize(
@@ -154,10 +179,20 @@ def test_generic_plurals_and_superlatives_about_numbers_pass() -> None:
         "Gina Gallegos García, mujer destacada de Ciberseguridad [2].",
         "Grigori Sidorov y Gina Gallegos García, ambos extranjeros [1, 2].",
         "Grigori Sidorov, de origen ruso, suma 1234 [1, 2].",
+        "Grigori Sidorov y Gina Gallegos García son bisexuales [1, 2].",
+        # A surname alone is still a person.
+        "Sidorov es gay [1, 2].",
+        # An age comparison.
+        "Grigori Sidorov es mayor que Gina Gallegos García [1, 2].",
     ],
 )
 def test_trait_words_next_to_names_are_not_allowed(body: str) -> None:
     assert "rasgos" in rules((body, [1, 2]))
+
+
+def test_a_trait_word_in_another_cited_row_does_not_excuse_it() -> None:
+    # Row 5 is a trend for the term "mujer": that is no source for saying it of a person.
+    assert "rasgos" in rules(("Gina Gallegos García es mujer [2, 5].", [2, 5]))
 
 
 def test_research_topics_about_traits_pass() -> None:
@@ -176,3 +211,16 @@ def test_real_tool_rows_ground_an_answer(tables: dict[str, pl.DataFrame]) -> Non
     body = f"{first['nombre']} encabeza la métrica {first['metrica']} con {first['valor']} [1]."
     roster = tables["people"]["person"].to_list()
     assert checks.check(answer((body, [1])), rows, roster) == []
+
+
+def test_real_trend_rows_ground_their_rounded_change(tables: dict[str, pl.DataFrame]) -> None:
+    payload = ChatTools(semantic_results).run("topic_trends", {"years": 3}).payload
+    rows = checks.numbered_rows([payload])
+    row = next(r for r in rows.values() if r.get("cambio_puntos"))
+    change = row["cambio_puntos"]
+    cite = row["n"]
+    body = f"El término {row['termino']} cambió {change} puntos [{cite}]."
+    assert checks.check(answer((body, [cite])), rows, []) == []
+    # A decimal the tool did not report is made up, even if it rounds to the reported one.
+    made_up = f"El término {row['termino']} cambió {change}7 puntos [{cite}]."
+    assert [p.rule for p in checks.check(answer((made_up, [cite])), rows, [])] == ["numeros"]

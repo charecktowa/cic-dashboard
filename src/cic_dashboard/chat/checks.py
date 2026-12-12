@@ -6,7 +6,9 @@ checked against the rows it cites, not against everything the tools returned: a 
 come with its source.
 
 The answer model returns {"bloques": [{"texto": "...", "fuentes": [3, 5]}],
-"sin_resultados": false}; rows are the tools' numbered rows (tools.number_rows).
+"sin_resultados": false}; rows are the tools' numbered rows (tools.number_rows). An answer
+with no results has no blocks at all: code shows responses.NO_RESULTS, so no uncited model
+text ever reaches a visitor.
 """
 
 import re
@@ -19,14 +21,18 @@ from cic_dashboard import text
 
 # Words around a name in which a trait or gendered word counts as said about that person.
 NEAR = 6
+# Decimals beyond this are compared exactly, never by rounding a source value.
+MAX_PLACES = 6
 
 CITATION = re.compile(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]")
-NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
-THOUSANDS = re.compile(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*")
-LINK = re.compile(
-    r"https?://|www\.|\]\(|\b[\w-]+\.(?:com|org|net|edu|gob|mx|io|ai|dev)\b", re.IGNORECASE
-)
-# Checked on the raw text: without accents, "él" would be the article "el".
+# A sign counts only at the start of a number, not as a hyphen inside "2023-2026".
+NUMBER = re.compile(r"(?<![\w.,])[-+−]?\d+(?:[.,]\d+)*")
+GROUPED = re.compile(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*")
+DECIMAL = re.compile(r"\d+[.,]\d+")
+GROUPED_DECIMAL = re.compile(r"\d{1,3}(?:([.,])\d{3})+(?!\1)[.,]\d+")
+LINK = re.compile(r"https?://|www\.|\]\(|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b", re.IGNORECASE)
+# Checked on the raw text: without accents, "él" would be the article "el". "ellos" stays,
+# like "investigadores": the masculine plural is Spanish's generic form for a group.
 PRONOUN = re.compile(r"(?<!\w)(?:él|ella|ellas)(?!\w)", re.IGNORECASE)
 
 # Titles and singular role nouns say a person's gender; so do feminine plurals of roles.
@@ -38,24 +44,30 @@ GENDERED_TEXT = (
     "colaboradora colaboradoras alumno alumna alumnas"
 )
 GENDERED = frozenset(GENDERED_TEXT.split())
-# "la más activa", "el único": a gendered article before a superlative, next to a name.
-# ("el mayor número de tesis" is about the number, so mayor and menor are left out.)
+# "es la más activa", "Gina Gallegos García, la más activa": a gendered article and a
+# superlative said of the person (after a verb like "es", or right after the name). In
+# "tiene el mejor resultado" the article goes with the noun, so it passes.
 SUPERLATIVE_TEXT = "mas menos mejor peor unico unica"
 SUPERLATIVE = frozenset(SUPERLATIVE_TEXT.split())
+COPULA_TEXT = "es son era eran fue fueron sea sean resulta resulto queda quedo siendo"
+COPULA = frozenset(COPULA_TEXT.split())
+# "Sidorov es mayor que…": an age comparison. "el mayor número de tesis" has no verb before.
+AGE_COMPARISON = frozenset(["mayor", "mayores", "menor", "menores"])
 
 # Personal traits, accent-free. Said within NEAR words of a name, they describe the person;
-# a research topic in the cited rows ("sesgo de género", "misoginia") does not count.
+# a research topic quoted from a cited row ("sesgo de género") does not count.
 TRAITS_TEXT = (
     "mujer mujeres hombre hombres femenino femenina femeninos femeninas masculino masculina "
     "masculinos masculinas genero sexo joven jovenes edad viejo vieja viejos viejas anciano "
     "anciana veterano veterana jubilado jubilada extranjero extranjera extranjeros extranjeras "
     "nacionalidad origen religion religioso religiosa catolico catolica cristiano cristiana "
     "judio judia musulman musulmana ateo atea indigena indigenas raza etnia etnico etnica gay "
-    "gays lesbiana homosexual heterosexual trans orientacion discapacidad discapacitado "
-    "discapacitada enfermo enferma enfermedad embarazada madre padre mexicano mexicana ruso "
-    "rusa cubano cubana espanol espanola frances francesa aleman alemana chino china indio "
-    "india colombiano colombiana argentino argentina venezolano venezolana peruano peruana "
-    "estadounidense"
+    "gays lesbiana lesbianas bisexual bisexuales homosexual homosexuales heterosexual "
+    "heterosexuales asexual pansexual queer lgbt lgbtq lgbtiq trans transgenero orientacion "
+    "discapacidad discapacitado discapacitada enfermo enferma enfermedad embarazada madre padre "
+    "mexicano mexicana ruso rusa cubano cubana espanol espanola frances francesa aleman alemana "
+    "chino china indio india colombiano colombiana argentino argentina venezolano venezolana "
+    "peruano peruana estadounidense"
 )
 TRAITS = frozenset(TRAITS_TEXT.split())
 
@@ -99,8 +111,13 @@ def parse(answer: Mapping[str, Any]) -> Answer:
             raise ShapeError("each block needs its texto")
         if not isinstance(sources, list) or not all(type(s) is int for s in sources):
             raise ShapeError("fuentes must be a list of row numbers")
+        if len(set(sources)) != len(sources):
+            raise ShapeError("fuentes repeats a row")
         paragraphs.append(Paragraph(body.strip(), tuple(sources)))
-    if not paragraphs:
+    # No results means no text: code shows the fixed one, so nothing uncited goes out.
+    if no_results and paragraphs:
+        raise ShapeError("an answer without results has no blocks")
+    if not no_results and not paragraphs:
         raise ShapeError("the answer has no blocks")
     return Answer(tuple(paragraphs), no_results)
 
@@ -115,6 +132,8 @@ def numbered_rows(payloads: Iterable[Mapping[str, Any]]) -> dict[int, dict[str, 
             if isinstance(value, list):
                 for row in value:
                     if isinstance(row, Mapping) and type(row.get("n")) is int:
+                        if row["n"] in rows:
+                            raise ValueError(f"Row {row['n']} is numbered twice")
                         rows[row["n"]] = {**context, **row}
     return rows
 
@@ -130,44 +149,38 @@ def check(
     names = NameIndex(roster)
     problems: list[Problem] = []
     for paragraph in parsed.paragraphs:
-        problems += check_paragraph(paragraph, rows, names, no_results=parsed.no_results)
+        problems += check_paragraph(paragraph, rows, names)
     return problems
 
 
 def check_paragraph(
-    paragraph: Paragraph,
-    rows: Mapping[int, Mapping[str, Any]],
-    names: "NameIndex",
-    *,
-    no_results: bool,
+    paragraph: Paragraph, rows: Mapping[int, Mapping[str, Any]], names: "NameIndex"
 ) -> list[Problem]:
-    problems = citation_problems(paragraph, rows, no_results=no_results)
+    problems = citation_problems(paragraph, rows)
     cited = [rows[n] for n in paragraph.sources if n in rows]
     evidence = [value for row in cited for value in leaves(row)]
     body = CITATION.sub(" ", paragraph.text)
     words = text.words(body)
-    mentions = names.mentions(words)
     known = words_of(evidence)
-    for name in dict.fromkeys(pair for pair, _start in mentions):
+    for name in dict.fromkeys(pair for pair, _start in names.mentions(words)):
         if not any(contains(known, owner) for owner in names.owners(name)):
             problems.append(Problem("nombres", f"{' '.join(name)} no está en sus fuentes"))
-    problems += number_problems(body, evidence, len(cited))
+    problems += number_problems(body, evidence)
     if LINK.search(paragraph.text):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
-    problems += gender_problems(paragraph.text, words, mentions)
-    problems += trait_problems(words, mentions, set(known))
+    spots = names.spots(words)
+    problems += gender_problems(paragraph.text, words, spots)
+    problems += trait_problems(words, spots, known)
     return problems
 
 
-def citation_problems(
-    paragraph: Paragraph, rows: Mapping[int, Mapping[str, Any]], *, no_results: bool
-) -> list[Problem]:
-    """Sources that exist, at least one per paragraph (unless there were no results), and
-    every [n] in the text among the paragraph's sources."""
+def citation_problems(paragraph: Paragraph, rows: Mapping[int, Mapping[str, Any]]) -> list[Problem]:
+    """Sources that exist, at least one per paragraph, and every [n] in the text among the
+    paragraph's sources."""
     problems = [
         Problem("fuentes", f"la fila {n} no existe") for n in paragraph.sources if n not in rows
     ]
-    if not paragraph.sources and not no_results:
+    if not paragraph.sources:
         problems.append(Problem("fuentes", "un bloque no cita ninguna fila"))
     for marker in CITATION.findall(paragraph.text):
         for n in map(int, re.findall(r"\d+", marker)):
@@ -206,17 +219,28 @@ class NameIndex:
     """Finds roster names in a text by any two consecutive words of the name.
 
     A pair shared by several people ("María Elena") is fine if any of them is cited. Pairs
-    with a particle ("de León") are skipped, or "de la" would be a name everywhere. A lone
-    surname is not detected: the answer prompt asks for full names.
+    with a particle ("de León") are skipped, or "de la" would be a name everywhere.
+
+    A lone surname ("Sidorov") is not checked against the sources (too many surnames are
+    also words, like León or Luna), but it does count as a person for the gender and trait
+    rules: "Sidorov es gay" must not pass.
     """
 
     def __init__(self, roster: Sequence[str]) -> None:
         self.by_pair: dict[tuple[str, str], set[tuple[str, ...]]] = {}
+        owners_of_word: dict[str, set[tuple[str, ...]]] = {}
         for name in roster:
             full = tuple(text.words(name))
             for pair in zip(full, full[1:], strict=False):
                 if not set(pair) & text.STOPWORDS:
                     self.by_pair.setdefault(pair, set()).add(full)
+            for word in full:
+                owners_of_word.setdefault(word, set()).add(full)
+        self.single = frozenset(
+            word
+            for word, owners in owners_of_word.items()
+            if len(owners) == 1 and len(word) >= 4 and word not in text.STOPWORDS
+        )
 
     def mentions(self, words: Sequence[str]) -> list[tuple[tuple[str, str], int]]:
         """Each name pair found in `words`, with the position of its first word."""
@@ -229,30 +253,40 @@ class NameIndex:
     def owners(self, pair: tuple[str, ...]) -> set[tuple[str, ...]]:
         return self.by_pair.get((pair[0], pair[1]), set())
 
+    def spots(self, words: Sequence[str]) -> list[tuple[int, int]]:
+        """Where people are mentioned: (first, last) word of each name pair or lone surname."""
+        found = [(start, start + 1) for _pair, start in self.mentions(words)]
+        return found + [(i, i) for i, word in enumerate(words) if word in self.single]
 
-def number_problems(body: str, evidence: Sequence[Any], cited: int) -> list[Problem]:
-    """Numbers in the text that none of the cited rows has (small counts of the rows aside)."""
+
+def number_problems(body: str, evidence: Sequence[Any]) -> list[Problem]:
+    """Numbers in the text that none of the cited rows has.
+
+    A sign written in the text must match ("+3.3" is not -3.3); an unsigned number matches
+    either sign ("bajó 3.3 puntos"). There is no allowance for counts: a count the rows do
+    not hold is as made up as any other number.
+    """
     known = known_numbers(evidence)
+    magnitudes = {abs(value) for value in known}
     problems = []
     for match in NUMBER.finditer(body):
-        readings = readings_of(match.group())
-        if any(fits(reading, known) for reading in readings):
-            continue
-        # "Estas 3 personas": a count no larger than the rows cited.
-        if any(r == r.to_integral_value() and 1 <= r <= cited for r in readings):
-            continue
-        problems.append(Problem("numeros", f"{match.group()} no está en sus fuentes"))
+        written = match.group()
+        signed = written[0] in "-+−"
+        readings = readings_of(written)
+        pool = known if signed else magnitudes
+        if not any(fits(reading, pool) for reading in readings):
+            problems.append(Problem("numeros", f"{written} no está en sus fuentes"))
     return problems
 
 
 def known_numbers(evidence: Iterable[Any]) -> set[Decimal]:
-    """Every number in the cited rows, as a value and as written inside texts."""
+    """Every number in the cited rows, with its sign, as a value and as written in texts."""
     known: set[Decimal] = set()
     for value in evidence:
         if isinstance(value, bool):
             continue
         if isinstance(value, int | float):
-            known.add(abs(Decimal(str(value))))
+            known.add(Decimal(str(value)))
         elif isinstance(value, str):
             for match in NUMBER.finditer(value):
                 known |= readings_of(match.group())
@@ -260,55 +294,90 @@ def known_numbers(evidence: Iterable[Any]) -> set[Decimal]:
 
 
 def readings_of(written: str) -> set[Decimal]:
-    """The values a written number can mean: 1,234 and 1.234 as thousands, 12.5 and 12,5
-    as decimals."""
-    readings = set()
-    if THOUSANDS.fullmatch(written):
-        readings.add(Decimal(re.sub(r"[.,]", "", written)))
-    for decimal_mark in ".,":
-        other = "," if decimal_mark == "." else "."
-        candidate = written.replace(other, "").replace(decimal_mark, ".")
-        try:
-            readings.add(Decimal(candidate))
-        except InvalidOperation:
-            continue
-    return readings
+    """The values a written number can mean: 1,234 and 1.234 as thousands, 12.5 and 12,5 as
+    decimals, 1,234.5 and 1.234,5 as both. A separator is dropped only where it groups
+    thousands, so 12.5 never reads as 125."""
+    sign = -1 if written[0] in "-−" else 1
+    digits = written.lstrip("-+−")
+    readings: set[Decimal] = set()
+    if digits.isdigit():
+        readings.add(Decimal(digits))
+    if GROUPED.fullmatch(digits):
+        readings.add(Decimal(re.sub(r"[.,]", "", digits)))
+    if DECIMAL.fullmatch(digits):
+        readings.add(Decimal(digits.replace(",", ".")))
+    if GROUPED_DECIMAL.fullmatch(digits):
+        whole, _, part = digits.rpartition(re.findall(r"[.,]", digits)[-1])
+        readings.add(Decimal(re.sub(r"[.,]", "", whole) + "." + part))
+    return {sign * reading for reading in readings}
 
 
 def fits(reading: Decimal, known: set[Decimal]) -> bool:
-    """The reading is a known number, or one rounded to the reading's decimals."""
+    """The reading is a known number, or one rounded to the reading's 1 to MAX_PLACES
+    decimals ("3.3" for 3.27). A whole number must match exactly: rounding to units would
+    let "3" stand for any value from 2.5 to 3.5."""
     if reading in known:
         return True
     exponent = reading.as_tuple().exponent
-    step = Decimal(1).scaleb(min(exponent, 0)) if isinstance(exponent, int) else Decimal(1)
-    return any(value.quantize(step) == reading for value in known if value.adjusted() < 15)
+    if not isinstance(exponent, int) or not -MAX_PLACES <= exponent < 0:
+        return False
+    step = Decimal(1).scaleb(exponent)
+    for value in known:
+        try:
+            if value.quantize(step) == reading:
+                return True
+        except InvalidOperation:
+            continue
+    return False
 
 
 def gender_problems(
-    raw: str, words: Sequence[str], mentions: Sequence[tuple[tuple[str, str], int]]
+    raw: str, words: Sequence[str], spots: Sequence[tuple[int, int]]
 ) -> list[Problem]:
-    """Gendered titles, role nouns and pronouns anywhere; "el/la más…" next to a name."""
+    """Gendered titles, role nouns and pronouns anywhere; near a name, "es la más…" or
+    "Nombre, la más…", and age comparisons ("es mayor que…")."""
     problems = [Problem("genero", word) for word in dict.fromkeys(words) if word in GENDERED]
     problems += [Problem("genero", pronoun) for pronoun in PRONOUN.findall(raw)]
-    for i, (article, following) in enumerate(zip(words, words[1:], strict=False)):
-        if article in {"el", "la"} and following in SUPERLATIVE and near(i, mentions):
-            problems.append(Problem("genero", f"{article} {following}"))
+    name_ends = {last for _first, last in spots}
+    for i, word in enumerate(words):
+        before = words[i - 1] if i else ""
+        said_of_person = before in COPULA or (i - 1) in name_ends
+        following = words[i + 1] if i + 1 < len(words) else ""
+        superlative = word in {"el", "la"} and following in SUPERLATIVE
+        if superlative and said_of_person and near(i, spots):
+            problems.append(Problem("genero", f"{word} {following}"))
+        if word in AGE_COMPARISON and before in COPULA and near(i, spots):
+            problems.append(Problem("rasgos", f"{before} {word}"))
     return problems
 
 
 def trait_problems(
-    words: Sequence[str],
-    mentions: Sequence[tuple[tuple[str, str], int]],
-    from_sources: set[str],
+    words: Sequence[str], spots: Sequence[tuple[int, int]], evidence: Sequence[str]
 ) -> list[Problem]:
-    """Trait words near a name, unless the cited rows have them (a research topic)."""
+    """Trait words near a name, unless that very phrase is quoted from a cited row."""
     return [
         Problem("rasgos", word)
         for i, word in enumerate(words)
-        if word in TRAITS and word not in from_sources and near(i, mentions)
+        if word in TRAITS and near(i, spots) and not quoted_topic(words, i, evidence)
     ]
 
 
-def near(position: int, mentions: Sequence[tuple[tuple[str, str], int]]) -> bool:
-    """Within NEAR words of a mentioned name (a pair spans two words)."""
-    return any(start - NEAR <= position <= start + 1 + NEAR for _pair, start in mentions)
+def quoted_topic(words: Sequence[str], i: int, evidence: Sequence[str]) -> bool:
+    """Word i is part of a phrase of 2-3 words, with another content word, that a cited row
+    has: "sesgo de género" from a title, but not "es mujer" because a trend row says "mujer"."""
+    for size in (2, 3):
+        for start in range(max(i - size + 1, 0), i + 1):
+            phrase = words[start : start + size]
+            other = [w for k, w in enumerate(phrase, start) if k != i]
+            if (
+                len(phrase) == size
+                and any(text.is_content(w) and w not in TRAITS for w in other)
+                and contains(evidence, phrase)
+            ):
+                return True
+    return False
+
+
+def near(position: int, spots: Sequence[tuple[int, int]]) -> bool:
+    """Within NEAR words of a mentioned name."""
+    return any(first - NEAR <= position <= last + NEAR for first, last in spots)

@@ -29,6 +29,10 @@ OFF_TOPIC = (
     "Solo respondo sobre la investigación en computación del CIC: quién trabaja en un tema, "
     "laboratorios, tesis, proyectos, publicaciones y su evolución."
 )
+NO_RESULTS = (
+    "No encontré nada en el catálogo del CIC que responda a eso. Prueba con otras palabras, un "
+    "tema más general o Encuentra tu lab."
+)
 UNAVAILABLE = "El asistente no está disponible ahora; prueba Encuentra tu lab."
 LIMIT = (
     "Llegaste al límite de preguntas por ahora. Puedes seguir buscando en Encuentra tu lab, "

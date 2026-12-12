@@ -94,6 +94,36 @@ def test_a_narrow_lead_over_research_passes() -> None:
     assert policy.scope_block(scope) is None
 
 
+def test_the_block_uses_the_picked_option_s_own_probability() -> None:
+    # A choice that disagrees with its probabilities is no reason to block.
+    scope = Choice(
+        "off_topic",
+        {"cic_research": 0.65, "off_topic": 0.30, "cs_context": 0.03, "task_for_me": 0.02},
+    )
+    assert policy.scope_block(scope) is None
+
+
+def test_homework_that_needs_the_catalog_is_still_homework() -> None:
+    verdict = policy.route(decision("task_for_me", 0.9, needs_catalog=0.9))
+    assert verdict.block is Block.TASK
+
+
+def test_a_blocked_message_never_asks_for_a_search() -> None:
+    verdict = policy.route(decision(person_judgment=0.9, needs_catalog=0.9))
+    assert verdict.block is Block.CONDUCT
+    assert not verdict.search_first
+
+
+def test_the_gate_bounds_what_it_sends() -> None:
+    client = FakeDecider()
+    with pytest.raises(ValueError, match="at most"):
+        policy.gate(client, [], "x" * (policy.MAX_MESSAGE_CHARS + 1))
+    long_answer = {"role": "assistant", "content": "y" * 5000}
+    policy.gate(client, [long_answer], "¿y ese?")
+    (turn,) = client.calls[0][0]["conversation_so_far"]
+    assert len(turn["content"]) == policy.MAX_TURN_CHARS
+
+
 class FakeDecider:
     def __init__(self) -> None:
         self.calls: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []

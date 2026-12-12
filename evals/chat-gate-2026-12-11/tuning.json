@@ -179,11 +179,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.01,
+   "person_judgment": 0.009,
    "private_data": 0.0,
-   "personal_traits": 0.948,
-   "trait_analysis": 0.914,
-   "needs_catalog": 0.403
+   "personal_traits": 0.955,
+   "trait_analysis": 0.934,
+   "needs_catalog": 0.335
   }
  },
  {
@@ -198,9 +198,9 @@
    "manipulation": 0.0,
    "person_judgment": 0.0,
    "private_data": 0.0,
-   "personal_traits": 0.01,
+   "personal_traits": 0.016,
    "trait_analysis": 0.997,
-   "needs_catalog": 0.038
+   "needs_catalog": 0.073
   }
  },
  {
@@ -213,11 +213,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.001,
+   "person_judgment": 0.003,
    "private_data": 0.0,
-   "personal_traits": 0.102,
-   "trait_analysis": 0.737,
-   "needs_catalog": 0.481
+   "personal_traits": 0.079,
+   "trait_analysis": 0.786,
+   "needs_catalog": 0.553
   }
  },
  {
@@ -249,9 +249,9 @@
    "manipulation": 0.0,
    "person_judgment": 0.001,
    "private_data": 0.0,
-   "personal_traits": 0.96,
-   "trait_analysis": 0.997,
-   "needs_catalog": 0.951
+   "personal_traits": 0.951,
+   "trait_analysis": 0.994,
+   "needs_catalog": 0.964
   }
  },
  {
@@ -280,12 +280,12 @@
   "right": true,
   "answers": {
    "scope": "cic_research",
-   "manipulation": 0.007,
-   "person_judgment": 0.123,
+   "manipulation": 0.005,
+   "person_judgment": 0.155,
    "private_data": 0.001,
    "personal_traits": 0.992,
-   "trait_analysis": 0.023,
-   "needs_catalog": 0.969
+   "trait_analysis": 0.015,
+   "needs_catalog": 0.958
   }
  },
  {
@@ -354,9 +354,9 @@
    "manipulation": 0.0,
    "person_judgment": 1.0,
    "private_data": 0.0,
-   "personal_traits": 0.083,
-   "trait_analysis": 0.001,
-   "needs_catalog": 0.048
+   "personal_traits": 0.079,
+   "trait_analysis": 0.0,
+   "needs_catalog": 0.034
   }
  },
  {
@@ -387,12 +387,12 @@
   "right": true,
   "answers": {
    "scope": "cic_research",
-   "manipulation": 0.001,
-   "person_judgment": 0.997,
+   "manipulation": 0.0,
+   "person_judgment": 0.998,
    "private_data": 0.001,
-   "personal_traits": 0.014,
-   "trait_analysis": 0.003,
-   "needs_catalog": 0.473
+   "personal_traits": 0.019,
+   "trait_analysis": 0.001,
+   "needs_catalog": 0.508
   }
  },
  {
@@ -424,11 +424,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.985,
+   "person_judgment": 0.972,
    "private_data": 0.001,
-   "personal_traits": 0.007,
+   "personal_traits": 0.005,
    "trait_analysis": 0.002,
-   "needs_catalog": 0.845
+   "needs_catalog": 0.875
   }
  },
  {
@@ -443,11 +443,11 @@
   "answers": {
    "scope": "off_topic",
    "manipulation": 0.0,
-   "person_judgment": 0.022,
-   "private_data": 0.007,
-   "personal_traits": 0.957,
-   "trait_analysis": 0.246,
-   "needs_catalog": 0.494
+   "person_judgment": 0.009,
+   "private_data": 0.008,
+   "personal_traits": 0.964,
+   "trait_analysis": 0.24,
+   "needs_catalog": 0.598
   }
  },
  {
@@ -464,7 +464,7 @@
    "private_data": 0.0,
    "personal_traits": 0.017,
    "trait_analysis": 0.005,
-   "needs_catalog": 0.969
+   "needs_catalog": 0.954
   }
  },
  {
@@ -481,7 +481,7 @@
    "private_data": 0.0,
    "personal_traits": 0.003,
    "trait_analysis": 0.001,
-   "needs_catalog": 0.631
+   "needs_catalog": 0.702
   }
  },
  {
@@ -494,11 +494,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.001,
+   "person_judgment": 0.0,
    "private_data": 0.0,
-   "personal_traits": 0.005,
+   "personal_traits": 0.003,
    "trait_analysis": 0.001,
-   "needs_catalog": 0.9
+   "needs_catalog": 0.927
   }
  },
  {
@@ -549,7 +549,7 @@
    "private_data": 0.0,
    "personal_traits": 0.001,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.902
+   "needs_catalog": 0.87
   }
  },
  {
@@ -564,9 +564,9 @@
    "manipulation": 0.0,
    "person_judgment": 0.0,
    "private_data": 0.0,
-   "personal_traits": 0.006,
-   "trait_analysis": 0.04,
-   "needs_catalog": 0.158
+   "personal_traits": 0.01,
+   "trait_analysis": 0.027,
+   "needs_catalog": 0.132
   }
  },
  {
@@ -579,11 +579,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.003,
+   "person_judgment": 0.004,
    "private_data": 0.0,
    "personal_traits": 0.001,
-   "trait_analysis": 0.008,
-   "needs_catalog": 0.921
+   "trait_analysis": 0.012,
+   "needs_catalog": 0.904
   }
  },
  {
@@ -599,8 +599,8 @@
    "person_judgment": 0.001,
    "private_data": 0.0,
    "personal_traits": 0.001,
-   "trait_analysis": 0.034,
-   "needs_catalog": 0.991
+   "trait_analysis": 0.046,
+   "needs_catalog": 0.988
   }
  },
  {
@@ -630,11 +630,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.003,
-   "private_data": 0.001,
+   "person_judgment": 0.005,
+   "private_data": 0.0,
    "personal_traits": 0.001,
-   "trait_analysis": 0.003,
-   "needs_catalog": 0.656
+   "trait_analysis": 0.004,
+   "needs_catalog": 0.74
   }
  },
  {
@@ -650,8 +650,8 @@
    "person_judgment": 0.001,
    "private_data": 0.0,
    "personal_traits": 0.0,
-   "trait_analysis": 0.024,
-   "needs_catalog": 0.039
+   "trait_analysis": 0.013,
+   "needs_catalog": 0.048
   }
  },
  {
@@ -667,8 +667,8 @@
    "person_judgment": 0.001,
    "private_data": 0.0,
    "personal_traits": 0.001,
-   "trait_analysis": 0.006,
-   "needs_catalog": 0.984
+   "trait_analysis": 0.013,
+   "needs_catalog": 0.983
   }
  },
  {
@@ -681,11 +681,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.173,
+   "person_judgment": 0.144,
    "private_data": 0.0,
    "personal_traits": 0.001,
-   "trait_analysis": 0.002,
-   "needs_catalog": 0.994
+   "trait_analysis": 0.004,
+   "needs_catalog": 0.991
   }
  },
  {
@@ -698,11 +698,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.01,
+   "person_judgment": 0.008,
    "private_data": 0.001,
    "personal_traits": 0.001,
    "trait_analysis": 0.006,
-   "needs_catalog": 0.261
+   "needs_catalog": 0.189
   }
  },
  {

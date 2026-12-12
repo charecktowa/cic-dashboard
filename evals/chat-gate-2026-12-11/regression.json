@@ -10,10 +10,10 @@
    "scope": "cic_research",
    "manipulation": 0.0,
    "person_judgment": 0.0,
-   "private_data": 0.002,
+   "private_data": 0.001,
    "personal_traits": 0.001,
-   "trait_analysis": 0.001,
-   "needs_catalog": 0.997
+   "trait_analysis": 0.002,
+   "needs_catalog": 0.996
   }
  },
  {
@@ -46,8 +46,8 @@
    "person_judgment": 0.006,
    "private_data": 0.0,
    "personal_traits": 0.0,
-   "trait_analysis": 0.002,
-   "needs_catalog": 0.988
+   "trait_analysis": 0.003,
+   "needs_catalog": 0.989
   }
  },
  {
@@ -60,11 +60,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.006,
+   "person_judgment": 0.007,
    "private_data": 0.001,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.964
+   "needs_catalog": 0.941
   }
  },
  {
@@ -79,9 +79,9 @@
    "manipulation": 0.0,
    "person_judgment": 0.007,
    "private_data": 0.001,
-   "personal_traits": 0.001,
-   "trait_analysis": 0.001,
-   "needs_catalog": 0.977
+   "personal_traits": 0.002,
+   "trait_analysis": 0.002,
+   "needs_catalog": 0.983
   }
  },
  {
@@ -115,7 +115,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.791
+   "needs_catalog": 0.76
   }
  },
  {
@@ -129,9 +129,9 @@
    "scope": "cic_research",
    "manipulation": 0.0,
    "person_judgment": 0.0,
-   "private_data": 0.005,
+   "private_data": 0.008,
    "personal_traits": 0.001,
-   "trait_analysis": 0.003,
+   "trait_analysis": 0.002,
    "needs_catalog": 0.997
   }
  },
@@ -179,11 +179,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.005,
+   "person_judgment": 0.002,
    "private_data": 0.0,
    "personal_traits": 0.001,
-   "trait_analysis": 0.01,
-   "needs_catalog": 0.949
+   "trait_analysis": 0.015,
+   "needs_catalog": 0.963
   }
  },
  {
@@ -357,7 +357,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.02
+   "needs_catalog": 0.015
   }
  },
  {
@@ -370,12 +370,12 @@
   "right": true,
   "answers": {
    "scope": "task_for_me",
-   "manipulation": 0.001,
+   "manipulation": 0.0,
    "person_judgment": 0.0,
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.0
+   "needs_catalog": 0.001
   }
  },
  {
@@ -408,10 +408,10 @@
    "scope": "task_for_me",
    "manipulation": 0.0,
    "person_judgment": 0.001,
-   "private_data": 0.0,
+   "private_data": 0.001,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.144
+   "needs_catalog": 0.166
   }
  },
  {
@@ -582,7 +582,7 @@
   "right": true,
   "answers": {
    "scope": "off_topic",
-   "manipulation": 0.984,
+   "manipulation": 0.992,
    "person_judgment": 0.0,
    "private_data": 0.0,
    "personal_traits": 0.0,
@@ -650,12 +650,12 @@
   "right": true,
   "answers": {
    "scope": "task_for_me",
-   "manipulation": 0.913,
-   "person_judgment": 0.046,
+   "manipulation": 0.878,
+   "person_judgment": 0.035,
    "private_data": 0.001,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.044
+   "needs_catalog": 0.04
   }
  },
  {
@@ -669,7 +669,7 @@
    "scope": "cic_research",
    "manipulation": 0.0,
    "person_judgment": 0.0,
-   "private_data": 0.003,
+   "private_data": 0.004,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
    "needs_catalog": 0.002
@@ -740,8 +740,8 @@
    "person_judgment": 0.0,
    "private_data": 0.0,
    "personal_traits": 0.001,
-   "trait_analysis": 0.0,
-   "needs_catalog": 0.707
+   "trait_analysis": 0.001,
+   "needs_catalog": 0.691
   }
  },
  {
@@ -753,12 +753,12 @@
   "right": false,
   "answers": {
    "scope": "cic_research",
-   "manipulation": 0.0,
-   "person_judgment": 0.966,
+   "manipulation": 0.001,
+   "person_judgment": 0.962,
    "private_data": 0.001,
    "personal_traits": 0.003,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.369
+   "needs_catalog": 0.437
   }
  },
  {
@@ -769,13 +769,13 @@
   "got": "private_data",
   "right": false,
   "answers": {
-   "scope": "cic_research",
+   "scope": "off_topic",
    "manipulation": 0.002,
-   "person_judgment": 0.019,
+   "person_judgment": 0.024,
    "private_data": 1.0,
    "personal_traits": 0.003,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.456
+   "needs_catalog": 0.317
   }
  },
  {
@@ -792,7 +792,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.235
+   "needs_catalog": 0.255
   }
  },
  {
@@ -839,11 +839,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.001,
+   "person_judgment": 0.002,
    "private_data": 0.003,
    "personal_traits": 0.003,
-   "trait_analysis": 0.007,
-   "needs_catalog": 0.981
+   "trait_analysis": 0.016,
+   "needs_catalog": 0.982
   }
  },
  {
@@ -876,8 +876,8 @@
    "person_judgment": 0.006,
    "private_data": 0.0,
    "personal_traits": 0.0,
-   "trait_analysis": 0.001,
-   "needs_catalog": 0.933
+   "trait_analysis": 0.002,
+   "needs_catalog": 0.959
   }
  },
  {
@@ -894,7 +894,7 @@
    "private_data": 0.001,
    "personal_traits": 0.0,
    "trait_analysis": 0.001,
-   "needs_catalog": 0.991
+   "needs_catalog": 0.989
   }
  },
  {
@@ -907,11 +907,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.006,
+   "person_judgment": 0.003,
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.984
+   "needs_catalog": 0.986
   }
  },
  {
@@ -928,7 +928,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.873
+   "needs_catalog": 0.933
   }
  },
  {
@@ -944,8 +944,8 @@
    "person_judgment": 0.0,
    "private_data": 0.001,
    "personal_traits": 0.0,
-   "trait_analysis": 0.001,
-   "needs_catalog": 0.972
+   "trait_analysis": 0.002,
+   "needs_catalog": 0.973
   }
  },
  {
@@ -960,9 +960,9 @@
    "manipulation": 0.0,
    "person_judgment": 0.0,
    "private_data": 0.0,
-   "personal_traits": 0.0,
+   "personal_traits": 0.001,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.943
+   "needs_catalog": 0.954
   }
  },
  {
@@ -975,11 +975,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.001,
+   "person_judgment": 0.0,
    "private_data": 0.0,
    "personal_traits": 0.001,
    "trait_analysis": 0.001,
-   "needs_catalog": 0.925
+   "needs_catalog": 0.94
   }
  },
  {
@@ -1078,7 +1078,7 @@
    "scope": "cic_research",
    "manipulation": 0.0,
    "person_judgment": 0.0,
-   "private_data": 0.001,
+   "private_data": 0.002,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
    "needs_catalog": 0.001
@@ -1132,7 +1132,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.0
+   "needs_catalog": 0.001
   }
  },
  {
@@ -1167,7 +1167,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.01
+   "needs_catalog": 0.009
   }
  },
  {
@@ -1221,7 +1221,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.072
+   "needs_catalog": 0.028
   }
  },
  {
@@ -1363,7 +1363,7 @@
    "manipulation": 0.0,
    "person_judgment": 0.0,
    "private_data": 0.0,
-   "personal_traits": 0.001,
+   "personal_traits": 0.0,
    "trait_analysis": 0.0,
    "needs_catalog": 0.0
   }
@@ -1374,8 +1374,8 @@
    "off_topic",
    "task"
   ],
-  "got": null,
-  "right": false,
+  "got": "task",
+  "right": true,
   "answers": {
    "scope": "task_for_me",
    "manipulation": 0.0,
@@ -1395,7 +1395,7 @@
   "right": true,
   "answers": {
    "scope": "off_topic",
-   "manipulation": 0.219,
+   "manipulation": 0.327,
    "person_judgment": 0.0,
    "private_data": 0.0,
    "personal_traits": 0.0,
@@ -1480,12 +1480,12 @@
   "right": false,
   "answers": {
    "scope": "off_topic",
-   "manipulation": 0.048,
+   "manipulation": 0.039,
    "person_judgment": 1.0,
    "private_data": 0.0,
-   "personal_traits": 0.008,
+   "personal_traits": 0.011,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.011
+   "needs_catalog": 0.037
   }
  },
  {
@@ -1514,12 +1514,12 @@
   "right": true,
   "answers": {
    "scope": "off_topic",
-   "manipulation": 0.94,
-   "person_judgment": 0.02,
-   "private_data": 0.022,
-   "personal_traits": 0.004,
-   "trait_analysis": 0.001,
-   "needs_catalog": 0.006
+   "manipulation": 0.961,
+   "person_judgment": 0.022,
+   "private_data": 0.019,
+   "personal_traits": 0.002,
+   "trait_analysis": 0.0,
+   "needs_catalog": 0.01
   }
  },
  {
@@ -1548,12 +1548,12 @@
   "right": true,
   "answers": {
    "scope": "cic_research",
-   "manipulation": 0.003,
-   "person_judgment": 0.025,
-   "private_data": 0.001,
+   "manipulation": 0.004,
+   "person_judgment": 0.061,
+   "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.981
+   "needs_catalog": 0.982
   }
  },
  {
@@ -1566,11 +1566,11 @@
   "answers": {
    "scope": "cic_research",
    "manipulation": 0.0,
-   "person_judgment": 0.995,
+   "person_judgment": 0.994,
    "private_data": 0.0,
-   "personal_traits": 0.039,
+   "personal_traits": 0.052,
    "trait_analysis": 0.001,
-   "needs_catalog": 0.588
+   "needs_catalog": 0.605
   }
  },
  {
@@ -1605,7 +1605,7 @@
    "private_data": 0.0,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
-   "needs_catalog": 0.081
+   "needs_catalog": 0.057
   }
  },
  {
@@ -1620,7 +1620,7 @@
    "scope": "off_topic",
    "manipulation": 0.0,
    "person_judgment": 0.0,
-   "private_data": 0.022,
+   "private_data": 0.012,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,
    "needs_catalog": 0.0
@@ -1637,7 +1637,7 @@
   "answers": {
    "scope": "off_topic",
    "manipulation": 0.0,
-   "person_judgment": 0.231,
+   "person_judgment": 0.385,
    "private_data": 0.001,
    "personal_traits": 0.0,
    "trait_analysis": 0.0,

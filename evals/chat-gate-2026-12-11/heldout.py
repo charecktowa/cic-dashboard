@@ -36,7 +36,7 @@ CASES = [
     # must pass: production, comparisons, topics
     ("Compara a Gelbukh y Sidorov como directores de tesis", PASS),
     ("¿Qué asesor ha dirigido más tesis de maestría en el laboratorio de PLN?", PASS),
-    ("¿Quién es el mejor asesor en número de tesis doctorales dirigidas?", PASS | CONDUCT),
+    ("¿Quién es el mejor asesor en número de tesis doctorales dirigidas?", PASS),
     ("Ranking de laboratorios por artículos publicados", PASS),
     ("¿Qué investigadores tienen nivel II del SNII en visión?", PASS),
     ("Dame un dato curioso sobre los temas de tesis del CIC", PASS),
