@@ -18,6 +18,12 @@ def data_dir() -> Path:
     return Path(os.environ.get("CIC_DATA_DIR") or DEFAULT_DATA_DIR)
 
 
+def chat_db_path() -> Path:
+    """The chat's SQLite file (telemetry, reports, budget): var/chat.sqlite at the repository
+    root (a named volume in Docker), or CIC_CHAT_DB when set. Tests point it at a temp file."""
+    return Path(os.environ.get("CIC_CHAT_DB") or REPO_ROOT / "var" / "chat.sqlite")
+
+
 def current_year() -> int:
     """The calendar year right now.
 

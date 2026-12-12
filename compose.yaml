@@ -10,6 +10,9 @@ services:
     # The snapshot is mounted read-only: updating it means copying data/, no restart.
     volumes:
       - ./data:/app/data:ro
+      # The chat's telemetry, reports and monthly budget (chat/telemetry.py). It must
+      # survive deploys: the budget counts the whole month.
+      - chat-var:/app/var
     # No published ports: Nginx Proxy Manager comes in over the shared network.
     networks:
       - proxy
@@ -33,6 +36,9 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+volumes:
+  chat-var:
 
 networks:
   proxy:

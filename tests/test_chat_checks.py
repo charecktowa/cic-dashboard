@@ -166,6 +166,9 @@ def test_links_come_only_from_code(body: str) -> None:
         "Gina Gallegos García es la más activa en estos resultados [2].",
         "Gina Gallegos García, la más activa, suma 87 [2].",
         "Gina Gallegos García es también la más activa [2].",
+        # From the first live run of the agent, 2026-12-12.
+        "Gina Gallegos García, adscrita al laboratorio de Ciberseguridad, suma 87 [2].",
+        "Gina Gallegos García es reconocida en Ciberseguridad [2].",
     ],
 )
 def test_gendered_words_are_not_allowed(body: str) -> None:
@@ -181,6 +184,9 @@ def test_generic_plurals_and_superlatives_about_numbers_pass() -> None:
     production = "La producción de Grigori Sidorov es mayor que la de Gina Gallegos García"
     assert rules((production + " [1, 2].", [1, 2])) == []
     assert rules(("La producción de Gina Gallegos García es la más alta [2].", [2])) == []
+    assert (
+        rules(("Gina Gallegos García, del laboratorio de Ciberseguridad, suma 87 [2].", [2])) == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -236,3 +242,15 @@ def test_real_trend_rows_ground_their_rounded_change(tables: dict[str, pl.DataFr
     # A decimal the tool did not report is made up, even if it rounds to the reported one.
     made_up = f"El término {row['termino']} cambió {change}7 puntos [{cite}]."
     assert [p.rule for p in checks.check(answer((made_up, [cite])), rows, [])] == ["numeros"]
+
+
+def test_a_reply_without_tools_holds_no_catalog_fact() -> None:
+    roster = ["Grigori Sidorov", "Gina Gallegos García"]
+    concept = "Los transformers, propuestos en 2017, usan mecanismos de atención."
+    assert checks.check_reply(concept, roster) == []
+    assert [p.rule for p in checks.check_reply("El CIC tiene 114 investigadores.", roster)] == [
+        "numeros"
+    ]
+    assert [p.rule for p in checks.check_reply("Pregúntale a Sidorov.", roster)] == ["nombres"]
+    assert [p.rule for p in checks.check_reply("Mira https://cic.ipn.mx", roster)] == ["enlaces"]
+    assert [p.rule for p in checks.check_reply("palabra " * 151, roster)] == ["forma"]

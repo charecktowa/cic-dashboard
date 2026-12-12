@@ -52,6 +52,16 @@ SUPERLATIVE_TEXT = "mas menos mejor peor unico unica"
 SUPERLATIVE = frozenset(SUPERLATIVE_TEXT.split())
 COPULA_TEXT = "es son era eran fue fueron sea sean resulta resulto queda quedo siendo"
 COPULA = frozenset(COPULA_TEXT.split())
+# Participles and adjectives that agree with a person's gender, said of them: "Grigori
+# Sidorov, adscrito al laboratorio…" (seen in the first live run), "es reconocida".
+PERSON_ADJECTIVES_TEXT = (
+    "adscrito adscrita ubicado ubicada especializado especializada dedicado dedicada enfocado "
+    "enfocada reconocido reconocida destacado destacada activo activa productivo productiva "
+    "prolifico prolifica conocido conocida experto experta encargado encargada afiliado "
+    "afiliada asociado asociada interesado interesada involucrado involucrada nombrado "
+    "nombrada considerado considerada comprometido comprometida"
+)
+PERSON_ADJECTIVES = frozenset(PERSON_ADJECTIVES_TEXT.split())
 # "Sidorov es mayor que…": an age comparison. "el mayor número de tesis" has no verb before.
 AGE_COMPARISON = frozenset(["mayor", "mayores", "menor", "menores"])
 # How far back a verb like "es" may be: "es también la más activa", "es, por mucho, la más…".
@@ -344,7 +354,7 @@ def gender_problems(
     raw: str, words: Sequence[str], spots: Sequence[tuple[int, int]]
 ) -> list[Problem]:
     """Gendered titles, role nouns and pronouns anywhere; near a name, "es (también) la
-    más…", "Nombre, la más…" and age comparisons ("es mayor que…")."""
+    más…", "Nombre, la más…", "Nombre, adscrito…" and age comparisons ("es mayor que…")."""
     problems = [Problem("genero", word) for word in dict.fromkeys(words) if word in GENDERED]
     problems += [Problem("genero", pronoun) for pronoun in PRONOUN.findall(raw)]
     name_ends = {last for _first, last in spots}
@@ -356,6 +366,8 @@ def gender_problems(
                 problems.append(Problem("genero", f"{word} {following}"))
         elif word in AGE_COMPARISON and about_person:
             problems.append(Problem("rasgos", f"es {word}"))
+        elif word in PERSON_ADJECTIVES and ((i - 1) in name_ends or about_person):
+            problems.append(Problem("genero", word))
     return problems
 
 
@@ -404,3 +416,30 @@ def quoted_topic(words: Sequence[str], i: int, evidence: Sequence[str]) -> bool:
 def near(position: int, spots: Sequence[tuple[int, int]]) -> bool:
     """Within NEAR words of a mentioned name."""
     return any(first - NEAR <= position <= last + NEAR for first, last in spots)
+
+
+# A reply with no tools (a greeting, a short concept) cites nothing, so it may hold no
+# catalog fact at all.
+MAX_REPLY_WORDS = 150
+YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?![\d.,]\d)")
+
+
+def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
+    """Rules for a reply written without tools: no names, numbers or links of any kind
+    (with nothing to cite, any figure or person would be invented), no gendered words, and
+    short."""
+    if not reply.strip():
+        return [Problem("forma", "la respuesta está vacía")]
+    words = text.words(reply)
+    names = NameIndex(roster)
+    problems = [Problem("nombres", "un nombre sin fuente") for _spot in names.spots(words)][:1]
+    # A year can date a concept ("los transformers, de 2017"); any other figure would be a
+    # count with nothing to cite.
+    if re.search(r"\d", YEAR.sub(" ", reply)):
+        problems.append(Problem("numeros", "una cifra sin fuente"))
+    if LINK.search(reply):
+        problems.append(Problem("enlaces", "el texto trae un enlace"))
+    problems += gender_problems(reply, words, [])
+    if len(reply.split()) > MAX_REPLY_WORDS:
+        problems.append(Problem("forma", "la respuesta es demasiado larga"))
+    return problems

@@ -4,6 +4,7 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 data/
+var/
 .DS_Store
 .env
 # vim swap files: the one for .env carries its secrets.

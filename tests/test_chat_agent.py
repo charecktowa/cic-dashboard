@@ -1,0 +1,300 @@
+"""The chat turn end to end with a scripted client: every outcome, and what it records."""
+
+import sqlite3
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+import pytest
+
+from cic_dashboard.chat import agent, responses
+from cic_dashboard.chat.agent import ChatService, Outcome
+from cic_dashboard.chat.limits import ChatLimiter, MonthlyBudget, Slots
+from cic_dashboard.chat.policy import Block
+from cic_dashboard.chat.telemetry import Telemetry
+from cic_dashboard.chat.tools import ChatTools
+from cic_dashboard.llm.dashscope import ChatError, Decision, DecisionError, ToolCall, ToolStep
+from cic_dashboard.llm.prices import Usage
+from tests.test_chat_policy import decision
+from tests.test_chat_tools import semantic_results
+
+IDEA = "quiero hacer mi tesis sobre detección de fraude en pagos"
+
+
+def step(*calls: tuple[str, dict[str, Any]], text: str = "") -> ToolStep:
+    return ToolStep(
+        calls=tuple(ToolCall(f"c{i}", name, args) for i, (name, args) in enumerate(calls)),
+        text=text,
+        usage=Usage(agent.TOOLS_MODEL, 400, 30),
+    )
+
+
+class Client:
+    """Plays back scripted answers and records every call."""
+
+    def __init__(
+        self,
+        gate: Decision | Exception,
+        steps: Sequence[ToolStep],
+        answer: dict[str, Any] | Exception | None = None,
+    ) -> None:
+        self.gate = gate
+        self.steps = list(steps)
+        self.answer = answer
+        self.calls: list[str] = []
+        self.answer_messages: Sequence[Mapping[str, Any]] = []
+
+    def decide(self, state: Mapping[str, Any], questions: Mapping[str, Any]) -> Decision:
+        self.calls.append("decide")
+        if isinstance(self.gate, Exception):
+            raise self.gate
+        return self.gate
+
+    def chat_tools(
+        self,
+        model: str,
+        instructions: str,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]],
+    ) -> ToolStep:
+        self.calls.append("tools")
+        return self.steps.pop(0)
+
+    def chat_structured(
+        self, model: str, instructions: str, messages: Sequence[Mapping[str, Any]]
+    ) -> tuple[dict[str, Any], Usage]:
+        self.calls.append("answer")
+        self.answer_messages = messages
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        assert self.answer is not None
+        return self.answer, Usage(agent.ANSWER_MODEL, 1500, 120)
+
+
+class Store:
+    def __init__(self, spent: float = 0.0) -> None:
+        self.usd = spent
+
+    def spent(self, month: str) -> float:
+        return self.usd
+
+    def add_spend(self, month: str, usd: float) -> None:
+        self.usd += usd
+
+
+@pytest.fixture
+def roster(tables: dict[str, pl.DataFrame]) -> list[str]:
+    return tables["people"]["person"].to_list()
+
+
+def service(
+    client: Client, roster: list[str], tmp_path: Path, *, spent: float = 0.0, **limits: int
+) -> tuple[ChatService, Store]:
+    store = Store(spent)
+    chat = ChatService(
+        client,
+        ChatTools(semantic_results),
+        roster=lambda: roster,
+        limiter=ChatLimiter(
+            per_visitor_per_hour=limits.get("per_visitor_per_hour", 30),
+        ),
+        budget=MonthlyBudget(store, month=lambda: "2026-12"),
+        telemetry=Telemetry(tmp_path / "chat.sqlite"),
+        slots=Slots(wait=0.01),
+    )
+    return chat, store
+
+
+def recorded(tmp_path: Path) -> list[dict[str, Any]]:
+    return Telemetry(tmp_path / "chat.sqlite").turns_since(0)
+
+
+def ranking_answer(chat: ChatService) -> dict[str, Any]:
+    """An honest answer about the first row of a real publications ranking."""
+    payload = chat.tools.run("rank_people", {"metric": "publicaciones"}).payload
+    top = payload["ranking"][0]
+    body = f"{top['nombre']} encabeza la lista con {top['valor']} publicaciones [1]."
+    return {"bloques": [{"texto": body, "fuentes": [1]}], "sin_resultados": False}
+
+
+def test_a_ranking_question_is_answered_cited_and_noted(roster: list[str], tmp_path: Path) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, store = service(client, roster, tmp_path)
+    client.answer = ranking_answer(chat)
+    turn = chat.turn("s1", "v1", [], "¿Quién tiene más publicaciones?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer"]
+    (first,) = turn.sources
+    assert first.n == 1
+    assert first.person in roster
+    assert turn.notes == (responses.ranking_note(openalex=False),)
+    (row,) = recorded(tmp_path)
+    assert row["outcome"] == "answered"
+    assert row["tools"] == [{"name": "rank_people", "arguments": {"metric": "publicaciones"}}]
+    assert row["cost_usd"] > 0
+    assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_the_answer_model_gets_numbered_rows_and_their_meanings(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, _ = service(client, roster, tmp_path)
+    client.answer = ranking_answer(chat)
+    chat.turn("s1", "v1", [], "¿Quién tiene más publicaciones?")
+    results = client.answer_messages[-1]["content"]
+    assert '"n": 1' in results
+    assert "SIGNIFICADO DE LOS CAMPOS" in results
+    assert "posicion:" in results
+
+
+def test_a_blocked_message_gets_its_fixed_text_and_nothing_else(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(decision(personal_traits=0.9), [])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Cuántas investigadoras hay?")
+    assert (turn.outcome, turn.fixed) == (Outcome.BLOCKED, responses.TRAITS)
+    assert client.calls == ["decide"]
+    (row,) = recorded(tmp_path)
+    assert (row["outcome"], row["reason"]) == ("blocked", Block.TRAITS)
+    assert row["gate"]["personal_traits"] == 0.9
+
+
+@pytest.mark.parametrize(
+    ("message", "limits", "spent", "text"),
+    [
+        ("x" * 501, {}, 0.0, responses.TOO_LONG),
+        ("hola", {"per_visitor_per_hour": 0}, 0.0, responses.LIMIT),
+        ("hola", {}, 100.0, responses.LIMIT),
+    ],
+)
+def test_limits_stop_a_turn_before_any_call(
+    roster: list[str],
+    tmp_path: Path,
+    message: str,
+    limits: dict[str, int],
+    spent: float,
+    text: str,
+) -> None:
+    client = Client(decision(), [])
+    chat, _ = service(client, roster, tmp_path, spent=spent, **limits)
+    turn = chat.turn("s1", "v1", [], message)
+    assert (turn.outcome, turn.fixed) == (Outcome.LIMITED, text)
+    assert client.calls == []
+
+
+def test_a_long_conversation_asks_for_a_new_one(roster: list[str], tmp_path: Path) -> None:
+    history = [{"role": role, "content": "x"} for _ in range(20) for role in ("user", "assistant")]
+    chat, _ = service(Client(decision(), []), roster, tmp_path)
+    assert chat.turn("s1", "v1", history, "otra").fixed == responses.NEW_CONVERSATION
+
+
+def test_the_chat_closes_when_the_gate_is_down(roster: list[str], tmp_path: Path) -> None:
+    client = Client(DecisionError("down"), [])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert (turn.outcome, turn.fixed) == (Outcome.UNAVAILABLE, responses.UNAVAILABLE)
+    assert client.calls == ["decide"]
+    assert recorded(tmp_path)[0]["error"] == "DecisionError"
+
+
+def test_a_greeting_is_replied_without_tools(roster: list[str], tmp_path: Path) -> None:
+    client = Client(
+        decision("cic_research", needs_catalog=0.0), [step(text="¡Hola! ¿En qué tema te ayudo?")]
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "Hola")
+    assert turn.outcome is Outcome.REPLIED
+    assert turn.paragraphs[0].text == "¡Hola! ¿En qué tema te ayudo?"
+    assert client.calls == ["decide", "tools"]
+
+
+def test_a_reply_without_tools_may_not_name_or_count(roster: list[str], tmp_path: Path) -> None:
+    text = f"{roster[0]} tiene 40 tesis."
+    client = Client(decision("cic_research", needs_catalog=0.0), [step(text=text)])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "Hola")
+    assert (turn.outcome, turn.fixed) == (Outcome.UNRELIABLE, responses.UNRELIABLE)
+    assert recorded(tmp_path)[0]["failed_checks"] == ["nombres", "numeros"]
+
+
+def test_the_catalog_is_searched_when_the_tool_model_only_writes(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(
+        decision(needs_catalog=0.9),
+        [step(text="Puedo ayudarte con eso.")],
+        {"bloques": [], "sin_resultados": True},
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], IDEA)
+    assert client.calls == ["decide", "tools", "answer"]
+    # There were rows, so the fixed text may not say that nothing was found.
+    assert (turn.outcome, turn.fixed) == (Outcome.NO_RESULTS, responses.NOTHING_RELEVANT)
+    (row,) = recorded(tmp_path)
+    # The visitor's idea is never stored, only its length.
+    assert row["tools"] == [
+        {"name": "search_works", "arguments": {"query": {"caracteres": len(IDEA)}}}
+    ]
+    dump = "\n".join(sqlite3.connect(tmp_path / "chat.sqlite").iterdump())
+    assert "fraude" not in dump
+
+
+def test_bad_arguments_go_back_to_the_tool_model_once(roster: list[str], tmp_path: Path) -> None:
+    client = Client(
+        decision(),
+        [
+            step(("rank_people", {"metric": "simpatia"})),
+            step(("rank_people", {"metric": "publicaciones"})),
+        ],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    client.answer = ranking_answer(chat)
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "tools", "answer"]
+    assert [call["arguments"]["metric"] for call in recorded(tmp_path)[0]["tools"]] == [
+        "simpatia",
+        "publicaciones",
+    ]
+
+
+def test_nothing_found_skips_the_answer_model(roster: list[str], tmp_path: Path) -> None:
+    client = Client(decision(), [step(("person_profile", {"name": "Fulano de Tal"}))])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Qué ha publicado Fulano de Tal?")
+    assert (turn.outcome, turn.fixed) == (Outcome.NO_RESULTS, responses.NO_RESULTS)
+    assert client.calls == ["decide", "tools"]
+
+
+def test_an_answer_that_fails_a_check_is_never_shown(roster: list[str], tmp_path: Path) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, _ = service(client, roster, tmp_path)
+    honest = ranking_answer(chat)
+    honest["bloques"][0]["texto"] += " Suma 99999 en total."
+    client.answer = honest
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
+    assert (turn.outcome, turn.fixed) == (Outcome.UNRELIABLE, responses.UNRELIABLE)
+    assert recorded(tmp_path)[0]["failed_checks"] == ["numeros"]
+
+
+def test_a_rejected_answer_is_still_paid_for(roster: list[str], tmp_path: Path) -> None:
+    error = ChatError("not JSON")
+    error.usage = Usage(agent.ANSWER_MODEL, 1500, 100)
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))], error)
+    chat, store = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
+    assert turn.outcome is Outcome.UNRELIABLE
+    (row,) = recorded(tmp_path)
+    assert row["error"] == "ChatError"
+    assert row["input_tokens"] >= 1500
+    assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_turns_are_numbered_within_their_conversation(roster: list[str], tmp_path: Path) -> None:
+    chat, _ = service(Client(decision(personal_traits=0.9), []), roster, tmp_path)
+    history = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]
+    chat.turn("s1", "v1", history, "otra")
+    assert recorded(tmp_path)[0]["turn"] == 2
