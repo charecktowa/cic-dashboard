@@ -1,10 +1,12 @@
 """The chat's SQLite file: one metrics row per turn (no text), reports, and the budget.
 
-- `turns` never holds what a visitor wrote or what the chat answered. A search_works query
-  is the visitor's idea, so only its length is kept; other tool arguments are catalog values
-  (a researcher's or lab's name, a metric).
+- `turns` never holds what a visitor wrote or what the chat answered. A tool argument is kept
+  only when it is a catalog value (a researcher's name, a metric) or a number; any other text
+  may be the visitor's own words, so only its length is kept. Turns are deleted after
+  TURN_DAYS.
 - `reports` holds a question and its answer only when the visitor reports that answer, and
-  each report is deleted after REPORT_DAYS.
+  each report is deleted after REPORT_DAYS (checked on every turn, so a report never outlives
+  them while the chat is in use).
 - `budget` is what the chat spent each month (limits.MonthlyBudget).
 
 One connection per operation: turns are few and short, and sqlite3 connections should not be
@@ -16,15 +18,16 @@ import math
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 REPORT_DAYS = 30
-# Tool arguments that are the visitor's own words, logged only by length.
-VISITOR_TEXT_ARGUMENTS = frozenset(["query"])
+# Long enough to compare a semester with the one before.
+TURN_DAYS = 400
+DAY_SECONDS = 86400
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS turns (
@@ -46,9 +49,10 @@ CREATE TABLE IF NOT EXISTS turns (
     total_ms INTEGER,
     failed_checks TEXT,
     error TEXT,
-    feedback INTEGER,
-    PRIMARY KEY (session, turn)
+    feedback INTEGER
 );
+CREATE INDEX IF NOT EXISTS turns_by_time ON turns (ts);
+CREATE INDEX IF NOT EXISTS turns_by_session ON turns (session, turn);
 CREATE TABLE IF NOT EXISTS reports (
     ts REAL NOT NULL,
     session TEXT NOT NULL,
@@ -56,6 +60,7 @@ CREATE TABLE IF NOT EXISTS reports (
     question TEXT NOT NULL,
     answer TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS reports_by_time ON reports (ts);
 CREATE TABLE IF NOT EXISTS budget (
     month TEXT PRIMARY KEY,
     usd REAL NOT NULL
@@ -86,14 +91,20 @@ class TurnRecord:
     error: str | None = None
 
 
-def logged_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """A tool call's arguments for the log: the visitor's own words only by their length."""
-    return {
-        name: {"caracteres": len(value)}
-        if name in VISITOR_TEXT_ARGUMENTS and isinstance(value, str)
-        else value
-        for name, value in arguments.items()
-    }
+def logged_arguments(arguments: Mapping[str, Any], catalog: Container[str]) -> dict[str, Any]:
+    """A tool call's arguments for the log: texts in `catalog` as they are, numbers as they
+    are, and any other text (a search idea, a name the catalog lacks) only by its length."""
+    return {name: logged_value(value, catalog) for name, value in arguments.items()}
+
+
+def logged_value(value: Any, catalog: Container[str]) -> Any:
+    if value is None or isinstance(value, int | float):
+        return value
+    if isinstance(value, str):
+        return value if value in catalog else {"caracteres": len(value)}
+    if isinstance(value, list):
+        return [logged_value(item, catalog) for item in value]
+    return {"omitido": type(value).__name__}
 
 
 class Telemetry:
@@ -131,13 +142,17 @@ class Telemetry:
         columns = ", ".join(row)
         marks = ", ".join(f":{name}" for name in row)
         with self.connection() as db:
-            db.execute(f"INSERT OR REPLACE INTO turns ({columns}) VALUES ({marks})", row)  # noqa: S608 - column names are TurnRecord's fields
+            # A repeated turn (a page rerun, two tabs) is a second row: both were paid for.
+            # The column names are TurnRecord's fields, never input.
+            db.execute(f"INSERT INTO turns ({columns}) VALUES ({marks})", row)  # noqa: S608  # nosec B608
+            expire(db, row["ts"])
 
     def feedback(self, session: str, turn: int, *, useful: bool) -> None:
-        """👍 or 👎 on an answer already recorded."""
+        """👍 or 👎 on an answer already recorded (its latest run, if it ran twice)."""
         with self.connection() as db:
             db.execute(
-                "UPDATE turns SET feedback = ? WHERE session = ? AND turn = ?",
+                "UPDATE turns SET feedback = ? WHERE rowid = "
+                "(SELECT max(rowid) FROM turns WHERE session = ? AND turn = ?)",
                 (int(useful), session, turn),
             )
 
@@ -149,15 +164,12 @@ class Telemetry:
                 "INSERT INTO reports (ts, session, turn, question, answer) VALUES (?, ?, ?, ?, ?)",
                 (now, session, turn, question, answer),
             )
-            db.execute("DELETE FROM reports WHERE ts < ?", (now - REPORT_DAYS * 86400,))
+            expire(db, now)
 
-    def purge_reports(self) -> int:
-        """Deletes reports older than REPORT_DAYS; how many went."""
+    def purge(self) -> int:
+        """Deletes expired reports and turns; how many reports went."""
         with self.connection() as db:
-            cursor = db.execute(
-                "DELETE FROM reports WHERE ts < ?", (self.clock() - REPORT_DAYS * 86400,)
-            )
-            return cursor.rowcount
+            return expire(db, self.clock())
 
     def spent(self, month: str) -> float:
         with self.connection() as db:
@@ -182,6 +194,15 @@ class Telemetry:
             for column in ("gate", "tools", "failed_checks"):
                 row[column] = json.loads(row[column] or "null")
         return rows
+
+
+def expire(db: sqlite3.Connection, now: float) -> int:
+    """Deletes reports older than REPORT_DAYS and turns older than TURN_DAYS; how many
+    reports went."""
+    db.execute("DELETE FROM turns WHERE ts < ?", (now - TURN_DAYS * DAY_SECONDS,))
+    return db.execute(
+        "DELETE FROM reports WHERE ts < ?", (now - REPORT_DAYS * DAY_SECONDS,)
+    ).rowcount
 
 
 def percentile(values: Sequence[float], share: float) -> float:

@@ -1,5 +1,6 @@
 """Chat limits: each window, the order they are checked in, slots and the monthly budget."""
 
+import sqlite3
 import threading
 
 import pytest
@@ -104,3 +105,26 @@ def test_a_free_turn_writes_nothing() -> None:
     store = Store()
     MonthlyBudget(store, month=lambda: "2026-12").add(0.0)
     assert store.months == {}
+
+
+def test_a_refund_gives_back_the_last_message() -> None:
+    clock = Clock()
+    chat = limiter(clock, per_visitor_per_hour=1, global_per_day=1)
+    assert chat.allow("a", message="m", earlier_turns=0) is None
+    chat.refund("a")
+    assert chat.allow("a", message="m", earlier_turns=0) is None
+    chat.refund("nobody")
+
+
+class BrokenStore:
+    def spent(self, month: str) -> float:
+        raise sqlite3.OperationalError("database is locked")
+
+    def add_spend(self, month: str, usd: float) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+
+def test_a_broken_budget_store_closes_the_chat_without_raising() -> None:
+    budget = MonthlyBudget(BrokenStore(), month=lambda: "2026-12")
+    assert not budget.allows()
+    budget.add(0.001)

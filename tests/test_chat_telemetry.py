@@ -6,6 +6,7 @@ from pathlib import Path
 from cic_dashboard.chat import stats
 from cic_dashboard.chat.telemetry import (
     REPORT_DAYS,
+    TURN_DAYS,
     Telemetry,
     TurnRecord,
     logged_arguments,
@@ -25,9 +26,18 @@ class Clock:
 
 def test_a_turn_row_keeps_no_visitor_text(tmp_path: Path) -> None:
     telemetry = Telemetry(tmp_path / "var" / "chat.sqlite")
+    catalog = {"Grigori Sidorov", "articulos"}
     tools = [
-        {"name": "search_works", "arguments": logged_arguments({"query": IDEA})},
-        {"name": "person_profile", "arguments": logged_arguments({"name": "Grigori Sidorov"})},
+        {"name": "search_works", "arguments": logged_arguments({"query": IDEA}, catalog)},
+        {"name": "person_profile", "arguments": logged_arguments({"name": IDEA}, catalog)},
+        {
+            "name": "collaborations",
+            "arguments": logged_arguments({"person": "Grigori Sidorov"}, catalog),
+        },
+        {
+            "name": "rank_people",
+            "arguments": logged_arguments({"metric": "articulos", "limit": 5}, catalog),
+        },
     ]
     telemetry.record(
         TurnRecord("s1", 1, "answered", gate={"needs_catalog": 0.9}, tools=tools, rows=7)
@@ -37,7 +47,9 @@ def test_a_turn_row_keeps_no_visitor_text(tmp_path: Path) -> None:
     assert "mama" not in dump
     (row,) = telemetry.turns_since(0)
     assert row["tools"][0]["arguments"] == {"query": {"caracteres": len(IDEA)}}
-    assert row["tools"][1]["arguments"] == {"name": "Grigori Sidorov"}
+    assert row["tools"][1]["arguments"] == {"name": {"caracteres": len(IDEA)}}
+    assert row["tools"][2]["arguments"] == {"person": "Grigori Sidorov"}
+    assert row["tools"][3]["arguments"] == {"metric": "articulos", "limit": 5}
     assert row["gate"] == {"needs_catalog": 0.9}
 
 
@@ -49,6 +61,18 @@ def test_feedback_lands_on_its_turn(tmp_path: Path) -> None:
     assert [row["feedback"] for row in telemetry.turns_since(0)] == [None, 0]
 
 
+def test_a_repeated_turn_keeps_both_rows(tmp_path: Path) -> None:
+    telemetry = Telemetry(tmp_path / "chat.sqlite")
+    telemetry.record(TurnRecord("s1", 1, "limited", cost_usd=0.0))
+    telemetry.record(TurnRecord("s1", 1, "answered", cost_usd=0.001))
+    telemetry.feedback("s1", 1, useful=True)
+    rows = telemetry.turns_since(0)
+    assert [(row["outcome"], row["feedback"]) for row in rows] == [
+        ("limited", None),
+        ("answered", 1),
+    ]
+
+
 def test_reports_expire(tmp_path: Path) -> None:
     clock = Clock()
     telemetry = Telemetry(tmp_path / "chat.sqlite", clock=clock)
@@ -58,7 +82,19 @@ def test_reports_expire(tmp_path: Path) -> None:
     db = sqlite3.connect(tmp_path / "chat.sqlite")
     assert db.execute("SELECT session FROM reports").fetchall() == [("s2",)]
     clock.now += REPORT_DAYS * 86400 + 1
-    assert telemetry.purge_reports() == 1
+    assert telemetry.purge() == 1
+
+
+def test_old_reports_and_turns_go_as_turns_are_recorded(tmp_path: Path) -> None:
+    clock = Clock()
+    telemetry = Telemetry(tmp_path / "chat.sqlite", clock=clock)
+    telemetry.report("s1", 1, "pregunta", "respuesta")
+    telemetry.record(TurnRecord("s1", 1, "answered"))
+    clock.now += TURN_DAYS * 86400 + 1
+    telemetry.record(TurnRecord("s2", 1, "answered"))
+    db = sqlite3.connect(tmp_path / "chat.sqlite")
+    assert db.execute("SELECT count(*) FROM reports").fetchone() == (0,)
+    assert [row["session"] for row in telemetry.turns_since(0)] == ["s2"]
 
 
 def test_the_budget_adds_up_across_restarts(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ because the account's $15 cap is shared with search and the chat must run out fi
 
 import datetime
 import logging
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -94,6 +95,16 @@ class ChatLimiter:
             self._visitors[visitor] = mine
             return None
 
+    def refund(self, visitor: str) -> None:
+        """Takes back the visitor's last counted message: it never reached the gate."""
+        with self._lock:
+            mine = self._visitors.get(visitor)
+            if not mine:
+                return
+            counted = mine.pop()
+            if counted in self._messages:
+                self._messages.remove(counted)
+
 
 class Slots:
     """At most CHATS_AT_ONCE turns run together; the rest wait up to SLOT_WAIT_SECONDS."""
@@ -139,13 +150,24 @@ class MonthlyBudget:
 
     def allows(self) -> bool:
         """Whether another turn may start. A turn in progress may go slightly past the
-        limit; at about $0.001 a turn, four at once overshoot by a fraction of a cent."""
-        spent = self.store.spent(self.month())
+        limit; at about $0.001 a turn, four at once overshoot by a fraction of a cent. If the
+        store cannot be read, no: spending blind is what the budget is there to prevent."""
+        try:
+            spent = self.store.spent(self.month())
+        except sqlite3.Error:
+            log.exception("chat budget unreadable")
+            return False
         if spent >= self.limit_usd:
             log.warning("chat budget reached: %.4f USD", spent)
             return False
         return True
 
     def add(self, usd: float) -> None:
-        if usd > 0:
+        """Adds a turn's cost. A failed write is logged, not raised: the turn was already
+        paid for, and its answer should still reach the visitor."""
+        if usd <= 0:
+            return
+        try:
             self.store.add_spend(self.month(), usd)
+        except sqlite3.Error:
+            log.exception("chat spend not recorded: %.6f USD", usd)

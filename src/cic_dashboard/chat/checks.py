@@ -155,6 +155,12 @@ def numbered_rows(payloads: Iterable[Mapping[str, Any]]) -> dict[int, dict[str, 
     return rows
 
 
+# The longest text the chat shows. The prompts ask for less (agent.ANSWER_WORDS,
+# agent.REPLY_WORDS): a model asked for N words sometimes writes a few more.
+MAX_ANSWER_WORDS = 200
+MAX_REPLY_WORDS = 120
+
+
 def check(
     answer: Mapping[str, Any], rows: Mapping[int, Mapping[str, Any]], roster: Sequence[str]
 ) -> list[Problem]:
@@ -167,7 +173,16 @@ def check(
     problems: list[Problem] = []
     for paragraph in parsed.paragraphs:
         problems += check_paragraph(paragraph, rows, names)
+    words = sum(len(CITATION.sub(" ", p.text).split()) for p in parsed.paragraphs)
+    problems += length_problems(words, MAX_ANSWER_WORDS)
     return problems
+
+
+def length_problems(words: int, most: int) -> list[Problem]:
+    """A text longer than `most` words is not shown."""
+    if words > most:
+        return [Problem("forma", "la respuesta es demasiado larga")]
+    return []
 
 
 def check_paragraph(
@@ -420,7 +435,6 @@ def near(position: int, spots: Sequence[tuple[int, int]]) -> bool:
 
 # A reply with no tools (a greeting, a short concept) cites nothing, so it may hold no
 # catalog fact at all.
-MAX_REPLY_WORDS = 150
 YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?![\d.,]\d)")
 
 
@@ -440,6 +454,5 @@ def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
     if LINK.search(reply):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
     problems += gender_problems(reply, words, [])
-    if len(reply.split()) > MAX_REPLY_WORDS:
-        problems.append(Problem("forma", "la respuesta es demasiado larga"))
+    problems += length_problems(len(reply.split()), MAX_REPLY_WORDS)
     return problems
