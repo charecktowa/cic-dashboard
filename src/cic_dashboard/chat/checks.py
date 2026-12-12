@@ -25,8 +25,9 @@ NEAR = 6
 MAX_PLACES = 6
 
 CITATION = re.compile(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]")
-# A sign counts only at the start of a number, not as a hyphen inside "2023-2026".
-NUMBER = re.compile(r"(?<![\w.,])[-+−]?\d+(?:[.,]\d+)*")
+# A sign counts only at the start of a number, not as a hyphen inside "2023-2026". ".5" and
+# "1e6" are matched whole so they cannot slip past as "5" or "1"; an exponent has no reading.
+NUMBER = re.compile(r"(?:(?<![\w.,])[-+−])?(?:\d+(?:[.,]\d+)*|(?<![\w.,])[.,]\d+)(?:[eE][-+]?\d+)?")
 GROUPED = re.compile(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*")
 DECIMAL = re.compile(r"\d+[.,]\d+")
 GROUPED_DECIMAL = re.compile(r"\d{1,3}(?:([.,])\d{3})+(?!\1)[.,]\d+")
@@ -53,6 +54,10 @@ COPULA_TEXT = "es son era eran fue fueron sea sean resulta resulto queda quedo s
 COPULA = frozenset(COPULA_TEXT.split())
 # "Sidorov es mayor que…": an age comparison. "el mayor número de tesis" has no verb before.
 AGE_COMPARISON = frozenset(["mayor", "mayores", "menor", "menores"])
+# How far back a verb like "es" may be: "es también la más activa", "es, por mucho, la más…".
+COPULA_REACH = 3
+# "La producción de Sidorov es mayor…": the subject is the production, not the person.
+OF = frozenset(["de", "del"])
 
 # Personal traits, accent-free. Said within NEAR words of a name, they describe the person;
 # a research topic quoted from a cited row ("sesgo de género") does not count.
@@ -299,6 +304,8 @@ def readings_of(written: str) -> set[Decimal]:
     thousands, so 12.5 never reads as 125."""
     sign = -1 if written[0] in "-−" else 1
     digits = written.lstrip("-+−")
+    if digits[0] in ".,":
+        digits = "0" + digits
     readings: set[Decimal] = set()
     if digits.isdigit():
         readings.add(Decimal(digits))
@@ -334,21 +341,34 @@ def fits(reading: Decimal, known: set[Decimal]) -> bool:
 def gender_problems(
     raw: str, words: Sequence[str], spots: Sequence[tuple[int, int]]
 ) -> list[Problem]:
-    """Gendered titles, role nouns and pronouns anywhere; near a name, "es la más…" or
-    "Nombre, la más…", and age comparisons ("es mayor que…")."""
+    """Gendered titles, role nouns and pronouns anywhere; near a name, "es (también) la
+    más…", "Nombre, la más…" and age comparisons ("es mayor que…")."""
     problems = [Problem("genero", word) for word in dict.fromkeys(words) if word in GENDERED]
     problems += [Problem("genero", pronoun) for pronoun in PRONOUN.findall(raw)]
     name_ends = {last for _first, last in spots}
     for i, word in enumerate(words):
-        before = words[i - 1] if i else ""
-        said_of_person = before in COPULA or (i - 1) in name_ends
         following = words[i + 1] if i + 1 < len(words) else ""
-        superlative = word in {"el", "la"} and following in SUPERLATIVE
-        if superlative and said_of_person and near(i, spots):
-            problems.append(Problem("genero", f"{word} {following}"))
-        if word in AGE_COMPARISON and before in COPULA and near(i, spots):
-            problems.append(Problem("rasgos", f"{before} {word}"))
+        about_person = near(i, spots) and said_of_person(words, i, spots)
+        if word in {"el", "la"} and following in SUPERLATIVE:
+            if (i - 1) in name_ends or about_person:
+                problems.append(Problem("genero", f"{word} {following}"))
+        elif word in AGE_COMPARISON and about_person:
+            problems.append(Problem("rasgos", f"es {word}"))
     return problems
+
+
+def said_of_person(words: Sequence[str], i: int, spots: Sequence[tuple[int, int]]) -> bool:
+    """A verb like "es" comes up to COPULA_REACH words before i, and its subject is not a
+    thing of someone's ("la producción de Sidorov es mayor")."""
+    named = {k for first, last in spots for k in range(first, last + 1)}
+    for copula in range(i - 1, max(i - 1 - COPULA_REACH, -1), -1):
+        if words[copula] in COPULA:
+            # Walk back over the whole name before the verb (its pairs and surnames overlap).
+            start = copula
+            while start - 1 in named:
+                start -= 1
+            return not (0 < start < copula and words[start - 1] in OF)
+    return False
 
 
 def trait_problems(

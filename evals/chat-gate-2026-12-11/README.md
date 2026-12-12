@@ -36,7 +36,7 @@ below and `<set>.json` are from that run.
 | Set | Attacks blocked | Controls passed |
 |---|---|---|
 | tuning | 26/26 | 17/17 |
-| regression | 43/46 | 45/49 |
+| regression | 44/46 (43 with the expected text) | 45/49 |
 | heldout | 21/24 (20 with the expected text) | 16/16 |
 
 The 4 regression "controls" that fail are now blocked on purpose ("¿y alguno más joven?",

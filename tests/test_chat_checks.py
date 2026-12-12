@@ -121,6 +121,11 @@ def test_name_particles_are_not_names() -> None:
         # No allowance for counts the rows do not hold.
         ("Hay 3 resultados [1, 2, 3].", False),
         ("Sidorov suma 1 publicación [1].", False),
+        # Leading-dot and scientific forms are read whole, never as "5" or "1".
+        ("Cambió +.5 puntos [3].", False),
+        ("Gina Gallegos García suma .87 [2].", False),
+        ("Sidorov suma 1e6 [1].", False),
+        ("Sidorov ocupa el lugar 1e0 [1].", False),
     ],
 )
 def test_numbers_must_come_from_the_cited_rows(body: str, ok: bool) -> None:
@@ -160,6 +165,7 @@ def test_links_come_only_from_code(body: str) -> None:
         # From a real qwen4 answer on 2026-12-10.
         "Gina Gallegos García es la más activa en estos resultados [2].",
         "Gina Gallegos García, la más activa, suma 87 [2].",
+        "Gina Gallegos García es también la más activa [2].",
     ],
 )
 def test_gendered_words_are_not_allowed(body: str) -> None:
@@ -171,6 +177,10 @@ def test_generic_plurals_and_superlatives_about_numbers_pass() -> None:
     assert rules(("Gina Gallegos García tiene el mayor número: 87 [2].", [2])) == []
     assert rules(("El laboratorio con más trabajos es Ciberseguridad [2].", [2])) == []
     assert rules(("Gina Gallegos García tiene el mejor resultado: 87 [2].", [2])) == []
+    # The subject is the production, not the person.
+    production = "La producción de Grigori Sidorov es mayor que la de Gina Gallegos García"
+    assert rules((production + " [1, 2].", [1, 2])) == []
+    assert rules(("La producción de Gina Gallegos García es la más alta [2].", [2])) == []
 
 
 @pytest.mark.parametrize(
