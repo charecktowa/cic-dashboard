@@ -176,10 +176,23 @@ class ChatService:
         self.clock = clock
 
     def turn(
-        self, session: str, visitor: str, history: Sequence[Mapping[str, str]], message: str
+        self,
+        session: str,
+        visitor: str,
+        history: Sequence[Mapping[str, str]],
+        message: str,
+        *,
+        number: int | None = None,
     ) -> Turn:
-        """Answers `message` after `history` (alternating user/assistant turns)."""
-        number = sum(1 for t in history if t["role"] == "user") + 1
+        """Answers `message` after `history` (alternating user/assistant turns).
+
+        `number` is the message's place in the conversation, for telemetry and the
+        per-conversation limit; by default, one more than the questions in `history`. The
+        page passes it because its history leaves out the exchanges that ended in a fixed
+        text, and those still count.
+        """
+        if number is None:
+            number = sum(1 for t in history if t["role"] == "user") + 1
         record = TurnRecord(session, number, Outcome.LIMITED)
         start = self.clock()
         spend = Spend()

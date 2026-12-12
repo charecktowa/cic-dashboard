@@ -1631,7 +1631,10 @@ def chat_answer(*paragraphs: str) -> Turn:
 class ChatTurns:
     """What the page asked ChatService.turn, and the turns it will get back, in order."""
 
-    calls: list[tuple[str, str, list[dict[str, str]], str]] = field(default_factory=list)
+    # (session, visitor, history, message, number)
+    calls: list[tuple[str, str, list[dict[str, str]], str, int | None]] = field(
+        default_factory=list
+    )
     answers: list[Turn] = field(default_factory=list)
 
 
@@ -1640,8 +1643,16 @@ def chat_turns(monkeypatch: pytest.MonkeyPatch) -> ChatTurns:
     """The chat page with a key, and ChatService.turn replaced by a recorder."""
     recorder = ChatTurns()
 
-    def turn(self: ChatService, session: str, visitor: str, history: Any, message: str) -> Turn:
-        recorder.calls.append((session, visitor, list(history), message))
+    def turn(
+        self: ChatService,
+        session: str,
+        visitor: str,
+        history: Any,
+        message: str,
+        *,
+        number: int | None = None,
+    ) -> Turn:
+        recorder.calls.append((session, visitor, list(history), message, number))
         if recorder.answers:
             return recorder.answers.pop(0)
         return chat_answer(f"Respuesta a {message}")
@@ -1677,7 +1688,7 @@ def test_the_chat_answers_with_escaped_text_and_linked_sources(
     )
     app = ask_chat(open_page("pregunta"), "¿Quién dirige tesis de robots?")
     assert not app.exception, app.exception
-    (session, visitor, history, message) = chat_turns.calls[0]
+    (session, visitor, history, message, _) = chat_turns.calls[0]
     assert message == "¿Quién dirige tesis de robots?"
     assert history == []
     assert visitor  # the IP key; AppTest has none, so client_key's fallback
@@ -1825,21 +1836,21 @@ def test_a_thumbs_down_is_recorded_on_its_turn(chat_turns: ChatTurns) -> None:
 
 
 @pytest.mark.usefixtures("tables")
-def test_fixed_texts_never_reach_the_models_as_their_own_answers(chat_turns: ChatTurns) -> None:
-    # Given back as the model's earlier answer, a fixed text gets copied word for word.
+def test_exchanges_with_a_fixed_text_never_reach_the_models(chat_turns: ChatTurns) -> None:
+    # The fixed text as the model's answer gets copied; the question alone looks pending and
+    # is answered again inside every later answer. Neither reaches the models.
     chat_turns.answers.append(Turn(Outcome.UNRELIABLE, fixed=responses.UNRELIABLE))
     app = ask_chat(open_page("pregunta"), "¿Cómo elijo a quien me asesore?")
     app = ask_chat(app, "¿Quién trabaja en robots?")
     app = ask_chat(app, "¿Y en visión?")
     assert not app.exception, app.exception
-    # The question stays, for its topic; our text does not.
-    first = {"role": "user", "content": "¿Cómo elijo a quien me asesore?"}
-    assert chat_turns.calls[1][2] == [first]
+    assert chat_turns.calls[1][2] == []
     assert chat_turns.calls[2][2] == [
-        first,
         {"role": "user", "content": "¿Quién trabaja en robots?"},
         {"role": "assistant", "content": "Respuesta a ¿Quién trabaja en robots?"},
     ]
+    # ...but they still count: the third question is turn 3, in telemetry and for the limit.
+    assert [call[4] for call in chat_turns.calls] == [1, 2, 3]
 
 
 @pytest.mark.usefixtures("tables")

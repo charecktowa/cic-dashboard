@@ -126,17 +126,18 @@ def answer_text(turn: Turn) -> str:
 
 
 def history(exchanges: list[Exchange]) -> list[dict[str, str]]:
-    """The conversation for the models: every question, and only the answers a model wrote.
+    """The conversation for the models: only the exchanges a model answered.
 
-    A fixed text is ours, not the model's: given as its earlier answer, the model takes it
-    for its own style and repeats it ("No pude generar una respuesta confiable…") to
-    whatever comes next. The question stays, for its topic; the agent also counts turns by
-    the questions.
+    An exchange that ended in a fixed text is left out whole. Given as the model's earlier
+    answer, a fixed text is copied ("No pude generar una respuesta confiable…"); with the
+    question alone, the model takes it as still pending and answers it again inside the next
+    answer ("Para elegir asesor… Sobre adenoides…"), failing the same check every turn.
+    The turn numbers come from `exchanges`, not from this history (see ask()).
     """
     messages = []
     for exchange in exchanges:
-        messages.append({"role": "user", "content": exchange.question})
         if exchange.turn.fixed is None:
+            messages.append({"role": "user", "content": exchange.question})
             messages.append({"role": "assistant", "content": answer_text(exchange.turn)})
     return messages
 
@@ -151,7 +152,9 @@ def ask(question: str) -> None:
         turn = Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
     else:
         with st.spinner("Buscando en el catálogo del CIC…"):
-            turn = chat_service.turn(chat["id"], visitor(), history(exchanges), question)
+            turn = chat_service.turn(
+                chat["id"], visitor(), history(exchanges), question, number=number
+            )
     exchanges.append(Exchange(number, question, turn))
 
 

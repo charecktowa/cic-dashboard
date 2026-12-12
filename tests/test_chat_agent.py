@@ -304,6 +304,16 @@ def test_turns_are_numbered_within_their_conversation(roster: list[str], tmp_pat
     assert recorded(tmp_path)[0]["turn"] == 2
 
 
+def test_a_given_number_counts_turns_left_out_of_the_history(
+    roster: list[str], tmp_path: Path
+) -> None:
+    # The page leaves out the exchanges that ended in a fixed text; they still count.
+    chat, _ = service(Client(decision(personal_traits=0.9), []), roster, tmp_path)
+    chat.turn("s1", "v1", [], "otra", number=5)
+    assert recorded(tmp_path)[0]["turn"] == 5
+    assert chat.turn("s1", "v1", [], "otra", number=21).fixed == responses.NEW_CONVERSATION
+
+
 def test_a_retry_redoes_only_the_failed_calls(roster: list[str], tmp_path: Path) -> None:
     good = ("rank_people", {"metric": "publicaciones"})
     client = Client(
