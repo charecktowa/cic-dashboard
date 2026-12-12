@@ -443,3 +443,20 @@ def test_another_tool_in_the_retry_does_not_resolve_a_failure(
     turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
     # The ranking never ran, so "nothing found" would be a claim it cannot make.
     assert (turn.outcome, turn.fixed) == (Outcome.UNAVAILABLE, responses.UNAVAILABLE)
+
+
+def test_one_retried_call_resolves_one_failure_of_its_tool(
+    roster: list[str], tmp_path: Path
+) -> None:
+    bad = ("rank_people", {"metric": "simpatia"})
+    client = Client(
+        decision(),
+        [step(bad, bad), step(("rank_people", {"metric": "simpatia"}), text="")],
+    )
+    assert agent.unresolved([("a", "x"), ("a", "y"), ("b", "z")], ["a"]) == [
+        ("a", "y"),
+        ("b", "z"),
+    ]
+    assert agent.unresolved([("a", "x")], ["a", "a"]) == []
+    chat, _ = service(client, roster, tmp_path)
+    assert chat.turn("s1", "v1", [], "¿Quién publica más?").outcome is Outcome.UNAVAILABLE

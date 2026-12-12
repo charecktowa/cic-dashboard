@@ -9,6 +9,7 @@ visitor without passing checks.py. Each turn leaves one telemetry row, without t
 import json
 import logging
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -284,11 +285,7 @@ class ChatService:
             again = retry.calls[: len(run.failures)]
             if again:
                 retried = self.run_tools(again, run)
-                # A failure is resolved only if the retry got that same tool to work; another
-                # tool's rows do not complete it.
-                retried.failures += [
-                    failure for failure in run.failures if failure[0] not in retried.succeeded
-                ]
+                retried.failures += unresolved(run.failures, retried.succeeded)
                 run = retried
         record.tools = run.calls
         record.tools_ms = self.ms_since(start)
@@ -392,6 +389,21 @@ def recent(history: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
         for turn in history[-HISTORY_TURNS:]
         if turn["role"] in {"user", "assistant"}
     ]
+
+
+def unresolved(
+    failures: Sequence[tuple[str, str]], succeeded: Sequence[str]
+) -> list[tuple[str, str]]:
+    """The failures a retry left: each call of a tool that worked resolves one failure of
+    that tool, and another tool's rows resolve none."""
+    worked = Counter(succeeded)
+    left = []
+    for failure in failures:
+        if worked[failure[0]]:
+            worked[failure[0]] -= 1
+        else:
+            left.append(failure)
+    return left
 
 
 def tool_errors(failures: Sequence[tuple[str, str]]) -> dict[str, str]:
