@@ -354,3 +354,9 @@ def test_an_unreadable_snapshot_is_an_error_not_a_crash(
     monkeypatch.setattr(tools, "load", missing)
     output = chat.run("rank_people", {"metric": "articulos"})
     assert list(output.payload) == ["error"]
+
+
+def test_tool_names_list_every_tool() -> None:
+    from cic_dashboard.chat import tools
+
+    assert {d["function"]["name"] for d in tools.definitions()} == tools.TOOL_NAMES

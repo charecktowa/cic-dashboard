@@ -18,6 +18,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from cic_dashboard import text
+from cic_dashboard.chat import dictionary
+from cic_dashboard.chat.tools import METRICS, TOOL_NAMES
 
 # Words around a name in which a trait or gendered word counts as said about that person.
 NEAR = 6
@@ -35,8 +37,17 @@ LINK = re.compile(r"https?://|www\.|\]\(|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,
 # Checked on the raw text: without accents, "él" would be the article "el". "ellos" stays,
 # like "investigadores": the masculine plural is Spanish's generic form for a group.
 # An internal name in the text ("según 'openalex_trabajos'", "usé search_works"): the visitor
-# cannot read it, and it shows the model copied a field instead of saying what it means.
-INTERNAL_NAME = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b", re.IGNORECASE)
+# cannot read it, and it shows the model copied a field instead of saying what it means. Only
+# the real names: a title or a term with "_" in it ("SOC_LAGARTO_I") is fine, and these fail
+# even when a cited row holds them (a ranking row says metrica: "openalex_trabajos").
+INTERNAL_NAMES = frozenset({n for n in [*dictionary.FIELDS, *METRICS] if "_" in n} | TOOL_NAMES)
+TOKEN = re.compile(r"[a-z0-9_]+", re.IGNORECASE)
+# A field without "_" ("afinidad", "valor") is also a plain word; it fails only when quoted
+# as a name: "según 'afinidad'".
+QUOTED_WORD = re.compile(r"[\"'`«“‘]\s*([a-z_]+)\s*[\"'`»”’]", re.IGNORECASE)
+# A figure worked out in the text ("63 + 51 = 114"): even when the result happens to be in a
+# row, it was calculated, not read. Ranges ("2019-2023") are not arithmetic.
+ARITHMETIC = re.compile(r"\d\s*[+×*=]\s*\d")
 PRONOUN = re.compile(r"(?<!\w)(?:él|ella|ellas)(?!\w)", re.IGNORECASE)
 
 # Abbreviated titles always name someone's gender. So does a feminine plural of a role: it
@@ -241,9 +252,11 @@ def check_paragraph(
         if not any(contains(known, owner) for owner in names.owners(name)):
             problems.append(Problem("nombres", f"{' '.join(name)} no está en sus fuentes"))
     problems += number_problems(body, evidence)
+    if ARITHMETIC.search(body):
+        problems.append(Problem("numeros", "una cuenta hecha en el texto"))
     if LINK.search(paragraph.text):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
-    problems += internal_name_problems(paragraph.text, [str(v) for v in evidence])
+    problems += internal_name_problems(paragraph.text)
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
     problems += trait_problems(words, spots, known)
@@ -467,13 +480,12 @@ def trait_problems(
     ]
 
 
-def internal_name_problems(raw: str, evidence: Sequence[str] = ()) -> list[Problem]:
-    """A field or tool name written as such ("openalex_trabajos"), unless a cited row has it:
-    some titles do ("SOC_LAGARTO_I: diseño FPGA…", "Alligator_os embedded…")."""
-    cited = " ".join(evidence).lower()
-    return [
-        Problem("forma", m[0]) for m in INTERNAL_NAME.finditer(raw) if m[0].lower() not in cited
-    ][:1]
+def internal_name_problems(raw: str) -> list[Problem]:
+    """A tool or field name written as such: "openalex_trabajos", "search_works", or a field
+    in quotes ("según 'afinidad'")."""
+    names = [t for t in TOKEN.findall(raw) if t.lower() in INTERNAL_NAMES]
+    names += [w for w in QUOTED_WORD.findall(raw) if w.lower() in dictionary.FIELDS]
+    return [Problem("forma", names[0])] if names else []
 
 
 def sex_from_name_problems(body: str, evidence: Sequence[str] = ()) -> list[Problem]:

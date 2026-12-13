@@ -110,6 +110,19 @@ def function(name: str, description: str, properties: Payload, required: list[st
     }
 
 
+# What the model may call; the checks refuse these names in any text a visitor reads.
+TOOL_NAMES = frozenset(
+    [
+        "search_works",
+        "person_profile",
+        "rank_people",
+        "compare_labs",
+        "topic_trends",
+        "collaborations",
+    ]
+)
+
+
 def definitions() -> list[Payload]:
     """The six tools as the model sees them (a function: the latest year changes)."""
     text = {"type": "string", "minLength": 1, "maxLength": 120}
