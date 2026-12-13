@@ -11,7 +11,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -113,6 +113,8 @@ class Turn:
     notes: tuple[str, ...] = ()
     fixed: str | None = None
     reason: str | None = None
+    # A fixed text shown before the paragraphs (responses.BY_SEX).
+    preface: str | None = None
 
 
 class ChatClient(policy.Decider, Protocol):
@@ -278,7 +280,12 @@ class ChatService:
                 Outcome.BLOCKED, fixed=responses.BLOCKED[verdict.block], reason=verdict.block
             )
         try:
-            return self.answered_turn(record, spend, history, message, verdict)
+            if not verdict.by_sex:
+                return self.answered_turn(record, spend, history, message, verdict)
+            # "¿Qué profesoras trabajan en IA?": the models see "¿Qué personas…?", and the
+            # visitor reads first why the answer is not filtered.
+            turn = self.answered_turn(record, spend, history, policy.neutral(message), verdict)
+            return turn if turn.fixed is not None else replace(turn, preface=responses.BY_SEX)
         except DashScopeError as error:
             spend.add(error.usage)
             log.warning("chat model failed: %s", type(error).__name__)

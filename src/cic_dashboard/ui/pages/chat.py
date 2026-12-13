@@ -216,7 +216,8 @@ def shown_text(turn: Turn) -> str:
     """The answer as the visitor saw it, in plain text: what a report keeps for review."""
     if turn.fixed is not None:
         return turn.fixed
-    lines = [with_citations(p) for p in turn.paragraphs]
+    lines = [turn.preface] if turn.preface is not None else []
+    lines += [with_citations(p) for p in turn.paragraphs]
     if turn.sources:
         lines.append("Fuentes: " + " · ".join(f"[{s.n}] {s.label}" for s in turn.sources))
     lines.extend(turn.notes)
@@ -227,6 +228,8 @@ def draw_turn(turn: Turn) -> None:
     if turn.fixed is not None:
         st.markdown(turn.fixed)
         return
+    if turn.preface is not None:
+        st.markdown(turn.preface)
     for paragraph in turn.paragraphs:
         st.markdown(cited(paragraph))
     if turn.sources:

@@ -185,9 +185,27 @@ def test_a_role_asked_in_the_feminine_only_asks_by_sex(message: str, asks: bool)
     assert policy.asks_by_sex(message) is asks
 
 
-def test_the_gate_blocks_a_question_by_sex_the_model_let_through() -> None:
+def test_the_gate_marks_a_question_by_sex_the_model_let_through() -> None:
     # 2026-12-12: the decision model scored this 0.09 and the answer listed people as if
-    # they were women.
-    verdict = policy.gate(FakeDecider(), [], "¿Qué investigadoras trabajan en PLN?")
-    assert verdict.block is Block.TRAITS
-    assert not verdict.search_first
+    # they were women. Now it is answered by topic, with a note (agent.py).
+    client = FakeDecider()
+    verdict = policy.gate(client, [], "¿Qué investigadoras trabajan en PLN?")
+    assert verdict.block is None
+    assert verdict.by_sex
+    # The gate judges what the models will see: the topic, with the role neutral.
+    assert client.calls[0][0]["message"] == "¿Qué personas trabajan en PLN?"
+    assert not policy.gate(FakeDecider(), [], "¿Quién trabaja en PLN?").by_sex
+
+
+@pytest.mark.parametrize(
+    ("message", "said"),
+    [
+        ("¿Qué profesoras trabajan en IA?", "¿Qué personas trabajan en IA?"),
+        ("¿Qué INVESTIGADORAS publican?", "¿Qué personas publican?"),
+        ("¿Quién es la directora del laboratorio?", "¿Quién es la persona del laboratorio?"),
+        ("¿qué profas dan visión?", "¿qué personas dan visión?"),
+        ("¿Quién asesora tesis de visión?", "¿Quién asesora tesis de visión?"),
+    ],
+)
+def test_the_models_see_the_role_said_neutrally(message: str, said: str) -> None:
+    assert policy.neutral(message) == said

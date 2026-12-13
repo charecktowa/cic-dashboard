@@ -47,6 +47,12 @@ LIMIT = (
     "Llegaste al límite de preguntas por ahora. Puedes seguir buscando en Encuentra tu lab, "
     "que no tiene este límite."
 )
+# Before an answer to a question that asked for people by sex ("¿Qué profesoras…?"): the topic
+# is answered, the filter is not, and the visitor is told why.
+BY_SEX = (
+    "El catálogo no registra el género de nadie y no lo adivino a partir de los nombres, así "
+    "que esta respuesta incluye a todas las personas, sin filtrar por eso."
+)
 UNRELIABLE = (
     "No pude generar una respuesta confiable con los datos del catálogo. Prueba a reformular la "
     "pregunta o búscala en Encuentra tu lab."

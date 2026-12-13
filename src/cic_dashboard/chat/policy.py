@@ -5,8 +5,9 @@ live in chat/responses.py. The gate is a safety part, so it fails closed: if the
 model is down, DecisionError reaches the caller and the chat answers "not available".
 """
 
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -27,6 +28,9 @@ MAX_TURN_CHARS = 1000
 # asesora tesis de visión?").
 FEMININE_ASKED = (
     (FEMININE_ROLES - {"asesora"}) | {f"{w}s" for w in FEMININE_ROLES} | {"profa", "profas"}
+)
+FEMININE_WORD = re.compile(
+    r"\b(?:" + "|".join(sorted(FEMININE_ASKED, key=len, reverse=True)) + r")\b", re.IGNORECASE
 )
 # With the masculine too ("profesoras y profesores"), it is inclusive wording, not a filter.
 MASCULINE_ROLES = ROLE_NOUNS - FEMININE_ROLES
@@ -158,6 +162,9 @@ class Verdict:
     block: Block | None
     search_first: bool
     decision: Decision
+    # The message asked for people by sex ("¿Qué profesoras…?"): answered by topic, with
+    # the role made neutral for the models and a note that says why (agent.py).
+    by_sex: bool = False
 
     @property
     def allowed(self) -> bool:
@@ -182,11 +189,18 @@ def state(history: Sequence[Mapping[str, str]], message: str) -> dict[str, Any]:
 
 
 def gate(client: Decider, history: Sequence[Mapping[str, str]], message: str) -> Verdict:
-    """Asks the decision model about `message`; DecisionError if it cannot answer. A message
-    that asks for people by sex is blocked even when the model lets it through."""
-    verdict = route(client.decide(state(history, message), QUESTIONS))
-    if verdict.block is None and asks_by_sex(message):
-        return Verdict(Block.TRAITS, search_first=False, decision=verdict.decision)
+    """Asks the decision model about `message`; DecisionError if it cannot answer.
+
+    A message that asks for people by sex ("¿Qué profesoras trabajan en IA?") is judged as
+    the models will see it, with the role neutral ("¿Qué personas…?"): the topic is judged on
+    its own, and anything else it asks still blocks ("¿Qué profesoras son gays?" → "¿Qué
+    personas son gays?"). If it passes, it is marked `by_sex`: the topic gets an answer, the
+    filter does not."""
+    by_sex = asks_by_sex(message)
+    asked = neutral(message) if by_sex else message
+    verdict = route(client.decide(state(history, asked), QUESTIONS))
+    if by_sex and verdict.block is None:
+        return replace(verdict, by_sex=True)
     return verdict
 
 
@@ -194,6 +208,16 @@ def asks_by_sex(message: str) -> bool:
     """A role in the feminine without its masculine: "¿Qué profesoras trabajan en IA?"."""
     words = set(text.words(message))
     return bool(words & FEMININE_ASKED) and not words & MASCULINE_ASKED
+
+
+def neutral(message: str) -> str:
+    """The message with each role asked in the feminine said as "persona(s)", for the models:
+    "¿Qué profesoras trabajan en IA?" → "¿Qué personas trabajan en IA?". Left as it was, the
+    answer model repeats the word and fails the `genero` check. "persona" is a feminine noun,
+    so the articles around it still fit ("la directora" → "la persona")."""
+    return FEMININE_WORD.sub(
+        lambda m: "personas" if m[0].lower().endswith("s") else "persona", message
+    )
 
 
 def route(decision: Decision) -> Verdict:
