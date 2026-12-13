@@ -1425,6 +1425,8 @@ def test_an_example_fills_the_idea_box() -> None:
     assert not app.exception, app.exception
     # A new box with the example's text: the browser does show it.
     assert app.text_area[0].value == "robots móviles, control y navegación autónoma"
+    # Picking it is the request: the example is searched without pressing Buscar.
+    assert app.session_state["results"].query == "robots móviles, control y navegación autónoma"
 
 
 @pytest.mark.usefixtures("tables")

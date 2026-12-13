@@ -131,10 +131,15 @@ def set_idea(new_text: str) -> None:
 
 
 def use_example() -> None:
+    """Fills the box with the example and searches it right away.
+
+    Picking an example is already the request: making the visitor also press Buscar left
+    the page showing "write something above" under a box that was full.
+    """
     picked = st.session_state.get("example")
     if picked:
         set_idea(EXAMPLES[picked])
-        st.session_state.pop("results", None)
+        st.session_state["pending_search"] = EXAMPLES[picked]
 
 
 @dataclass(frozen=True)
@@ -318,12 +323,19 @@ elif pending := st.session_state.pop("pending_search", None):
 
 results: Results | None = st.session_state.get("results")
 if results is None:
-    st.info(
-        "Escribe algunas palabras arriba o elige un ejemplo. Entre más específico, mejor: "
-        "*“segmentación de imágenes satelitales”* da mejores pistas que *“inteligencia "
-        "artificial”*.",
-        icon=":material/edit:",
-    )
+    if idea.strip():
+        # Typed but not sent: the form only reads the box when its button is pressed.
+        st.info(
+            "Presiona **Buscar afinidades** para ver laboratorios y personas afines a tu idea.",
+            icon=":material/search:",
+        )
+    else:
+        st.info(
+            "Escribe algunas palabras arriba o elige un ejemplo. Entre más específico, mejor: "
+            "*“segmentación de imágenes satelitales”* da mejores pistas que *“inteligencia "
+            "artificial”*.",
+            icon=":material/edit:",
+        )
     footer()
     st.stop()
 
