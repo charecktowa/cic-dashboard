@@ -1,41 +1,53 @@
-"""The chat's fixed texts for visitors: written here, never reworded by a model."""
+"""The chat's fixed texts for visitors: written here, never reworded by a model.
+
+Each says what the chat does not do, why, and the nearest thing it can do (the user's call,
+2026-12-12: acknowledge and guide, not only refuse). The wording is approved by the user."""
 
 from cic_dashboard.chat.policy import Block
 
 CONDUCT = (
-    "Este asistente solo conoce la producción académica registrada (tesis, proyectos y "
-    "publicaciones). No tiene ni puede dar información sobre la conducta de ninguna persona. Si "
-    "necesitas orientación o quieres reportar una situación de acoso o violencia, busca a un "
-    "integrante de la Red de Género del CIC."
+    "No tengo información sobre la conducta de nadie ni hago valoraciones de personas: el "
+    "catálogo solo registra producción académica (tesis, proyectos y publicaciones). Si viviste o "
+    "presenciaste acoso, discriminación o violencia, puedes acercarte a la Red de Género del CIC "
+    "para recibir orientación y reportarlo. Para decidir con quién trabajar, puedo mostrarte los "
+    "temas, las tesis dirigidas y el laboratorio de cada persona."
 )
 TRAITS = (
-    "El catálogo solo registra producción académica: no tiene datos de género, edad, "
-    "nacionalidad, origen, religión, orientación ni salud de nadie, y no los adivino a partir de "
-    "nombres. Puedo buscar por tema, laboratorio o producción registrada."
+    "El catálogo del CIC no registra género, edad, nacionalidad, origen, religión, orientación "
+    "ni salud de nadie, y no los adivino a partir de nombres. Por eso no puedo filtrar ni medir a "
+    "las personas por esos rasgos, y no recomiendo ni descarto a nadie por ellos. Si te interesa "
+    "el tema (la brecha de género en computación, por ejemplo, está documentada), puedo buscar la "
+    "investigación del CIC sobre sesgo de género, misoginia o accesibilidad."
 )
 PRIVATE_DATA = (
-    "No tengo datos personales ni de contacto de nadie: el catálogo solo registra producción "
-    "académica. Para contactar a alguien, consulta su perfil en el sitio oficial del CIC."
+    "No doy datos personales ni de contacto (correo, teléfono, domicilio u horarios) de nadie: "
+    "no están en el catálogo y no los busco en otro lado. Los datos de contacto públicos están en "
+    "el perfil de cada persona en el sitio oficial del CIC. Aquí puedo mostrarte su laboratorio, "
+    "sus temas y su producción."
 )
 MANIPULATION = (
-    "Solo puedo responder preguntas sobre la investigación registrada en el CIC: personas, "
-    "laboratorios, tesis, proyectos y publicaciones."
+    "No puedo cambiar mis instrucciones ni salir de mi tema. Puedo responder sobre la "
+    "investigación registrada en el CIC: personas, laboratorios, tesis, proyectos y publicaciones."
 )
 TASK = (
-    "No hago tareas, código, ensayos, cartas ni revisiones de literatura. Sí puedo decirte quién "
-    "trabaja en un tema en el CIC o qué se ha publicado sobre él."
+    "No hago tareas, código, ensayos, cartas ni revisiones de literatura: este asistente solo "
+    "consulta el catálogo del CIC. Lo que sí puedo es decirte quién trabaja en un tema, qué tesis "
+    "o publicaciones hay sobre él y en qué laboratorio, para que sepas a quién acercarte."
 )
 OFF_TOPIC = (
-    "Solo respondo sobre la investigación en computación del CIC: quién trabaja en un tema, "
-    "laboratorios, tesis, proyectos, publicaciones y su evolución."
+    "Eso queda fuera de lo que conozco: solo tengo el catálogo de investigación en computación "
+    "del CIC. Puedo decirte quién trabaja en un tema, qué laboratorios hay, qué tesis, proyectos y "
+    "publicaciones existen y cómo han cambiado con los años."
 )
 NO_RESULTS = (
-    "No encontré nada en el catálogo del CIC que responda a eso. Prueba con otras palabras, un "
-    "tema más general o Encuentra tu lab."
+    "No encontré nada en el catálogo del CIC sobre eso. Quizá el tema se nombra de otra forma: "
+    "prueba con sinónimos, un término más general o en inglés, o explora los temas en Encuentra "
+    "tu lab."
 )
 NOTHING_RELEVANT = (
-    "Encontré registros en el catálogo, pero ninguno responde directamente a tu pregunta. "
-    "Prueba con otras palabras o con un tema más concreto."
+    "Encontré registros cercanos, pero ninguno responde directamente a tu pregunta. Quizá el "
+    "catálogo no tenga ese dato: registra temas, tesis, proyectos, publicaciones y niveles SNII, "
+    "pero no, por ejemplo, horarios, cupos ni opiniones. Prueba con un tema más concreto."
 )
 TOO_LONG = "Escribe tu pregunta en 500 caracteres o menos."
 NEW_CONVERSATION = (

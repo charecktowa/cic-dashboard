@@ -346,3 +346,45 @@ def test_a_reply_may_not_read_sex_from_names() -> None:
 def test_a_reply_may_say_sex_cannot_be_read_from_names(reply: str, fails: bool) -> None:
     problems = checks.check_reply(reply, [])
     assert any(p.rule == "rasgos" for p in problems) is fails
+
+
+def test_a_field_or_tool_name_fails() -> None:
+    # The sensitive-topics test (2026-12-12): "según 'openalex_trabajos'".
+    assert "forma" in rules(("Grigori Sidorov tiene 1,234 en openalex_trabajos [1].", [1]))
+    assert "forma" in [p.rule for p in checks.check_reply("Usé search_works para eso.", [])]
+
+
+def test_a_title_with_an_underscore_may_be_quoted() -> None:
+    rows = {**ROWS, 4: {"n": 4, "titulo": "SOC_LAGARTO_I: diseño FPGA de un sistema en un chip"}}
+    body = "Hay un proyecto llamado SOC_LAGARTO_I sobre diseño FPGA [4]."
+    assert checks.check(answer((body, [4])), rows, ROSTER) == []
+
+
+def test_an_internal_name_fails_even_if_a_cited_row_holds_it() -> None:
+    # A ranking row says metrica: "openalex_trabajos" (Copilot on #54).
+    rows = {**ROWS, 4: {"n": 4, "metrica": "openalex_trabajos", "valor": 826}}
+    body = "Grigori Sidorov encabeza openalex_trabajos con 826 [4]."
+    assert "forma" in [p.rule for p in checks.check(answer((body, [4])), rows, ROSTER)]
+
+
+@pytest.mark.parametrize(
+    ("reply", "fails"),
+    [
+        # Ordinary terms with "_" are not internal names (Sourcery on #54).
+        ("En Python, snake_case separa las palabras con guion bajo.", False),
+        ("Una capa max_pool reduce el tamaño de la imagen.", False),
+        ("El archivo se llama my_search_works_export.", False),
+        # A field without "_" fails only when quoted as a name.
+        ("Según 'afinidad', ese tema es el más cercano.", True),
+        ("Hay afinidad entre esos dos temas.", False),
+    ],
+)
+def test_only_real_internal_names_fail(reply: str, fails: bool) -> None:
+    assert ("forma" in [p.rule for p in checks.check_reply(reply, [])]) is fails
+
+
+def test_a_figure_worked_out_in_the_text_fails() -> None:
+    # Even when the result is in a row: it was calculated, not read (Sourcery on #54).
+    # Both figures are in the rows: only the "+" fails.
+    assert "numeros" in rules(("Grigori Sidorov suma 1,234 + 87 [1, 2].", [1, 2]))
+    assert "numeros" not in rules(("Grigori Sidorov tiene 1,234 publicaciones [1].", [1]))
