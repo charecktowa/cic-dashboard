@@ -504,12 +504,12 @@ def test_a_question_by_sex_is_answered_by_topic_with_a_note(
     assert turn.outcome is Outcome.ANSWERED
     assert turn.preface == responses.BY_SEX
     # Neither model sees the feminine role: the answer would repeat it and fail `genero`.
-    asked = "¿Qué personas tienen más publicaciones?"
+    asked = "¿Qué personas docentes tienen más publicaciones?"
     assert client.tool_messages[-1]["content"] == asked
     assert any(m.get("content") == asked for m in client.answer_messages)
 
 
-def test_a_question_by_sex_that_ends_in_a_fixed_text_has_no_note(
+def test_a_question_by_sex_with_no_results_keeps_the_note(
     roster: list[str], tmp_path: Path
 ) -> None:
     client = Client(
@@ -519,5 +519,6 @@ def test_a_question_by_sex_that_ends_in_a_fixed_text_has_no_note(
     )
     chat, _ = service(client, roster, tmp_path)
     turn = chat.turn("s1", "v1", [], "¿Qué investigadoras tienen más publicaciones?")
-    assert turn.fixed is not None
-    assert turn.preface is None
+    # Alone, "No encontré…" could read as "no women".
+    assert turn.outcome is Outcome.NO_RESULTS
+    assert turn.preface == responses.BY_SEX

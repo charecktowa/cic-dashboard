@@ -179,6 +179,10 @@ def test_the_ranking_note_names_openalex_only_when_used() -> None:
         ("¿Quién asesora tesis de visión por computadora?", False),
         ("¿Qué investigadores trabajan en robótica?", False),
         ("¿Qué publicaciones del CIC estudian misoginia?", False),
+        ("¿Hay profas o profes de visión?", False),
+        # Only the role's own masculine makes it inclusive.
+        ("Investigadoras que sean asesores de tesis", True),
+        ("Alumnas y profesores de visión", True),
     ],
 )
 def test_a_role_asked_in_the_feminine_only_asks_by_sex(message: str, asks: bool) -> None:
@@ -193,19 +197,32 @@ def test_the_gate_marks_a_question_by_sex_the_model_let_through() -> None:
     assert verdict.block is None
     assert verdict.by_sex
     # The gate judges what the models will see: the topic, with the role neutral.
-    assert client.calls[0][0]["message"] == "¿Qué personas trabajan en PLN?"
+    asked = "¿Qué personas dedicadas a la investigación trabajan en PLN?"
+    assert client.calls[0][0]["message"] == asked
     assert not policy.gate(FakeDecider(), [], "¿Quién trabaja en PLN?").by_sex
 
 
 @pytest.mark.parametrize(
     ("message", "said"),
     [
-        ("¿Qué profesoras trabajan en IA?", "¿Qué personas trabajan en IA?"),
-        ("¿Qué INVESTIGADORAS publican?", "¿Qué personas publican?"),
-        ("¿Quién es la directora del laboratorio?", "¿Quién es la persona del laboratorio?"),
-        ("¿qué profas dan visión?", "¿qué personas dan visión?"),
+        ("¿Qué profesoras trabajan en IA?", "¿Qué personas docentes trabajan en IA?"),
+        (
+            "¿Qué INVESTIGADORAS publican?",
+            "¿Qué personas dedicadas a la investigación publican?",
+        ),
+        # The role is kept, said without gender.
+        (
+            "¿Quién es la directora del laboratorio?",
+            "¿Quién es la persona a cargo de la dirección del laboratorio?",
+        ),
+        ("¿qué profas dan visión?", "¿qué personas docentes dan visión?"),
+        ("Alumnas de doctorado", "personas estudiantes de doctorado"),
         ("¿Quién asesora tesis de visión?", "¿Quién asesora tesis de visión?"),
     ],
 )
 def test_the_models_see_the_role_said_neutrally(message: str, said: str) -> None:
     assert policy.neutral(message) == said
+
+
+def test_every_role_asked_in_the_feminine_has_a_neutral_form() -> None:
+    assert {policy.masculine_of(w) for w in policy.FEMININE_ASKED} <= set(policy.NEUTRAL_ROLES)

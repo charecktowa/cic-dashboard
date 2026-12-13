@@ -113,7 +113,7 @@ class Turn:
     notes: tuple[str, ...] = ()
     fixed: str | None = None
     reason: str | None = None
-    # A fixed text shown before the paragraphs (responses.BY_SEX).
+    # A fixed text shown first, before the paragraphs or the fixed text (responses.BY_SEX).
     preface: str | None = None
 
 
@@ -283,9 +283,12 @@ class ChatService:
             if not verdict.by_sex:
                 return self.answered_turn(record, spend, history, message, verdict)
             # "¿Qué profesoras trabajan en IA?": the models see "¿Qué personas…?", and the
-            # visitor reads first why the answer is not filtered.
+            # visitor reads first why the answer is not filtered, also over "No encontré…",
+            # which could read as "no women". A failed answer needs no reason.
             turn = self.answered_turn(record, spend, history, policy.neutral(message), verdict)
-            return turn if turn.fixed is not None else replace(turn, preface=responses.BY_SEX)
+            if turn.outcome is Outcome.UNRELIABLE:
+                return turn
+            return replace(turn, preface=responses.BY_SEX)
         except DashScopeError as error:
             spend.add(error.usage)
             log.warning("chat model failed: %s", type(error).__name__)

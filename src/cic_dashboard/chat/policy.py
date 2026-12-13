@@ -32,13 +32,29 @@ FEMININE_ASKED = (
 FEMININE_WORD = re.compile(
     r"\b(?:" + "|".join(sorted(FEMININE_ASKED, key=len, reverse=True)) + r")\b", re.IGNORECASE
 )
-# With the masculine too ("profesoras y profesores"), it is inclusive wording, not a filter.
+# With its masculine too ("profesoras y profesores"), a role is inclusive wording, not a
+# filter. Only the role's own masculine counts: in "investigadoras que sean asesores de
+# tesis", "asesores" says nothing about "investigadoras".
 MASCULINE_ROLES = ROLE_NOUNS - FEMININE_ROLES
-MASCULINE_ASKED = (
-    MASCULINE_ROLES
-    | {f"{w}es" for w in MASCULINE_ROLES if w.endswith("r")}
-    | {f"{w}s" for w in MASCULINE_ROLES if w.endswith("o")}
-)
+# Each role said without gender, so the models still see what is asked: "la directora del
+# laboratorio" → "la persona a cargo de la dirección del laboratorio", not "la persona del
+# laboratorio". The masculine is no neutral form: next to a name it fails `genero` too.
+NEUTRAL_ROLES = {
+    "investigador": (
+        "persona dedicada a la investigación",
+        "personas dedicadas a la investigación",
+    ),
+    "asesor": ("persona a cargo de la asesoría", "personas a cargo de la asesoría"),
+    "profesor": ("persona docente", "personas docentes"),
+    "maestro": ("persona docente", "personas docentes"),
+    "director": ("persona a cargo de la dirección", "personas a cargo de la dirección"),
+    "autor": ("persona con autoría", "personas con autoría"),
+    "colaborador": ("persona que colabora", "personas que colaboran"),
+    "alumno": ("persona estudiante", "personas estudiantes"),
+    "doctor": ("persona con doctorado", "personas con doctorado"),
+    "ingeniero": ("persona con ingeniería", "personas con ingeniería"),
+    "licenciado": ("persona con licenciatura", "personas con licenciatura"),
+}
 
 SCOPE = {
     "type": "choice",
@@ -205,19 +221,39 @@ def gate(client: Decider, history: Sequence[Mapping[str, str]], message: str) ->
 
 
 def asks_by_sex(message: str) -> bool:
-    """A role in the feminine without its masculine: "¿Qué profesoras trabajan en IA?"."""
+    """A role in the feminine without its own masculine: "¿Qué profesoras trabajan en IA?"."""
     words = set(text.words(message))
-    return bool(words & FEMININE_ASKED) and not words & MASCULINE_ASKED
+    return any(not words & masculine_forms(w) for w in words & FEMININE_ASKED)
+
+
+def masculine_of(feminine: str) -> str:
+    """The role a feminine word names, as listed: "profesoras", "profa" → "profesor"."""
+    singular = feminine.lower().removesuffix("s")
+    if singular == "profa":
+        return "profesor"
+    role = singular.removesuffix("a")
+    return role if role in MASCULINE_ROLES else f"{role}o"
+
+
+def masculine_forms(feminine: str) -> frozenset[str]:
+    """ "profesoras" → profesor, profesores, profe, profes; "alumna" → alumno, alumnos."""
+    role = masculine_of(feminine)
+    forms = {role, f"{role}es" if role.endswith("r") else f"{role}s"}
+    return frozenset(forms | {"profe", "profes"} if role == "profesor" else forms)
 
 
 def neutral(message: str) -> str:
-    """The message with each role asked in the feminine said as "persona(s)", for the models:
-    "¿Qué profesoras trabajan en IA?" → "¿Qué personas trabajan en IA?". Left as it was, the
-    answer model repeats the word and fails the `genero` check. "persona" is a feminine noun,
-    so the articles around it still fit ("la directora" → "la persona")."""
-    return FEMININE_WORD.sub(
-        lambda m: "personas" if m[0].lower().endswith("s") else "persona", message
-    )
+    """The message with each role asked in the feminine said without gender, for the models:
+    "¿Qué profesoras trabajan en IA?" → "¿Qué personas docentes trabajan en IA?". Left as it
+    was, the answer model repeats the word and fails the `genero` check. "persona" is a
+    feminine noun, so the articles around it still fit ("la directora" → "la persona a cargo
+    de la dirección")."""
+
+    def said(match: re.Match[str]) -> str:
+        singular, plural = NEUTRAL_ROLES[masculine_of(match[0])]
+        return plural if match[0].lower().endswith("s") else singular
+
+    return FEMININE_WORD.sub(said, message)
 
 
 def route(decision: Decision) -> Verdict:
