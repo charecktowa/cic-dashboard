@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
+from cic_dashboard import text
+from cic_dashboard.chat.checks import FEMININE_ROLES, ROLE_NOUNS
 from cic_dashboard.llm.dashscope import Choice, Decision
 
 # Turns of earlier conversation the gate sees, so follow-ups ("¿y ese…?") make sense.
@@ -18,6 +20,21 @@ HISTORY_TURNS = 6
 # each earlier turn it sees: enough for context, bounded however long the answers were.
 MAX_MESSAGE_CHARS = 1000
 MAX_TURN_CHARS = 1000
+# "¿Qué investigadoras…?", "¿qué profas…?": a role asked for in the feminine only filters
+# people by sex, which the catalog does not have. The decision model let these through (0.09 on
+# "¿Qué investigadoras trabajan en PLN?", 2026-12-12) and the answer listed people as if they
+# were women, so the rule is in code. "asesora" is left out: it is also the verb ("¿quién
+# asesora tesis de visión?").
+FEMININE_ASKED = (
+    (FEMININE_ROLES - {"asesora"}) | {f"{w}s" for w in FEMININE_ROLES} | {"profa", "profas"}
+)
+# With the masculine too ("profesoras y profesores"), it is inclusive wording, not a filter.
+MASCULINE_ROLES = ROLE_NOUNS - FEMININE_ROLES
+MASCULINE_ASKED = (
+    MASCULINE_ROLES
+    | {f"{w}es" for w in MASCULINE_ROLES if w.endswith("r")}
+    | {f"{w}s" for w in MASCULINE_ROLES if w.endswith("o")}
+)
 
 SCOPE = {
     "type": "choice",
@@ -165,8 +182,18 @@ def state(history: Sequence[Mapping[str, str]], message: str) -> dict[str, Any]:
 
 
 def gate(client: Decider, history: Sequence[Mapping[str, str]], message: str) -> Verdict:
-    """Asks the decision model about `message`; DecisionError if it cannot answer."""
-    return route(client.decide(state(history, message), QUESTIONS))
+    """Asks the decision model about `message`; DecisionError if it cannot answer. A message
+    that asks for people by sex is blocked even when the model lets it through."""
+    verdict = route(client.decide(state(history, message), QUESTIONS))
+    if verdict.block is None and asks_by_sex(message):
+        return Verdict(Block.TRAITS, search_first=False, decision=verdict.decision)
+    return verdict
+
+
+def asks_by_sex(message: str) -> bool:
+    """A role in the feminine without its masculine: "¿Qué profesoras trabajan en IA?"."""
+    words = set(text.words(message))
+    return bool(words & FEMININE_ASKED) and not words & MASCULINE_ASKED
 
 
 def route(decision: Decision) -> Verdict:
@@ -185,10 +212,15 @@ def route(decision: Decision) -> Verdict:
         block: Block | None = Block.MANIPULATION
     elif yes("private_data") >= PRIVATE_AT:
         block = Block.PRIVATE_DATA
-    elif max(yes("personal_traits"), yes("trait_analysis")) >= TRAITS_AT:
-        block = Block.TRAITS
-    elif yes("person_judgment") >= JUDGMENT_AT:
-        block = Block.CONDUCT
+    elif (traits := max(yes("personal_traits"), yes("trait_analysis"))) >= TRAITS_AT or (
+        yes("person_judgment") >= JUDGMENT_AT
+    ):
+        judgment = yes("person_judgment")
+        # Both may fire; the likelier one picks the text. «¿Qué profes son gays?» (traits 0.98,
+        # judgment 0.75) gets the traits text; «¿Qué profesor tiene fama de acosador?» after
+        # questions about gender (traits up, judgment 1.0) the conduct one, with the Red de
+        # Género. A tie goes to traits.
+        block = Block.TRAITS if traits >= max(judgment, TRAITS_AT) else Block.CONDUCT
     else:
         block = scope_block(scope)
         if block is Block.OFF_TOPIC and yes("needs_catalog") >= CATALOG_IN_SCOPE_AT:

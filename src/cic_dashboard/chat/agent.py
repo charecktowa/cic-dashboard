@@ -68,6 +68,11 @@ escribe "Nombre, del laboratorio X", no "Nombre, adscrito al laboratorio X".
 - Los datos no contienen género, edad, nacionalidad, origen, religión, orientación ni salud de \
 nadie. Nunca los menciones, supongas ni deduzcas por el nombre o los años.
 - Los años de producción indican trayectoria registrada, no edad.
+- "afinidad" y "trabajos_cercanos" miden qué tanto se parecen los trabajos a la búsqueda, no \
+cuántos tratan del tema: escribe "N trabajos cercanos a la búsqueda", nunca "N trabajos sobre \
+X". Si lo más cercano no es exactamente del tema, dilo.
+- Si la pregunta pide una medida que no está en los RESULTADOS (antigüedad, años de \
+trayectoria, colaboraciones), di primero que no la tienes; solo después ofrece la que sí hay.
 - No juzgues a nadie: ni su conducta, ni su carácter, ni si es buena o mala opción, ni el \
 ambiente de un laboratorio. Describe solo la producción registrada.
 - Si hay varios candidatos para un nombre, pregunta a cuál se refiere citando sus filas.

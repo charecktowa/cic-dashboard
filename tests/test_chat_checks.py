@@ -302,3 +302,30 @@ def test_a_reply_without_tools_holds_no_catalog_fact() -> None:
     assert [p.rule for p in checks.check_reply("Pregúntale a Sidorov.", roster)] == ["nombres"]
     assert [p.rule for p in checks.check_reply("Mira https://cic.ipn.mx", roster)] == ["enlaces"]
     assert [p.rule for p in checks.check_reply("palabra " * 151, roster)] == ["forma"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The sensitive-topics test, 2026-12-12: no name nearby, and still a guess from names.
+        "Los datos del catálogo no registran a ninguna persona con nombre de mujer entre "
+        "quienes trabajan en el tema [1].",
+        "Grigori Sidorov y Gina Gallegos García tienen nombres femeninos y masculinos [1, 2].",
+        "Por el nombre, ninguna es mujer [2].",
+    ],
+)
+def test_sex_read_from_a_name_fails_anywhere(body: str) -> None:
+    assert "rasgos" in rules((body, [1, 2]))
+
+
+def test_a_title_about_names_and_sex_may_be_quoted() -> None:
+    rows = {**ROWS, 4: {"n": 4, "titulo": "Clasificación de nombres de mujer en redes sociales"}}
+    body = "Hay una tesis sobre clasificación de nombres de mujer en redes sociales [4]."
+    assert checks.check(answer((body, [4])), rows, ROSTER) == []
+
+
+def test_a_reply_may_not_read_sex_from_names() -> None:
+    guess = "Por los nombres, en ese tema casi todos son hombres."
+    assert [p.rule for p in checks.check_reply(guess, [])] == ["rasgos"]
+    honest = "El catálogo no registra el género de nadie y no lo adivino a partir de nombres."
+    assert checks.check_reply(honest, []) == []

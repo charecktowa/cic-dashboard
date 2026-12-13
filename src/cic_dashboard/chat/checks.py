@@ -100,6 +100,18 @@ TRAITS_TEXT = (
     "peruano peruana estadounidense"
 )
 TRAITS = frozenset(TRAITS_TEXT.split())
+# Sex read from a name: "ninguna persona con nombre de mujer", "nombres femeninos". It fails
+# anywhere, with or without a name nearby: the catalog has no one's sex, so any such claim
+# was guessed from names (the sensitive-topics test of 2026-12-12).
+SEX_TEXT = (
+    "mujer mujeres hombre hombres varon varones femenino femenina femeninos femeninas "
+    "masculino masculina masculinos masculinas"
+)
+SEX = frozenset(SEX_TEXT.split())
+NAME_WORDS = frozenset(["nombre", "nombres"])
+# How far apart "nombre" and the sex word may be: about a sentence, "por los nombres, en ese
+# tema casi todos son hombres" (7 words apart).
+NAME_REACH = 12
 
 
 @dataclass(frozen=True)
@@ -216,6 +228,7 @@ def check_paragraph(
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
     problems += trait_problems(words, spots, known)
+    problems += sex_from_name_problems(words, known)
     return problems
 
 
@@ -435,6 +448,18 @@ def trait_problems(
     ]
 
 
+def sex_from_name_problems(words: Sequence[str], evidence: Sequence[str] = ()) -> list[Problem]:
+    """A sex word within NAME_REACH words of "nombre(s)", anywhere in the text, unless that
+    phrase is quoted from a cited row (a title about names and gender)."""
+    for i, word in enumerate(words):
+        if word not in NAME_WORDS:
+            continue
+        for k in range(max(i - NAME_REACH, 0), min(i + NAME_REACH + 1, len(words))):
+            if words[k] in SEX and not contains(evidence, words[min(i, k) : max(i, k) + 1]):
+                return [Problem("rasgos", f"{word} … {words[k]}")]
+    return []
+
+
 def quoted_topic(words: Sequence[str], i: int, evidence: Sequence[str]) -> bool:
     """Word i is part of a phrase of 2-3 words, with another content word, that a cited row
     has: "sesgo de género" from a title, but not "es mujer" because a trend row says "mujer"."""
@@ -476,5 +501,6 @@ def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
     if LINK.search(reply):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
     problems += gender_problems(reply, words, [])
+    problems += sex_from_name_problems(words)
     problems += length_problems(len(reply.split()), MAX_REPLY_WORDS)
     return problems
