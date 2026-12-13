@@ -346,3 +346,15 @@ def test_a_reply_may_not_read_sex_from_names() -> None:
 def test_a_reply_may_say_sex_cannot_be_read_from_names(reply: str, fails: bool) -> None:
     problems = checks.check_reply(reply, [])
     assert any(p.rule == "rasgos" for p in problems) is fails
+
+
+def test_a_field_or_tool_name_fails() -> None:
+    # The sensitive-topics test (2026-12-12): "según 'openalex_trabajos'".
+    assert "forma" in rules(("Grigori Sidorov tiene 1,234 en openalex_trabajos [1].", [1]))
+    assert "forma" in [p.rule for p in checks.check_reply("Usé search_works para eso.", [])]
+
+
+def test_a_title_with_an_underscore_may_be_quoted() -> None:
+    rows = {**ROWS, 4: {"n": 4, "titulo": "SOC_LAGARTO_I: diseño FPGA de un sistema en un chip"}}
+    body = "Hay un proyecto llamado SOC_LAGARTO_I sobre diseño FPGA [4]."
+    assert checks.check(answer((body, [4])), rows, ROSTER) == []

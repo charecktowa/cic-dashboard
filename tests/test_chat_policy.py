@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 
-from cic_dashboard.chat import policy, responses
+from cic_dashboard import text
+from cic_dashboard.chat import checks, policy, responses
 from cic_dashboard.chat.policy import Block
 from cic_dashboard.llm.dashscope import Choice, Decision
 from cic_dashboard.llm.prices import Usage
@@ -234,3 +235,16 @@ def test_the_models_see_the_role_said_neutrally(message: str, said: str) -> None
 
 def test_every_role_asked_in_the_feminine_has_a_neutral_form() -> None:
     assert {policy.masculine_of(w) for w in policy.FEMININE_ASKED} <= set(policy.NEUTRAL_ROLES)
+
+
+@pytest.mark.parametrize("block", list(Block))
+def test_every_block_text_says_what_the_chat_can_do_instead(block: Block) -> None:
+    # The user's call (2026-12-12): acknowledge and guide, not only refuse.
+    assert "puedo" in text.words(responses.BLOCKED[block])
+
+
+def test_no_fixed_text_genders_anyone() -> None:
+    fixed = [v for k, v in vars(responses).items() if k.isupper() and isinstance(v, str)]
+    assert len(fixed) > 10
+    for message in fixed:
+        assert not set(text.words(message)) & checks.ROLE_NOUNS, message

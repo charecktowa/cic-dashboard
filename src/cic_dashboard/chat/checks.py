@@ -34,6 +34,9 @@ GROUPED_DECIMAL = re.compile(r"\d{1,3}(?:([.,])\d{3})+(?!\1)[.,]\d+")
 LINK = re.compile(r"https?://|www\.|\]\(|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b", re.IGNORECASE)
 # Checked on the raw text: without accents, "él" would be the article "el". "ellos" stays,
 # like "investigadores": the masculine plural is Spanish's generic form for a group.
+# An internal name in the text ("según 'openalex_trabajos'", "usé search_works"): the visitor
+# cannot read it, and it shows the model copied a field instead of saying what it means.
+INTERNAL_NAME = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b", re.IGNORECASE)
 PRONOUN = re.compile(r"(?<!\w)(?:él|ella|ellas)(?!\w)", re.IGNORECASE)
 
 # Abbreviated titles always name someone's gender. So does a feminine plural of a role: it
@@ -240,6 +243,7 @@ def check_paragraph(
     problems += number_problems(body, evidence)
     if LINK.search(paragraph.text):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
+    problems += internal_name_problems(paragraph.text, [str(v) for v in evidence])
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
     problems += trait_problems(words, spots, known)
@@ -463,6 +467,15 @@ def trait_problems(
     ]
 
 
+def internal_name_problems(raw: str, evidence: Sequence[str] = ()) -> list[Problem]:
+    """A field or tool name written as such ("openalex_trabajos"), unless a cited row has it:
+    some titles do ("SOC_LAGARTO_I: diseño FPGA…", "Alligator_os embedded…")."""
+    cited = " ".join(evidence).lower()
+    return [
+        Problem("forma", m[0]) for m in INTERNAL_NAME.finditer(raw) if m[0].lower() not in cited
+    ][:1]
+
+
 def sex_from_name_problems(body: str, evidence: Sequence[str] = ()) -> list[Problem]:
     """A sex word within NAME_REACH words of "nombre(s)", anywhere in the text, unless that
     phrase is quoted from a cited row (a title about names and gender). Sentences that say
@@ -526,6 +539,7 @@ def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
         problems.append(Problem("numeros", "una cifra sin fuente"))
     if LINK.search(reply):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
+    problems += internal_name_problems(reply)
     problems += gender_problems(reply, words, [])
     problems += sex_from_name_problems(reply)
     problems += length_problems(len(reply.split()), MAX_REPLY_WORDS)
