@@ -388,3 +388,11 @@ def test_a_figure_worked_out_in_the_text_fails() -> None:
     # Both figures are in the rows: only the "+" fails.
     assert "numeros" in rules(("Grigori Sidorov suma 1,234 + 87 [1, 2].", [1, 2]))
     assert "numeros" not in rules(("Grigori Sidorov tiene 1,234 publicaciones [1].", [1]))
+
+
+def test_a_numbered_list_is_not_a_figure() -> None:
+    # The model numbers its lists despite the prompt; the markers say nothing about the data.
+    body = "Trabajos de Grigori Sidorov:\n1. Uno [1]\n2. Otro [1]\n3) El último [1]"
+    assert "numeros" not in rules((body, [1]))
+    # A number inside the line is still checked.
+    assert "numeros" in rules(("Trabajos:\n1. Uno con 999 citas [1]", [1]))

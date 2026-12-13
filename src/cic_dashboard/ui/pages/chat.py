@@ -32,7 +32,7 @@ from cic_dashboard.chat.tools import ChatTools
 from cic_dashboard.config import chat_db_path
 from cic_dashboard.llm.dashscope import DashScopeClient, MissingKeyError
 from cic_dashboard.snapshot.store import load
-from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.markdown import doi_link, md_escape
 from cic_dashboard.ui.search import search, visitor
 from cic_dashboard.ui.widgets import footer
 
@@ -200,6 +200,9 @@ def source_line(source: Source) -> str:
     if source.person is not None:
         # The profile page reads ?persona=; quote() keeps the name inside the link.
         label = f"[{label}](<perfil?persona={quote(source.person)}>)"
+    link = doi_link(source.doi)
+    if link is not None:
+        label = f"{label} {link}"
     return f"\\[{source.n}\\] {label}"
 
 

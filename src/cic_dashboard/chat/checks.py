@@ -45,6 +45,9 @@ TOKEN = re.compile(r"[a-z0-9_]+", re.IGNORECASE)
 # A field without "_" ("afinidad", "valor") is also a plain word; it fails only when quoted
 # as a name: "según 'afinidad'".
 QUOTED_WORD = re.compile(r"[\"'`«“‘]\s*([a-z_]+)\s*[\"'`»”’]", re.IGNORECASE)
+# A list item's marker ("1. Título…", "2) Otro…") at the start of a line numbers the list;
+# it says nothing about the data, so it is not checked as a figure.
+LIST_MARKER = re.compile(r"^[ \t]*\d{1,2}[.)][ \t]", re.MULTILINE)
 # A figure worked out in the text ("63 + 51 = 114"): even when the result happens to be in a
 # row, it was calculated, not read. Ranges ("2019-2023") are not arithmetic.
 ARITHMETIC = re.compile(r"\d\s*[+×*=]\s*\d")
@@ -359,7 +362,7 @@ def number_problems(body: str, evidence: Sequence[Any]) -> list[Problem]:
     known = known_numbers(evidence)
     magnitudes = {abs(value) for value in known}
     problems = []
-    for match in NUMBER.finditer(body):
+    for match in NUMBER.finditer(LIST_MARKER.sub(" ", body)):
         written = match.group()
         signed = written[0] in "-+−"
         readings = readings_of(written)

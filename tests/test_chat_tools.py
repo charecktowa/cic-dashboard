@@ -9,6 +9,7 @@ from cic_dashboard.chat import dictionary, tools
 from cic_dashboard.chat.tools import ChatTools
 from cic_dashboard.config import current_year
 from cic_dashboard.search.service import Fallback, Results
+from cic_dashboard.snapshot.store import load as load_table
 from tests.conftest import YEAR
 
 ROBOTICS = "Robótica y Mecatrónica"
@@ -58,7 +59,7 @@ def run(chat: ChatTools, tool: str, /, **arguments: Any) -> dict[str, Any]:
     return chat.run(tool, arguments).payload
 
 
-def test_the_model_sees_six_strict_tools() -> None:
+def test_the_model_sees_seven_strict_tools() -> None:
     definitions = tools.definitions()
     assert [d["function"]["name"] for d in definitions] == [
         "search_works",
@@ -66,6 +67,7 @@ def test_the_model_sees_six_strict_tools() -> None:
         "rank_people",
         "compare_labs",
         "topic_trends",
+        "list_works",
         "collaborations",
     ]
     assert all(d["function"]["parameters"]["additionalProperties"] is False for d in definitions)
@@ -83,6 +85,11 @@ CALLS = [
     ("collaborations", {"person": "Persona 1"}),
     ("collaborations", {"lab": "ciberseguridad"}),
     ("collaborations", {}),
+    ("list_works", {"kind": "publicaciones", "person": "Persona 1"}),
+    ("list_works", {"kind": "congresos", "lab": "robótica", "since_year": YEAR - 3}),
+    ("list_works", {"kind": "proyectos"}),
+    ("list_works", {"kind": "tesis", "person": "Persona 1"}),
+    ("list_works", {"kind": "openalex", "person": "Persona 1"}),
 ]
 
 
@@ -360,3 +367,57 @@ def test_tool_names_list_every_tool() -> None:
     from cic_dashboard.chat import tools
 
     assert {d["function"]["name"] for d in tools.definitions()} == tools.TOOL_NAMES
+
+
+def test_a_list_of_theses_puts_the_directed_ones_first_and_counts_them_apart(
+    chat: ChatTools,
+) -> None:
+    listed = run(chat, "list_works", kind="tesis", person="Persona 1", limit=10)
+    roles = load_table("advisor_roles").filter(pl.col("person") == "Persona 1")
+    directed = int(roles.filter(pl.col("role").is_in(["Director 1", "Director 2"]))["theses"].sum())
+    assert listed["total_dirigidas"] == directed
+    assert listed["total_dirigidas"] + listed["total_comite"] == listed["total_trabajos"]
+    mine = [
+        next(p["rol"] for p in work["personas"] if p["nombre"] == "Persona 1")
+        for work in listed["trabajos"]
+    ]
+    # Directed first: no committee seat before a directed thesis.
+    assert mine == sorted(mine, key=lambda role: role == "comité tutorial")
+    # Persona 1 directs more than the list holds, so only directed theses are shown.
+    assert listed["total_dirigidas"] >= len(mine)
+    assert set(mine) <= {"dirección", "codirección"}
+
+
+def test_a_list_names_each_person_once_and_shows_how_many_there_are(chat: ChatTools) -> None:
+    listed = run(chat, "list_works", kind="publicaciones", lab="robótica", limit=3)
+    assert len(listed["trabajos"]) == 3 < listed["total_trabajos"]
+    members = {p for p, lab in tools.labs_by_person().items() if lab == ROBOTICS}
+    for work in listed["trabajos"]:
+        names = [p["nombre"] for p in work["personas"]]
+        assert len(names) == len(set(names))
+        assert members & set(names)
+
+
+def test_openalex_works_go_by_citations_and_drop_empty_fields(chat: ChatTools) -> None:
+    listed = run(chat, "list_works", kind="openalex", person="Persona 1")
+    citations = [work["citas"] for work in listed["trabajos"]]
+    assert citations == sorted(citations, reverse=True)
+    assert all(work.get("doi") != "" and work.get("revista") != "" for work in listed["trabajos"])
+    recent = run(chat, "list_works", kind="openalex", person="Persona 1", order="recientes")
+    # A work without a year goes last.
+    years = [work["anio"] for work in recent["trabajos"] if "anio" in work]
+    assert years == sorted(years, reverse=True)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"kind": "articulos", "order": "citas"},
+        {"kind": "tesis", "since_year": YEAR - 3},
+        {"kind": "proyectos", "person": "Persona 1", "lab": "robótica"},
+    ],
+)
+def test_list_works_refuses_what_the_catalog_cannot_answer(
+    chat: ChatTools, arguments: dict[str, Any]
+) -> None:
+    assert "error" in run(chat, "list_works", **arguments)

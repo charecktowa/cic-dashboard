@@ -522,3 +522,11 @@ def test_a_question_by_sex_with_no_results_keeps_the_note(
     # Alone, "No encontré…" could read as "no women".
     assert turn.outcome is Outcome.NO_RESULTS
     assert turn.preface == responses.BY_SEX
+
+
+def test_a_cited_work_keeps_its_doi_for_the_footnote() -> None:
+    row = {"titulo": "DialogueGCN", "doi": "https://doi.org/10.18653/v1/d19-1015"}
+    assert agent.source(3, row, set()) == agent.Source(
+        3, "DialogueGCN", None, "https://doi.org/10.18653/v1/d19-1015"
+    )
+    assert agent.source(4, {"titulo": "Sin DOI", "doi": ""}, set()).doi is None
