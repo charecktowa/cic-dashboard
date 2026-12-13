@@ -428,3 +428,32 @@ def test_list_works_refuses_what_the_catalog_cannot_answer(
     chat: ChatTools, arguments: dict[str, Any]
 ) -> None:
     assert "error" in run(chat, "list_works", **arguments)
+
+
+def test_an_article_and_its_reprint_are_listed_twice(chat: ChatTools) -> None:
+    # Same title, year and kind are two outputs, as on the profile (CodeRabbit on #55).
+    titles = load_table("output_titles")
+    person = (
+        titles.group_by("person", "title", "year", "kind")
+        .len()
+        .filter(pl.col("len") > 1)["person"][0]
+    )
+    listed = run(chat, "list_works", kind="publicaciones", person=person, limit=10)
+    assert listed["total_trabajos"] == titles.filter(pl.col("person") == person).height
+
+
+def test_a_thesis_title_keeps_its_inner_quotes(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = pl.DataFrame(
+        {
+            "title": ['"A" contra "B"'],
+            "level": ["Maestría"],
+            "lab": ["Lab"],
+            "director_1": ["P"],
+            "director_2": [None],
+            "committee": [[]],
+            "others": [0],
+        },
+        schema_overrides={"director_2": pl.String, "committee": pl.List(pl.String)},
+    )
+    monkeypatch.setattr(tools, "load", lambda name: fake)
+    assert tools.thesis_works(None)["titulo"].to_list() == ['"A" contra "B"']

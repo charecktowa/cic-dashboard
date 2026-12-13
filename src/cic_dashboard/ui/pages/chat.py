@@ -9,7 +9,6 @@ limiter's key in memory, never written down.
 """
 
 import logging
-import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -19,7 +18,7 @@ import streamlit as st
 
 from cic_dashboard.chat import policy, responses
 from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
-from cic_dashboard.chat.checks import CITATION, Paragraph
+from cic_dashboard.chat.checks import Paragraph, cited_in
 from cic_dashboard.chat.limits import (
     MAX_MESSAGE_CHARS,
     STORE_ERRORS,
@@ -206,16 +205,10 @@ def source_line(source: Source) -> str:
     return f"\\[{source.n}\\] {label}"
 
 
-def inline_citations(text: str) -> set[int]:
-    """The row numbers a text already cites, in any form the checks accept: [3], [ 3 ],
-    and grouped, [4, 5] or [4,5]."""
-    return {int(n) for group in CITATION.findall(text) for n in re.findall(r"\d+", group)}
-
-
 def with_citations(paragraph: Paragraph) -> str:
     """The paragraph ending in the [n] of each row it cites that it does not already
     mention: the model lists its sources apart, and rarely writes them inline."""
-    inline = inline_citations(paragraph.text)
+    inline = cited_in(paragraph.text)
     missing = [n for n in paragraph.sources if n not in inline]
     return " ".join([paragraph.text, *(f"[{n}]" for n in missing)])
 

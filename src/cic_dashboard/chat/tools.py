@@ -784,9 +784,9 @@ def work_rows(kind: str, person: str | None, lab: str | None) -> pl.DataFrame:
     role), for `person`, for `lab` or for all of CIC. Columns: titulo, tipo, anio (null for
     theses), personas, and for OpenAlex revista, citas, doi."""
     builders: dict[str, Callable[[], pl.DataFrame]] = {
-        "publicaciones": lambda: output_works(None),
-        "articulos": lambda: output_works("Artículo"),
-        "congresos": lambda: output_works("Congreso"),
+        "publicaciones": partial(output_works, None, person),
+        "articulos": partial(output_works, "Artículo", person),
+        "congresos": partial(output_works, "Congreso", person),
         "proyectos": project_works,
         **{name: partial(thesis_works, level) for name, level in THESIS_KINDS.items()},
         "openalex": openalex_works,
@@ -802,15 +802,25 @@ def work_rows(kind: str, person: str | None, lab: str | None) -> pl.DataFrame:
     return works
 
 
-def output_works(kind: str | None) -> pl.DataFrame:
-    """Catalog articles and conference papers; one row per title, with all its CIC people."""
+def output_works(kind: str | None, person: str | None = None) -> pl.DataFrame:
+    """Catalog articles and conference papers, with all their CIC people on one row.
+
+    Two outputs with the same title, year and kind (an article and its reprint) are two, as
+    on the profile page: output_titles repeats the person, so the title is listed as many
+    times as `person` has it (without one, as many as anyone on it has it)."""
     outputs = load("output_titles")
     if kind is not None:
         outputs = outputs.filter(pl.col("kind") == kind)
-    grouped = outputs.group_by("title", "year", "kind", maintain_order=True).agg(
-        personas=pl.struct(nombre="person").unique(maintain_order=True)
+    work = ["title", "year", "kind"]
+    copies = outputs.group_by([*work, "person"], maintain_order=True).len("copias")
+    most = pl.col("copias").max()
+    if person is not None:
+        most = pl.col("copias").filter(pl.col("person") == person).max().fill_null(1)
+    grouped = copies.group_by(work, maintain_order=True).agg(
+        personas=pl.struct(nombre="person"), copias=most
     )
-    return grouped.select(
+    repeated = grouped.with_columns(copia=pl.int_ranges("copias")).explode("copia")
+    return repeated.select(
         titulo="title",
         tipo="kind",
         anio=pl.col("year").cast(pl.Int64),
@@ -853,7 +863,8 @@ def thesis_works(level: str | None) -> pl.DataFrame:
         people += [{"nombre": name, "rol": ROLE_LABELS[COMMITTEE]} for name in t["committee"] or []]
         rows.append(
             {
-                "titulo": t["title"].strip().strip('"“”').strip(),
+                # load() already removed wrapping quotes (tidy_titles); inner ones stay.
+                "titulo": t["title"],
                 "tipo": THESIS_KIND.get(t["level"], t["level"]),
                 "anio": None,
                 "personas": people,

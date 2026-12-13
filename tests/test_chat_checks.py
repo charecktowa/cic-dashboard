@@ -396,3 +396,31 @@ def test_a_numbered_list_is_not_a_figure() -> None:
     assert "numeros" not in rules((body, [1]))
     # A number inside the line is still checked.
     assert "numeros" in rules(("Trabajos:\n1. Uno con 999 citas [1]", [1]))
+
+
+def test_a_quoted_title_must_come_from_a_cited_row() -> None:
+    # A block that lists two works and cites one (CodeRabbit on #55).
+    rows = {
+        **ROWS,
+        4: {"n": 4, "titulo": "Robots móviles para la agricultura de precisión"},
+        5: {"n": 5, "titulo": "A Dataset of University Students' Stress and Anxiety Levels"},
+    }
+    cited = 'Hay un trabajo llamado "Robots móviles para la agricultura de precisión" [4].'
+    assert checks.check(answer((cited, [4])), rows, ROSTER) == []
+    both = cited[:-1] + ' y "Control difuso de un brazo robótico industrial" [4].'
+    assert "fuentes" in [p.rule for p in checks.check(answer((both, [4])), rows, ROSTER)]
+    # An apostrophe inside a title does not end the quote early enough to matter.
+    quoted = "Hay un trabajo llamado 'A Dataset of University Students' Stress and Anxiety' [5]."
+    assert checks.check(answer((quoted, [5])), rows, ROSTER) == []
+    # Short quotes next to each other are separate quotes, and a long title may be shortened.
+    short = "Hay 'Robots' [4] y 'Control' [4], y 'Robots móviles para la agricultura...' [4]."
+    assert checks.check(answer((short, [4])), rows, ROSTER) == []
+
+
+def test_a_block_without_fuentes_takes_the_rows_its_text_cites() -> None:
+    parsed = checks.parse(
+        {"bloques": [{"texto": "Uno [1] y otro [2, 3]."}], "sin_resultados": False}
+    )
+    assert parsed.paragraphs[0].sources == (1, 2, 3)
+    with pytest.raises(checks.ShapeError):
+        checks.parse({"bloques": [{"texto": "Uno [1].", "fuentes": "1"}], "sin_resultados": False})
