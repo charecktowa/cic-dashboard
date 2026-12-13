@@ -46,6 +46,7 @@ class Client:
         self.calls: list[str] = []
         self.tool_choices: list[str] = []
         self.answer_messages: Sequence[Mapping[str, Any]] = []
+        self.tool_messages: Sequence[Mapping[str, Any]] = []
 
     def decide(self, state: Mapping[str, Any], questions: Mapping[str, Any]) -> Decision:
         self.calls.append("decide")
@@ -64,6 +65,7 @@ class Client:
     ) -> ToolStep:
         self.calls.append("tools")
         self.tool_choices.append(tool_choice)
+        self.tool_messages = messages
         return self.steps.pop(0)
 
     def chat_structured(
@@ -490,3 +492,33 @@ def test_one_retried_call_resolves_one_failure_of_its_tool(
     assert agent.unresolved([("a", "x")], ["a", "a"]) == []
     chat, _ = service(client, roster, tmp_path)
     assert chat.turn("s1", "v1", [], "¿Quién publica más?").outcome is Outcome.UNAVAILABLE
+
+
+def test_a_question_by_sex_is_answered_by_topic_with_a_note(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, _ = service(client, roster, tmp_path)
+    client.answer = ranking_answer(chat)
+    turn = chat.turn("s1", "v1", [], "¿Qué profesoras tienen más publicaciones?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert turn.preface == responses.BY_SEX
+    # Neither model sees the feminine role: the answer would repeat it and fail `genero`.
+    asked = "¿Qué personas docentes tienen más publicaciones?"
+    assert client.tool_messages[-1]["content"] == asked
+    assert any(m.get("content") == asked for m in client.answer_messages)
+
+
+def test_a_question_by_sex_with_no_results_keeps_the_note(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(
+        decision(),
+        [step(("rank_people", {"metric": "publicaciones"}))],
+        {"bloques": [], "sin_resultados": True},
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Qué investigadoras tienen más publicaciones?")
+    # Alone, "No encontré…" could read as "no women".
+    assert turn.outcome is Outcome.NO_RESULTS
+    assert turn.preface == responses.BY_SEX

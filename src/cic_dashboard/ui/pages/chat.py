@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import streamlit as st
 
-from cic_dashboard.chat import responses
+from cic_dashboard.chat import policy, responses
 from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
 from cic_dashboard.chat.checks import CITATION, Paragraph
 from cic_dashboard.chat.limits import (
@@ -138,9 +138,18 @@ def history(exchanges: list[Exchange]) -> list[dict[str, str]]:
     messages = []
     for exchange in exchanges:
         if exchange.turn.fixed is None:
-            messages.append({"role": "user", "content": exchange.question})
+            messages.append({"role": "user", "content": asked(exchange)})
             messages.append({"role": "assistant", "content": answer_text(exchange.turn)})
     return messages
+
+
+def asked(exchange: Exchange) -> str:
+    """The question as the models answered it: neutral if it asked for people by sex, so a
+    follow-up does not read "¿Qué profesoras…?" as a filter that was applied. The note itself
+    stays out: given back as the model's words, a fixed text gets copied (see history())."""
+    if exchange.turn.preface == responses.BY_SEX:
+        return policy.neutral(exchange.question)
+    return exchange.question
 
 
 def ask(question: str) -> None:
@@ -214,9 +223,10 @@ def cited(paragraph: Paragraph) -> str:
 
 def shown_text(turn: Turn) -> str:
     """The answer as the visitor saw it, in plain text: what a report keeps for review."""
+    lines = [turn.preface] if turn.preface is not None else []
     if turn.fixed is not None:
-        return turn.fixed
-    lines = [with_citations(p) for p in turn.paragraphs]
+        return "\n\n".join([*lines, turn.fixed])
+    lines += [with_citations(p) for p in turn.paragraphs]
     if turn.sources:
         lines.append("Fuentes: " + " · ".join(f"[{s.n}] {s.label}" for s in turn.sources))
     lines.extend(turn.notes)
@@ -224,6 +234,8 @@ def shown_text(turn: Turn) -> str:
 
 
 def draw_turn(turn: Turn) -> None:
+    if turn.preface is not None:
+        st.markdown(turn.preface)
     if turn.fixed is not None:
         st.markdown(turn.fixed)
         return

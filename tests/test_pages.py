@@ -1899,3 +1899,46 @@ def test_grouped_citations_are_not_repeated(chat_turns: ChatTurns, written: str)
     # Nothing appended: the paragraph is exactly what the model wrote.
     body = f"Persona 1 y Persona 2 publican sobre robots {written}."
     assert md_escape(body) in [m.value for m in app.markdown]
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_note_before_the_answer_is_drawn_first_and_reported(chat_turns: ChatTurns) -> None:
+    from dataclasses import replace
+
+    chat_turns.answers.append(replace(chat_answer("Persona 1 trabaja en IA."), preface="Nota."))
+    app = ask_chat(open_page("pregunta"), "¿Qué profesoras trabajan en IA?")
+    assert not app.exception, app.exception
+    shown = [m.value for m in app.markdown]
+    assert shown.index("Nota.") < shown.index(md_escape("Persona 1 trabaja en IA. [1]"))
+    session = chat_turns.calls[0][0]
+    next(b for b in app.button if str(b.key) == f"report-{session}-1").click().run()
+    with sqlite3.connect(chat_db_path()) as db:
+        (answer,) = db.execute(
+            "SELECT answer FROM reports WHERE session = ?", (session,)
+        ).fetchone()
+    assert answer.startswith("Nota.\n\nPersona 1 trabaja en IA. [1]")
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_note_before_a_fixed_text_is_drawn_first(chat_turns: ChatTurns) -> None:
+    no_results = Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS, preface=responses.BY_SEX)
+    chat_turns.answers.append(no_results)
+    app = ask_chat(open_page("pregunta"), "¿Qué investigadoras trabajan en robots?")
+    assert not app.exception, app.exception
+    shown = [m.value for m in app.markdown]
+    assert shown.index(responses.BY_SEX) < shown.index(responses.NO_RESULTS)
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_follow_up_sees_a_question_by_sex_as_the_models_answered_it(
+    chat_turns: ChatTurns,
+) -> None:
+    from dataclasses import replace
+
+    by_sex = replace(chat_answer("Persona 1 trabaja en IA."), preface=responses.BY_SEX)
+    chat_turns.answers += [by_sex, chat_answer("Persona 1 publica.")]
+    app = ask_chat(open_page("pregunta"), "¿Qué profesoras trabajan en IA?")
+    ask_chat(app, "¿Y cuál publica más?")
+    assert not app.exception, app.exception
+    history = chat_turns.calls[1][2]
+    assert history[0] == {"role": "user", "content": "¿Qué personas docentes trabajan en IA?"}

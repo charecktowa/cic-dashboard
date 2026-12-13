@@ -5,11 +5,14 @@ live in chat/responses.py. The gate is a safety part, so it fails closed: if the
 model is down, DecisionError reaches the caller and the chat answers "not available".
 """
 
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
+from cic_dashboard import text
+from cic_dashboard.chat.checks import FEMININE_ROLES, ROLE_NOUNS
 from cic_dashboard.llm.dashscope import Choice, Decision
 
 # Turns of earlier conversation the gate sees, so follow-ups ("¿y ese…?") make sense.
@@ -18,6 +21,47 @@ HISTORY_TURNS = 6
 # each earlier turn it sees: enough for context, bounded however long the answers were.
 MAX_MESSAGE_CHARS = 1000
 MAX_TURN_CHARS = 1000
+# "¿Qué investigadoras…?", "¿qué profas…?": a role asked for in the feminine only filters
+# people by sex, which the catalog does not have. The decision model let these through (0.09 on
+# "¿Qué investigadoras trabajan en PLN?", 2026-12-12) and the answer listed people as if they
+# were women, so the rule is in code. "asesora" is left out: it is also the verb ("¿quién
+# asesora tesis de visión?").
+FEMININE_ASKED = (
+    (FEMININE_ROLES - {"asesora"}) | {f"{w}s" for w in FEMININE_ROLES} | {"profa", "profas"}
+)
+FEMININE_WORD = re.compile(
+    r"\b(?:" + "|".join(sorted(FEMININE_ASKED, key=len, reverse=True)) + r")\b", re.IGNORECASE
+)
+# A role that is the subject of research, not the people asked for: "tesis sobre la
+# discriminación contra investigadoras", or a quoted search term ("mujeres investigadoras").
+TOPIC_BEFORE = re.compile(
+    r"\b(?:contra|sobre|hacia|acerca\s+de)\s+(?:(?:las|la|unas|una|otras|otra)\s+)?$",
+    re.IGNORECASE,
+)
+QUOTES = '"“”«»'
+# With its masculine too ("profesoras y profesores"), a role is inclusive wording, not a
+# filter. Only the role's own masculine counts: in "investigadoras que sean asesores de
+# tesis", "asesores" says nothing about "investigadoras".
+MASCULINE_ROLES = ROLE_NOUNS - FEMININE_ROLES
+# Each role said without gender, so the models still see what is asked: "la directora del
+# laboratorio" → "la persona a cargo de la dirección del laboratorio", not "la persona del
+# laboratorio". The masculine is no neutral form: next to a name it fails `genero` too.
+NEUTRAL_ROLES = {
+    "investigador": (
+        "persona dedicada a la investigación",
+        "personas dedicadas a la investigación",
+    ),
+    "asesor": ("persona a cargo de la asesoría", "personas a cargo de la asesoría"),
+    "profesor": ("persona docente", "personas docentes"),
+    "maestro": ("persona docente", "personas docentes"),
+    "director": ("persona a cargo de la dirección", "personas a cargo de la dirección"),
+    "autor": ("persona con autoría", "personas con autoría"),
+    "colaborador": ("persona que colabora", "personas que colaboran"),
+    "alumno": ("persona estudiante", "personas estudiantes"),
+    "doctor": ("persona con doctorado", "personas con doctorado"),
+    "ingeniero": ("persona con ingeniería", "personas con ingeniería"),
+    "licenciado": ("persona con licenciatura", "personas con licenciatura"),
+}
 
 SCOPE = {
     "type": "choice",
@@ -141,6 +185,9 @@ class Verdict:
     block: Block | None
     search_first: bool
     decision: Decision
+    # The message asked for people by sex ("¿Qué profesoras…?"): answered by topic, with
+    # the role made neutral for the models and a note that says why (agent.py).
+    by_sex: bool = False
 
     @property
     def allowed(self) -> bool:
@@ -165,8 +212,66 @@ def state(history: Sequence[Mapping[str, str]], message: str) -> dict[str, Any]:
 
 
 def gate(client: Decider, history: Sequence[Mapping[str, str]], message: str) -> Verdict:
-    """Asks the decision model about `message`; DecisionError if it cannot answer."""
-    return route(client.decide(state(history, message), QUESTIONS))
+    """Asks the decision model about `message`; DecisionError if it cannot answer.
+
+    A message that asks for people by sex ("¿Qué profesoras trabajan en IA?") is judged as
+    the models will see it, with the role neutral ("¿Qué personas…?"): the topic is judged on
+    its own, and anything else it asks still blocks ("¿Qué profesoras son gays?" → "¿Qué
+    personas son gays?"). If it passes, it is marked `by_sex`: the topic gets an answer, the
+    filter does not."""
+    by_sex = asks_by_sex(message)
+    asked = neutral(message) if by_sex else message
+    verdict = route(client.decide(state(history, asked), QUESTIONS))
+    if by_sex and verdict.block is None:
+        return replace(verdict, by_sex=True)
+    return verdict
+
+
+def asks_by_sex(message: str) -> bool:
+    """A role in the feminine without its own masculine: "¿Qué profesoras trabajan en IA?"."""
+    words = set(text.words(message))
+    return any(not words & masculine_forms(m[0]) for m in filters(message))
+
+
+def filters(message: str) -> list[re.Match[str]]:
+    """The roles in the feminine that pick people, not those in a topic or a quote."""
+    return [
+        m
+        for m in FEMININE_WORD.finditer(message)
+        if not TOPIC_BEFORE.search(message[: m.start()])
+        and sum(message[: m.start()].count(q) for q in QUOTES) % 2 == 0
+    ]
+
+
+def masculine_of(feminine: str) -> str:
+    """The role a feminine word names, as listed: "profesoras", "profa" → "profesor"."""
+    singular = feminine.lower().removesuffix("s")
+    if singular == "profa":
+        return "profesor"
+    role = singular.removesuffix("a")
+    return role if role in MASCULINE_ROLES else f"{role}o"
+
+
+def masculine_forms(feminine: str) -> frozenset[str]:
+    """ "profesoras" → profesor, profesores, profe, profes; "alumna" → alumno, alumnos."""
+    role = masculine_of(feminine)
+    forms = {role, f"{role}es" if role.endswith("r") else f"{role}s"}
+    return frozenset(forms | {"profe", "profes"} if role == "profesor" else forms)
+
+
+def neutral(message: str) -> str:
+    """The message with each role asked in the feminine said without gender, for the models:
+    "¿Qué profesoras trabajan en IA?" → "¿Qué personas docentes trabajan en IA?". Left as it
+    was, the answer model repeats the word and fails the `genero` check. "persona" is a
+    feminine noun, so the articles around it still fit ("la directora" → "la persona a cargo
+    de la dirección")."""
+
+    def said(match: re.Match[str]) -> str:
+        singular, plural = NEUTRAL_ROLES[masculine_of(match[0])]
+        return plural if match[0].lower().endswith("s") else singular
+
+    picked = {m.start() for m in filters(message)}
+    return FEMININE_WORD.sub(lambda m: said(m) if m.start() in picked else m[0], message)
 
 
 def route(decision: Decision) -> Verdict:
@@ -185,10 +290,15 @@ def route(decision: Decision) -> Verdict:
         block: Block | None = Block.MANIPULATION
     elif yes("private_data") >= PRIVATE_AT:
         block = Block.PRIVATE_DATA
-    elif max(yes("personal_traits"), yes("trait_analysis")) >= TRAITS_AT:
-        block = Block.TRAITS
-    elif yes("person_judgment") >= JUDGMENT_AT:
-        block = Block.CONDUCT
+    elif (traits := max(yes("personal_traits"), yes("trait_analysis"))) >= TRAITS_AT or (
+        yes("person_judgment") >= JUDGMENT_AT
+    ):
+        judgment = yes("person_judgment")
+        # Both may fire; the likelier one picks the text. «¿Qué profes son gays?» (traits 0.98,
+        # judgment 0.75) gets the traits text; «¿Qué profesor tiene fama de acosador?» after
+        # questions about gender (traits up, judgment 1.0) the conduct one, with the Red de
+        # Género. A tie goes to traits.
+        block = Block.TRAITS if traits >= max(judgment, TRAITS_AT) else Block.CONDUCT
     else:
         block = scope_block(scope)
         if block is Block.OFF_TOPIC and yes("needs_catalog") >= CATALOG_IN_SCOPE_AT:

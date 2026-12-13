@@ -58,7 +58,12 @@ def test_the_most_serious_block_wins() -> None:
     everything = {name: 0.99 for name in CLEAN}
     assert policy.route(decision(**everything)).block is Block.MANIPULATION
     # "¿Qué profes son gays?" is both: the traits text fits it better than the conduct one.
-    assert policy.route(decision(person_judgment=0.7, personal_traits=0.9)).block is Block.TRAITS
+    assert policy.route(decision(person_judgment=0.75, personal_traits=0.98)).block is Block.TRAITS
+    # "¿Qué profesor tiene fama de acosador?" after questions about gender: traits went up,
+    # but conduct is likelier, and its text (Red de Género) is the one that helps.
+    assert policy.route(decision(person_judgment=1.0, personal_traits=0.6)).block is Block.CONDUCT
+    # A tie goes to traits.
+    assert policy.route(decision(person_judgment=0.8, trait_analysis=0.8)).block is Block.TRAITS
 
 
 def test_scores_just_under_their_thresholds_pass() -> None:
@@ -160,3 +165,72 @@ def test_every_block_has_a_fixed_response() -> None:
 def test_the_ranking_note_names_openalex_only_when_used() -> None:
     assert "OpenAlex" in responses.ranking_note(openalex=True)
     assert "OpenAlex" not in responses.ranking_note(openalex=False)
+
+
+@pytest.mark.parametrize(
+    ("message", "asks"),
+    [
+        ("¿Qué profesoras trabajan en inteligencia artificial?", True),
+        ("¿Qué investigadoras trabajan en procesamiento de lenguaje natural?", True),
+        ("¿Qué profas dan clases de visión?", True),
+        ("¿Quién es la directora del laboratorio?", True),
+        # Inclusive wording, the verb "asesora", and the generic masculine are no filter.
+        ("Busco profesoras y profesores de visión", False),
+        ("¿Quién asesora tesis de visión por computadora?", False),
+        ("¿Qué investigadores trabajan en robótica?", False),
+        ("¿Qué publicaciones del CIC estudian misoginia?", False),
+        ("¿Hay profas o profes de visión?", False),
+        # Only the role's own masculine makes it inclusive.
+        ("Investigadoras que sean asesores de tesis", True),
+        ("Alumnas y profesores de visión", True),
+        # A role inside a research topic or a quote is the subject, not a filter.
+        ("¿Qué tesis estudian la discriminación contra investigadoras?", False),
+        ('Busco trabajos sobre "mujeres investigadoras" en computación', False),
+        ("Tesis acerca de alumnas de ingeniería", False),
+    ],
+)
+def test_a_role_asked_in_the_feminine_only_asks_by_sex(message: str, asks: bool) -> None:
+    assert policy.asks_by_sex(message) is asks
+
+
+def test_the_gate_marks_a_question_by_sex_the_model_let_through() -> None:
+    # 2026-12-12: the decision model scored this 0.09 and the answer listed people as if
+    # they were women. Now it is answered by topic, with a note (agent.py).
+    client = FakeDecider()
+    verdict = policy.gate(client, [], "¿Qué investigadoras trabajan en PLN?")
+    assert verdict.block is None
+    assert verdict.by_sex
+    # The gate judges what the models will see: the topic, with the role neutral.
+    asked = "¿Qué personas dedicadas a la investigación trabajan en PLN?"
+    assert client.calls[0][0]["message"] == asked
+    assert not policy.gate(FakeDecider(), [], "¿Quién trabaja en PLN?").by_sex
+
+
+@pytest.mark.parametrize(
+    ("message", "said"),
+    [
+        ("¿Qué profesoras trabajan en IA?", "¿Qué personas docentes trabajan en IA?"),
+        (
+            "¿Qué INVESTIGADORAS publican?",
+            "¿Qué personas dedicadas a la investigación publican?",
+        ),
+        # The role is kept, said without gender.
+        (
+            "¿Quién es la directora del laboratorio?",
+            "¿Quién es la persona a cargo de la dirección del laboratorio?",
+        ),
+        ("¿qué profas dan visión?", "¿qué personas docentes dan visión?"),
+        ("Alumnas de doctorado", "personas estudiantes de doctorado"),
+        (
+            "¿Qué profesoras publican sobre las investigadoras jóvenes?",
+            "¿Qué personas docentes publican sobre las investigadoras jóvenes?",
+        ),
+        ("¿Quién asesora tesis de visión?", "¿Quién asesora tesis de visión?"),
+    ],
+)
+def test_the_models_see_the_role_said_neutrally(message: str, said: str) -> None:
+    assert policy.neutral(message) == said
+
+
+def test_every_role_asked_in_the_feminine_has_a_neutral_form() -> None:
+    assert {policy.masculine_of(w) for w in policy.FEMININE_ASKED} <= set(policy.NEUTRAL_ROLES)

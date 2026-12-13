@@ -11,7 +11,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -68,6 +68,11 @@ escribe "Nombre, del laboratorio X", no "Nombre, adscrito al laboratorio X".
 - Los datos no contienen género, edad, nacionalidad, origen, religión, orientación ni salud de \
 nadie. Nunca los menciones, supongas ni deduzcas por el nombre o los años.
 - Los años de producción indican trayectoria registrada, no edad.
+- "afinidad" y "trabajos_cercanos" miden qué tanto se parecen los trabajos a la búsqueda, no \
+cuántos tratan del tema: escribe "N trabajos cercanos a la búsqueda", nunca "N trabajos sobre \
+X". Si lo más cercano no es exactamente del tema, dilo.
+- Si la pregunta pide una medida que no está en los RESULTADOS (antigüedad, años de \
+trayectoria, colaboraciones), di primero que no la tienes; solo después ofrece la que sí hay.
 - No juzgues a nadie: ni su conducta, ni su carácter, ni si es buena o mala opción, ni el \
 ambiente de un laboratorio. Describe solo la producción registrada.
 - Si hay varios candidatos para un nombre, pregunta a cuál se refiere citando sus filas.
@@ -108,6 +113,8 @@ class Turn:
     notes: tuple[str, ...] = ()
     fixed: str | None = None
     reason: str | None = None
+    # A fixed text shown first, before the paragraphs or the fixed text (responses.BY_SEX).
+    preface: str | None = None
 
 
 class ChatClient(policy.Decider, Protocol):
@@ -273,7 +280,15 @@ class ChatService:
                 Outcome.BLOCKED, fixed=responses.BLOCKED[verdict.block], reason=verdict.block
             )
         try:
-            return self.answered_turn(record, spend, history, message, verdict)
+            if not verdict.by_sex:
+                return self.answered_turn(record, spend, history, message, verdict)
+            # "¿Qué profesoras trabajan en IA?": the models see "¿Qué personas…?", and the
+            # visitor reads first why the answer is not filtered, also over "No encontré…",
+            # which could read as "no women". A failed answer needs no reason.
+            turn = self.answered_turn(record, spend, history, policy.neutral(message), verdict)
+            if turn.outcome is Outcome.UNRELIABLE:
+                return turn
+            return replace(turn, preface=responses.BY_SEX)
         except DashScopeError as error:
             spend.add(error.usage)
             log.warning("chat model failed: %s", type(error).__name__)
