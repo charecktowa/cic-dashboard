@@ -6,7 +6,7 @@ import streamlit as st
 from cic_dashboard.snapshot.analytics import unique_duos
 from cic_dashboard.snapshot.store import load
 from cic_dashboard.ui.charts import show
-from cic_dashboard.ui.theme import LABELS, ORANGE_SCALE, lab_code, lab_colors, translucent
+from cic_dashboard.ui.theme import GOLD_SCALE, LABELS, lab_code, lab_colors, translucent
 from cic_dashboard.ui.widgets import explain, footer, lab_codes
 
 pairs = load("lab_pairs")
@@ -40,7 +40,7 @@ fig = px.imshow(
     grid.select(labs_here).to_numpy(),
     x=codes,
     y=[lab_code(lab) for lab in grid["lab_a"]],
-    color_continuous_scale=ORANGE_SCALE,
+    color_continuous_scale=GOLD_SCALE,
     labels={
         "x": "Laboratorio del Director 2" if directed else "Con",
         "y": "Laboratorio del Director 1" if directed else "Laboratorio",
@@ -135,7 +135,7 @@ fig = px.bar(
     y="duo",
     orientation="h",
     color="theses",
-    color_continuous_scale=ORANGE_SCALE,
+    color_continuous_scale=GOLD_SCALE,
     labels={**LABELS, "duo": "Dupla", "theses": "Tesis en común"},
 )
 fig.update_layout(coloraxis_showscale=False, height=26 * duos.height + 80)

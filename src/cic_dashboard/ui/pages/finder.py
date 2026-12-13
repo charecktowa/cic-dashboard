@@ -25,7 +25,7 @@ from cic_dashboard.ui.format import count_label
 from cic_dashboard.ui.markdown import md_escape
 from cic_dashboard.ui.profile import profile_dialog
 from cic_dashboard.ui.search import charge, index_version, search, title_index
-from cic_dashboard.ui.theme import LABELS, TEAL_SCALE, lab_colors
+from cic_dashboard.ui.theme import LABELS, RED_SCALE, lab_colors
 from cic_dashboard.ui.widgets import explain, footer
 
 EXAMPLES = {
@@ -44,7 +44,7 @@ log = logging.getLogger("cic.finder")
 
 # --- Notices about the results -----------------------------------------------------------------
 
-UNAVAILABLE = "El modelo no respondió esta vez"
+UNAVAILABLE = "No pudimos completar esta ayuda ahora. Inténtalo de nuevo más tarde."
 # Icons shared by several notices on this page.
 INFO_ICON = ":material/info:"
 NO_MATCH_ICON = ":material/search_off:"
@@ -68,18 +68,20 @@ FALLBACK_NOTICES = {
     ),
     Fallback.NO_INDEX: (
         "info",
-        "Aún no se generó el índice semántico; se usa la búsqueda por términos.",
+        "La búsqueda por significado todavía no está disponible; te mostramos resultados por "
+        "coincidencia de términos.",
         INFO_ICON,
     ),
     Fallback.NO_KEY: (
         "info",
-        "DashScope no está configurado en el servidor; se usa la búsqueda por términos.",
+        "La búsqueda por significado no está disponible por ahora; te mostramos resultados por "
+        "coincidencia de términos.",
         INFO_ICON,
     ),
     Fallback.STALE_INDEX: (
         "info",
-        "El índice semántico es de otra instantánea de datos; se usa la búsqueda por "
-        "términos hasta reconstruirlo.",
+        "La búsqueda por significado está actualizando sus datos; mientras tanto, te mostramos "
+        "resultados por coincidencia de términos.",
         ":material/update:",
     ),
     Fallback.BAD_INDEX: ("warning", SEMANTIC_FAILED, CLOUD_OFF_ICON),
@@ -101,7 +103,9 @@ def notices(results: Results) -> list[tuple[str, str, str]]:
         return [FALLBACK_NOTICES[results.fallback]]
     found = []
     if not results.reranked:
-        warning = "No se pudo ordenar los títulos con el reranker; se usa el ranking híbrido."
+        warning = (
+            "No se pudo afinar el orden de los títulos; mostramos el orden inicial de la búsqueda."
+        )
         found.append(("warning", warning, CLOUD_OFF_ICON))
     if results.uncovered:
         missing = ", ".join(f"«{word}»" for word in results.uncovered)
@@ -395,10 +399,20 @@ else:
     footer()
     st.stop()
 
-chart_labels = {**LABELS, "matched": "Obra más afín" if semantic else LABELS["matched"]}
+chart_labels = {
+    **LABELS,
+    "affinity": "Afinidad relativa (%)",
+    "matched": "Obra más afín" if semantic else LABELS["matched"],
+}
 # One read for the chart and the cards: load() rereads the table if its file changes,
 # and with two reads a change mid-page could make them name different labs.
 profiles = load("people")
+st.info(
+    "La afinidad compara títulos del catálogo con tu idea. 100 representa el resultado más "
+    "cercano de esta búsqueda; no es una probabilidad de éxito ni una evaluación de la persona. "
+    "Revisa las obras relacionadas antes de decidir.",
+    icon=INFO_ICON,
+)
 left, right = st.columns(2, gap="large")
 with left:
     st.subheader("Laboratorios afines")
@@ -412,7 +426,7 @@ with left:
             y="lab",
             orientation="h",
             color="affinity",
-            color_continuous_scale=TEAL_SCALE,
+            color_continuous_scale=RED_SCALE,
             range_color=[0, 100],
             hover_data={"matched": True, "affinity": True},
             labels=chart_labels,

@@ -9,6 +9,7 @@ import streamlit as st
 
 from cic_dashboard.ui.format import number
 from cic_dashboard.ui.theme import (
+    CHART_COLORS,
     KIND_COLORS,
     LABELS,
     LIFT_MAX,
@@ -24,6 +25,10 @@ YEAR_TICKS = 20
 WRAP_AT = 26
 # Minimum height per bar when labels take two lines, so they do not overlap.
 WRAPPED_ROW = 42
+
+# Plotly Express chooses series colors while constructing each figure, so set its shared
+# default here. Explicit maps (especially the stable per-lab colors) still take precedence.
+px.defaults.color_discrete_sequence = CHART_COLORS
 
 
 def wrap(label: str) -> str:

@@ -6,7 +6,7 @@ from cic_dashboard.config import current_year
 from cic_dashboard.snapshot.store import load, load_optional
 from cic_dashboard.ui.charts import show, show_openalex_venues, show_venues, year_axis
 from cic_dashboard.ui.format import number, ratio
-from cic_dashboard.ui.theme import BLUE, CORAL, KIND_COLORS, LABELS, TEAL, lab_colors
+from cic_dashboard.ui.theme import GOLD, INK, KIND_COLORS, LABELS, RED, lab_colors
 from cic_dashboard.ui.widgets import ALL_LABS, OPENALEX_URL, explain, footer
 
 # Read on every rerun: the server outlives a New Year.
@@ -60,11 +60,11 @@ else:
         labels=LABELS,
     )
 year_axis(fig, scoped["year"].unique().sort().to_list())
-show(fig)
 st.caption(
     "Un producto con autores de dos laboratorios cuenta una vez para cada uno al separar por "
     "laboratorio. El año en curso es parcial."
 )
+show(fig)
 
 # --- Race -------------------------------------------------------------------
 
@@ -142,7 +142,7 @@ with left:
         x="year",
         y="projects",
         color="scope",
-        color_discrete_map={"Un laboratorio": TEAL, "Varios laboratorios": CORAL},
+        color_discrete_map={"Un laboratorio": RED, "Varios laboratorios": GOLD},
         labels=LABELS,
         title="Proyectos por año",
     )
@@ -154,7 +154,7 @@ with right:
         sizes,
         x="members",
         y="projects",
-        color_discrete_sequence=[BLUE],
+        color_discrete_sequence=[INK],
         labels=LABELS,
         title="Tamaño del equipo",
     )

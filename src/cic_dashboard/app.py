@@ -11,6 +11,8 @@ import logging
 
 import streamlit as st
 
+from cic_dashboard.ui.styles import apply as apply_styles
+
 
 @st.cache_resource
 def configure_logging() -> None:
@@ -29,6 +31,7 @@ def configure_logging() -> None:
 
 configure_logging()
 st.set_page_config(page_title="El CIC en datos", page_icon="🔭", layout="wide")
+apply_styles()
 
 # (file in ui/pages/, title, Material icon, public URL path, shown in the menu). Files are
 # named in English; the URL paths keep the Spanish addresses, and every shared ?persona= link,
@@ -38,7 +41,7 @@ PAGES = [
     ("finder", "Encuentra tu lab", "explore", "encuentra", True),
     ("labs", "Laboratorios", "science", "laboratorios", True),
     ("advisors", "Asesores", "school", "asesores", True),
-    ("profile", "Perfil de asesor", "person_search", "perfil", True),
+    ("profile", "Perfiles", "person_search", "perfil", True),
     ("topics", "Temas", "trending_up", "temas", True),
     ("collaboration", "Colaboración", "hub", "colaboracion", True),
     ("production", "Producción", "article", "produccion", True),

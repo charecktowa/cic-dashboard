@@ -1,0 +1,129 @@
+"""Small, shared visual refinements for Streamlit's native components."""
+
+import streamlit as st
+
+
+def apply() -> None:
+    """Set a readable page rhythm and consistent focus and control states."""
+    st.markdown(
+        """
+        <style>
+        [data-testid="stMainBlockContainer"] {
+            max-width: 1440px;
+            padding: clamp(1.25rem, 3.5vh, 2.5rem) clamp(1rem, 3vw, 2.5rem) 4rem;
+        }
+
+        [data-testid="stHeadingWithActionElements"] h1 {
+            font-size: clamp(2.25rem, 4vw, 3.25rem);
+            font-weight: 720;
+            letter-spacing: -0.035em;
+            line-height: 1.08;
+            margin-bottom: 0.55rem;
+        }
+
+        [data-testid="stHeadingWithActionElements"] h2 {
+            font-size: clamp(1.45rem, 2vw, 1.75rem);
+            font-weight: 680;
+            letter-spacing: -0.02em;
+            margin-top: 2.25rem;
+            margin-bottom: 0.65rem;
+        }
+
+        [data-testid="stMarkdownContainer"] > p {
+            max-width: 78ch;
+            line-height: 1.58;
+        }
+
+        [data-testid="stMetric"] {
+            border-radius: 0.8rem;
+        }
+
+        [data-testid="stMetricLabel"] {
+            font-weight: 600;
+        }
+
+        [data-testid="stBaseButton-primary"],
+        [data-testid="stBaseButton-secondary"] {
+            border-radius: 0.65rem;
+            font-weight: 620;
+            transition: background-color 140ms ease, border-color 140ms ease;
+        }
+
+        [data-testid="stTextInputRootElement"] input,
+        [data-testid="stTextAreaRootElement"] textarea {
+            border-radius: 0.65rem;
+        }
+
+        button:focus-visible,
+        a:focus-visible,
+        input:focus-visible,
+        textarea:focus-visible,
+        [role="combobox"]:focus-visible,
+        [role="tab"]:focus-visible {
+            outline: 3px solid #C54B53 !important;
+            outline-offset: 3px;
+        }
+
+        .st-key-cic-home-hero {
+            background: color-mix(in srgb, #C54B53 8%, transparent);
+            border: 1px solid rgba(197, 75, 83, 0.32);
+            border-left: 4px solid #C54B53;
+            border-radius: 0.9rem;
+            margin: 0.25rem 0 1.4rem;
+            padding: clamp(1rem, 2.8vw, 1.8rem);
+        }
+
+        .st-key-cic-home-hero [data-testid="stHeadingWithActionElements"] h1 {
+            margin-top: 0;
+        }
+
+        @media (max-width: 640px) {
+            [data-testid="stMainBlockContainer"] {
+                padding: 1rem 0.85rem 2.5rem;
+            }
+
+            [data-testid="stHeadingWithActionElements"] h1 {
+                font-size: 2.1rem;
+            }
+
+            [data-testid="stHeadingWithActionElements"] h2 {
+                margin-top: 1.75rem;
+            }
+
+            [data-testid="stExpandSidebarButton"][aria-label="Expand sidebar"] {
+                display: flex;
+                align-items: center;
+                gap: 0.3rem;
+                min-width: 4.5rem;
+                min-height: 44px;
+                padding-inline: 0.55rem;
+            }
+
+            [data-testid="stExpandSidebarButton"][aria-label="Expand sidebar"]::after {
+                content: "Menú";
+                color: inherit;
+                font-size: 0.78rem;
+                font-weight: 600;
+            }
+
+            [role="radiogroup"] button[role="radio"] {
+                min-height: 44px;
+                padding-inline: 0.65rem;
+            }
+
+            [role="tab"] {
+                min-height: 44px;
+                padding-block: 0.45rem;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                scroll-behavior: auto !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )

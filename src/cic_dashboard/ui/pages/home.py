@@ -11,13 +11,25 @@ from cic_dashboard.ui.widgets import footer
 
 # Read on every rerun: the server outlives a New Year.
 this_year = current_year()
-st.title("El CIC en datos")
-st.markdown(
-    "La investigación del **Centro de Investigación en Computación (CIC) del IPN** en datos: "
-    "qué se investiga, en qué laboratorios, con quién y cómo ha cambiado con los años. Para "
-    "estudiantes que buscan **tema de tesis, laboratorio o asesor**, y para quien tenga "
-    "curiosidad por la computación que se hace en el CIC."
-)
+with st.container(border=True, key="cic-home-hero"):
+    intro, action = st.columns([3, 1.25], vertical_alignment="center")
+    with intro:
+        st.title("El CIC en datos")
+        st.markdown(
+            "Explora qué investiga el **Centro de Investigación en Computación del IPN**, "
+            "quién lo hace y cómo cambia. Si buscas tema, laboratorio o asesor, empieza "
+            "por tu idea."
+        )
+    with action:
+        st.button(
+            "Explora una idea",
+            type="primary",
+            icon=":material/search:",
+            on_click=st.switch_page,
+            args=("ui/pages/finder.py",),
+            width="stretch",
+        )
+        st.caption("Encuentra laboratorios y asesores con temas afines.")
 
 outputs = load("outputs_by_year").filter(pl.col("lab").is_null())
 per_year = every_year(
@@ -33,9 +45,14 @@ with st.container(horizontal=True, gap="small"):
         st.metric(
             metric,
             f"{value:,}",
+            # Streamlit only applies `delta_color` to the sparkline when delta is nonempty.
+            # Whitespace keeps the indicator visually blank; turn off its arrow as well.
+            delta=" " if sparkline else None,
+            delta_arrow="off",
             border=True,
             chart_data=sparkline,
             chart_type="area",
+            delta_color="primary" if sparkline else "normal",
             help="La línea muestra los productos por año en los últimos 15 años."
             if sparkline
             else None,
