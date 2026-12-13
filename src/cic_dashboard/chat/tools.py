@@ -14,13 +14,14 @@ dictionary does not explain raises instead of reaching a model.
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import polars as pl
 
 from cic_dashboard.chat import dictionary, names
 from cic_dashboard.config import current_year
-from cic_dashboard.domain import ROLES
+from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
 from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
@@ -71,6 +72,43 @@ OPENALEX_METRICS = {
 }
 METRICS = [*THESIS_METRICS, *PUBLICATION_METRICS, *PROJECT_METRICS, *OPENALEX_METRICS]
 
+# list_works: what it lists, and the order each kind allows.
+WORK_KINDS = [
+    "publicaciones",
+    "articulos",
+    "congresos",
+    "proyectos",
+    "tesis",
+    "tesis_maestria",
+    "tesis_doctorado",
+    "openalex",
+]
+THESIS_KINDS = {"tesis": None, "tesis_maestria": "Maestría", "tesis_doctorado": "Doctorado"}
+# Each role as what the person does, not as a gendered noun: given "Director 1", the answer
+# wrote "aparece como Director 1" next to a woman's name and failed `genero`.
+ROLE_LABELS = {
+    "Director 1": "dirección",
+    "Director 2": "codirección",
+    "Comité tutorial": "comité tutorial",
+    "Responsable técnico": "responsabilidad técnica",
+    "Colaborador": "colaboración",
+    "Indefinido": "papel no registrado",
+}
+DIRECTING = [ROLE_LABELS[role] for role in DIRECTOR_ROLES]
+WORK_ORDERS = ["recientes", "citas"]
+# OpenAlex types, as a visitor reads them; any other is shown as OpenAlex writes it.
+OPENALEX_TYPES = {
+    "article": "artículo",
+    "book-chapter": "capítulo de libro",
+    "book": "libro",
+    "dataset": "conjunto de datos",
+    "preprint": "preprint",
+    "review": "revisión",
+    "proceedings-article": "artículo en congreso",
+    "conference-paper": "artículo en congreso",
+}
+THESIS_KIND = {"Maestría": "Tesis de maestría", "Doctorado": "Tesis de doctorado"}
+
 
 class ToolInputError(ValueError):
     """Arguments the tool cannot use; the message (Spanish) goes back to the model."""
@@ -119,12 +157,13 @@ TOOL_NAMES = frozenset(
         "compare_labs",
         "topic_trends",
         "collaborations",
+        "list_works",
     ]
 )
 
 
 def definitions() -> list[Payload]:
-    """The six tools as the model sees them (a function: the latest year changes)."""
+    """The tools as the model sees them (a function: the latest year changes)."""
     text = {"type": "string", "minLength": 1, "maxLength": 120}
     return [
         function(
@@ -175,6 +214,23 @@ def definitions() -> list[Payload]:
             "años y el periodo anterior de la misma duración.",
             {"years": {"type": "integer", "minimum": TREND_YEARS[0], "maximum": TREND_YEARS[1]}},
             [],
+        ),
+        function(
+            "list_works",
+            "Lista trabajos concretos del CIC (títulos) de una persona, de un laboratorio o de "
+            "todo el CIC: publicaciones, artículos o congresos del catálogo, proyectos con el "
+            "papel de cada persona, tesis con quién las dirige o está en el comité, o los "
+            "trabajos más citados en OpenAlex con su revista y DOI. Úsala para «muéstrame los "
+            "artículos de…», «qué proyectos dirige…», «qué tesis ha dirigido…».",
+            {
+                "kind": {"type": "string", "enum": WORK_KINDS},
+                "person": text,
+                "lab": text,
+                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": current_year()},
+                "order": {"type": "string", "enum": WORK_ORDERS},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
+            },
+            ["kind"],
         ),
         function(
             "collaborations",
@@ -311,6 +367,7 @@ class ChatTools:
             "compare_labs": self.compare_labs,
             "topic_trends": self.topic_trends,
             "collaborations": self.collaborations,
+            "list_works": self.list_works,
         }
 
     def run(self, name: str, arguments: Mapping[str, Any], *, first_row: int = 1) -> ToolOutput:
@@ -431,6 +488,55 @@ class ChatTools:
         ]
         if ranked.height > MAX_RANKED:
             payload["empatados_sin_mostrar"] = ranked.height - MAX_RANKED
+        return payload
+
+    def list_works(
+        self,
+        kind: str,
+        person: str | None = None,
+        lab: str | None = None,
+        since_year: int | None = None,
+        order: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Payload:
+        if person is not None and lab is not None:
+            raise ToolInputError("Usa person o lab, no los dos.")
+        if order == "citas" and kind != "openalex":
+            raise ToolInputError(
+                "order=citas solo aplica a kind=openalex: el catálogo no tiene citas."
+            )
+        if since_year is not None and kind in THESIS_KINDS:
+            raise ToolInputError("since_year no aplica a tesis: el catálogo no registra su año.")
+        who = person_or_reply(person) if person is not None else None
+        where = lab_or_reply(lab) if lab is not None else None
+        works = work_rows(kind, who, where)
+        if since_year is not None:
+            works = works.filter(pl.col("anio") >= since_year)
+        payload: Payload = {"tipo_trabajo": kind}
+        if kind in THESIS_KINDS and who is not None:
+            # Directing and sitting on a committee are counted apart (the doctorate trap).
+            directs = pl.col("personas").list.eval(
+                (pl.element().struct.field("nombre") == who)
+                & pl.element().struct.field("rol").is_in(DIRECTING)
+            )
+            works = works.with_columns(dirige=directs.list.any())
+            directed = int(works["dirige"].sum())
+            payload |= {"total_dirigidas": directed, "total_comite": works.height - directed}
+            works = works.sort(["dirige", "titulo"], descending=[True, False]).drop("dirige")
+        else:
+            by_citations = kind == "openalex" and order != "recientes"
+            keys = ["citas", "anio", "titulo"] if by_citations else ["anio", "titulo"]
+            descending = [*([True] * (len(keys) - 1)), False]
+            works = works.sort(keys, descending=descending, nulls_last=True)
+        if who is not None:
+            payload["persona_consultada"] = who
+        if where is not None:
+            payload["laboratorio_consultado"] = where
+        if since_year is not None:
+            payload["desde_anio"] = since_year
+        shown = [shown_work(row) for row in works.head(limit).iter_rows(named=True)]
+        payload |= {"total_trabajos": works.height, "trabajos_mostrados": len(shown)}
+        payload["trabajos"] = shown
         return payload
 
     def compare_labs(self, labs: list[str] | None = None) -> Payload:
@@ -671,3 +777,138 @@ def lab_links(lab: str) -> Payload:
             for other, link, items in shared.head(SHOWN_LAB_LINKS).iter_rows()
         ],
     }
+
+
+def work_rows(kind: str, person: str | None, lab: str | None) -> pl.DataFrame:
+    """The works of `kind`, one row each, with the CIC people on it (`personas`: name and
+    role), for `person`, for `lab` or for all of CIC. Columns: titulo, tipo, anio (null for
+    theses), personas, and for OpenAlex revista, citas, doi."""
+    builders: dict[str, Callable[[], pl.DataFrame]] = {
+        "publicaciones": partial(output_works, None, person),
+        "articulos": partial(output_works, "Artículo", person),
+        "congresos": partial(output_works, "Congreso", person),
+        "proyectos": project_works,
+        **{name: partial(thesis_works, level) for name, level in THESIS_KINDS.items()},
+        "openalex": openalex_works,
+    }
+    works = builders[kind]()
+    names_on = pl.col("personas").list.eval(pl.element().struct.field("nombre"))
+    if person is not None:
+        works = works.filter(names_on.list.contains(person))
+    if lab is not None:
+        members = [p for p, their_lab in labs_by_person().items() if their_lab == lab]
+        on_lab = names_on.list.eval(pl.element().is_in(members)).list.any()
+        works = works.filter(on_lab | (pl.col("laboratorio") == lab))
+    return works
+
+
+def output_works(kind: str | None, person: str | None = None) -> pl.DataFrame:
+    """Catalog articles and conference papers, with all their CIC people on one row.
+
+    Two outputs with the same title, year and kind (an article and its reprint) are two, as
+    on the profile page: output_titles repeats the person, so the title is listed as many
+    times as `person` has it (without one, as many as anyone on it has it)."""
+    outputs = load("output_titles")
+    if kind is not None:
+        outputs = outputs.filter(pl.col("kind") == kind)
+    work = ["title", "year", "kind"]
+    copies = outputs.group_by([*work, "person"], maintain_order=True).len("copias")
+    most = pl.col("copias").max()
+    if person is not None:
+        most = pl.col("copias").filter(pl.col("person") == person).max().fill_null(1)
+    grouped = copies.group_by(work, maintain_order=True).agg(
+        personas=pl.struct(nombre="person"), copias=most
+    )
+    repeated = grouped.with_columns(copia=pl.int_ranges("copias")).explode("copia")
+    return repeated.select(
+        titulo="title",
+        tipo="kind",
+        anio=pl.col("year").cast(pl.Int64),
+        personas="personas",
+        laboratorio=pl.lit(None, pl.String),
+    )
+
+
+def project_works() -> pl.DataFrame:
+    """CIC projects, dated by their last active year, with each person's role."""
+    projects = load("project_titles").with_columns(
+        anio=pl.col("years").list.max().cast(pl.Int64),
+        role=pl.col("role").replace(ROLE_LABELS),
+    )
+    grouped = projects.group_by("title", "anio", maintain_order=True).agg(
+        personas=pl.struct(nombre="person", rol="role").unique(maintain_order=True)
+    )
+    return grouped.select(
+        titulo="title",
+        tipo=pl.lit("Proyecto"),
+        anio="anio",
+        personas="personas",
+        laboratorio=pl.lit(None, pl.String),
+    )
+
+
+def thesis_works(level: str | None) -> pl.DataFrame:
+    """CIC theses (of one `level`, or all) with who directs them and who sits on the
+    committee; never the student. The catalog has no year for them."""
+    theses = load("thesis_titles")
+    if level is not None:
+        theses = theses.filter(pl.col("level") == level)
+    rows = []
+    for t in theses.iter_rows(named=True):
+        people = [
+            {"nombre": name, "rol": ROLE_LABELS[role]}
+            for name, role in ((t["director_1"], ROLES[0]), (t["director_2"], ROLES[1]))
+            if name
+        ]
+        people += [{"nombre": name, "rol": ROLE_LABELS[COMMITTEE]} for name in t["committee"] or []]
+        rows.append(
+            {
+                # load() already removed wrapping quotes (tidy_titles); inner ones stay.
+                "titulo": t["title"],
+                "tipo": THESIS_KIND.get(t["level"], t["level"]),
+                "anio": None,
+                "personas": people,
+                "laboratorio": t["lab"],
+            }
+        )
+    schema: dict[str, pl.DataType] = {
+        "titulo": pl.String(),
+        "tipo": pl.String(),
+        "anio": pl.Int64(),
+        "personas": pl.List(pl.Struct({"nombre": pl.String(), "rol": pl.String()})),
+        "laboratorio": pl.String(),
+    }
+    return pl.DataFrame(rows, schema=schema)
+
+
+def openalex_works() -> pl.DataFrame:
+    """Each linked person's most cited works in OpenAlex (up to 25 per person)."""
+    works = load_optional("openalex_works")
+    if works is None:
+        raise ToolInputError("Los trabajos de OpenAlex no están disponibles.")
+    # Dissertations are mostly students' work: hidden here as on the profile page.
+    works = works.filter(~pl.col("type").is_in(HIDDEN_WORK_TYPES))
+    return (
+        works.group_by("title", "year", "doi", maintain_order=True)
+        .agg(
+            personas=pl.struct(nombre="person").unique(maintain_order=True),
+            tipo=pl.col("type").first(),
+            revista=pl.col("venue").first(),
+            citas=pl.col("cited_by_count").max(),
+        )
+        .select(
+            titulo="title",
+            tipo=pl.col("tipo").replace(OPENALEX_TYPES),
+            anio=pl.col("year").cast(pl.Int64),
+            personas="personas",
+            laboratorio=pl.lit(None, pl.String),
+            revista="revista",
+            citas=pl.col("citas").cast(pl.Int64),
+            doi="doi",
+        )
+    )
+
+
+def shown_work(row: Payload) -> Payload:
+    """A work as the models see it: no empty fields."""
+    return {key: value for key, value in row.items() if value not in (None, "", [])}

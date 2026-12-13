@@ -45,6 +45,16 @@ TOKEN = re.compile(r"[a-z0-9_]+", re.IGNORECASE)
 # A field without "_" ("afinidad", "valor") is also a plain word; it fails only when quoted
 # as a name: "según 'afinidad'".
 QUOTED_WORD = re.compile(r"[\"'`«“‘]\s*([a-z_]+)\s*[\"'`»”’]", re.IGNORECASE)
+# A list item's marker ("1. Título…", "2) Otro…") at the start of a line numbers the list;
+# it says nothing about the data, so it is not checked as a figure.
+LIST_MARKER = re.compile(r"^[ \t]*\d{1,2}[.)][ \t]", re.MULTILINE)
+# A title quoted in a paragraph ("…" «…» '…') must come from a row the paragraph cites:
+# a block that lists two works and cites one leaves the other without a footnote or DOI.
+QUOTED_TITLE = re.compile(r"\"([^\"]+)\"|“([^”]+)”|«([^»]+)»|'(.+?)'(?!\w)")
+TITLE_MIN_WORDS = 4
+# Only the start is matched: a model shortens long titles inside the quotes ("…con base en
+# movimiento…"), and the first words already tell which row it is.
+TITLE_PREFIX_WORDS = 6
 # A figure worked out in the text ("63 + 51 = 114"): even when the result happens to be in a
 # row, it was calculated, not read. Ranges ("2019-2023") are not arithmetic.
 ARITHMETIC = re.compile(r"\d\s*[+×*=]\s*\d")
@@ -180,6 +190,10 @@ def parse(answer: Mapping[str, Any]) -> Answer:
         body, sources = block.get("texto"), block.get("fuentes")
         if not isinstance(body, str) or not body.strip():
             raise ShapeError("each block needs its texto")
+        if sources is None:
+            # A long list sometimes comes without "fuentes" but with every [n] in the text;
+            # those are its sources, and the citation checks still apply to them.
+            sources = sorted(cited_in(body))
         if not isinstance(sources, list) or not all(type(s) is int for s in sources):
             raise ShapeError("fuentes must be a list of row numbers")
         if len(set(sources)) != len(sources):
@@ -191,6 +205,11 @@ def parse(answer: Mapping[str, Any]) -> Answer:
     if not no_results and not paragraphs:
         raise ShapeError("the answer has no blocks")
     return Answer(tuple(paragraphs), no_results)
+
+
+def cited_in(body: str) -> set[int]:
+    """The row numbers a text cites inline: [3], [ 3 ], [4, 5]."""
+    return {int(n) for group in CITATION.findall(body) for n in re.findall(r"\d+", group)}
 
 
 def numbered_rows(payloads: Iterable[Mapping[str, Any]]) -> dict[int, dict[str, Any]]:
@@ -257,6 +276,7 @@ def check_paragraph(
     if LINK.search(paragraph.text):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
     problems += internal_name_problems(paragraph.text)
+    problems += uncited_title_problems(body, known)
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
     problems += trait_problems(words, spots, known)
@@ -359,7 +379,7 @@ def number_problems(body: str, evidence: Sequence[Any]) -> list[Problem]:
     known = known_numbers(evidence)
     magnitudes = {abs(value) for value in known}
     problems = []
-    for match in NUMBER.finditer(body):
+    for match in NUMBER.finditer(LIST_MARKER.sub(" ", body)):
         written = match.group()
         signed = written[0] in "-+−"
         readings = readings_of(written)
@@ -478,6 +498,16 @@ def trait_problems(
         for i, word in enumerate(words)
         if word in TRAITS and near(i, spots) and not quoted_topic(words, i, evidence)
     ]
+
+
+def uncited_title_problems(body: str, known: Sequence[str]) -> list[Problem]:
+    """A quoted title of TITLE_MIN_WORDS words or more that no cited row has."""
+    for match in QUOTED_TITLE.finditer(body):
+        title = next(group for group in match.groups() if group is not None)
+        quoted = text.words(title)
+        if len(quoted) >= TITLE_MIN_WORDS and not contains(known, quoted[:TITLE_PREFIX_WORDS]):
+            return [Problem("fuentes", f"«{title[:40]}» no está en sus fuentes")]
+    return []
 
 
 def internal_name_problems(raw: str) -> list[Problem]:

@@ -21,12 +21,16 @@ FIELDS: dict[str, str] = {
         "registrado (por ejemplo, quien asesora tesis del CIC desde otra institución)"
     ),
     "titulo": "título del trabajo tal como fue registrado",
-    "tipo": "tipo de trabajo: tesis de maestría, tesis de doctorado, artículo, congreso o proyecto",
+    "tipo": (
+        "tipo de trabajo: tesis de maestría, tesis de doctorado, artículo, congreso o proyecto; "
+        "en OpenAlex, el tipo que registra OpenAlex (artículo, capítulo de libro, libro…)"
+    ),
     "anio": "año registrado del trabajo; en proyectos, el último año de vigencia",
-    "personas": "investigadores del CIC ligados al trabajo, con su papel en él",
+    "personas": "investigadores del CIC ligados al trabajo y, si se indica, su papel en él",
     "rol": (
-        "papel de la persona en el trabajo: Director 1, Director 2, Comité tutorial, autor, "
-        "Responsable técnico o Colaborador"
+        "papel de la persona en el trabajo, dicho como lo que hace: dirección o codirección de "
+        "la tesis, comité tutorial, responsabilidad técnica o colaboración en el proyecto, o "
+        "papel no registrado; escríbelo así («tiene la codirección»), no como cargo"
     ),
     # Theses: directing and sitting on a committee are counted apart
     "tesis_dirigidas_maestria": "tesis de maestría en las que es Director 1 o Director 2",
@@ -168,6 +172,38 @@ FIELDS: dict[str, str] = {
         "persona de un laboratorio codirige una tesis del otro)"
     ),
     "trabajos_compartidos": "cuántos trabajos de ese tipo comparten los dos laboratorios",
+    # Lists of works (list_works)
+    "tipo_trabajo": (
+        "qué se listó: publicaciones (artículos y congresos), articulos, congresos, proyectos, "
+        "tesis (de maestría y doctorado), tesis_maestria, tesis_doctorado u openalex"
+    ),
+    "persona_consultada": "la persona cuyos trabajos se listan",
+    "laboratorio_consultado": (
+        "el laboratorio cuyos trabajos se listan: los de sus integrantes y, en tesis, las "
+        "registradas en él"
+    ),
+    "total_trabajos": (
+        "cuántos trabajos cumplen la búsqueda en total; «trabajos» muestra solo los primeros, "
+        "así que no digas que son todos si total_trabajos es mayor. En openalex cuenta solo "
+        "los trabajos guardados (los 25 más citados de cada persona), no toda su producción: "
+        "dilo así y no lo presentes como su total de trabajos"
+    ),
+    "trabajos_mostrados": "cuántos de esos trabajos se muestran aquí, los primeros",
+    "trabajos": (
+        "los trabajos, del más reciente al más antiguo (en OpenAlex, del más citado al menos "
+        "citado, salvo que se pidan los recientes); las tesis no tienen año en el catálogo"
+    ),
+    "total_dirigidas": (
+        "de esas tesis, en cuántas la persona consultada tiene la dirección o la codirección; "
+        "esas van primero en «trabajos»"
+    ),
+    "total_comite": "de esas tesis, en cuántas la persona solo forma parte del comité tutorial",
+    "revista": "revista, libro o congreso donde se publicó, según OpenAlex",
+    "citas": "citas que recibe ese trabajo según OpenAlex",
+    "doi": (
+        "identificador DOI del trabajo; no lo escribas en el texto: la página lo enlaza en las "
+        "fuentes"
+    ),
     # Errors
     "error": (
         "por qué la herramienta no pudo responder; corrige los argumentos o explícaselo a la "

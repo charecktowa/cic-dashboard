@@ -9,7 +9,6 @@ limiter's key in memory, never written down.
 """
 
 import logging
-import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -19,7 +18,7 @@ import streamlit as st
 
 from cic_dashboard.chat import policy, responses
 from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
-from cic_dashboard.chat.checks import CITATION, Paragraph
+from cic_dashboard.chat.checks import Paragraph, cited_in
 from cic_dashboard.chat.limits import (
     MAX_MESSAGE_CHARS,
     STORE_ERRORS,
@@ -32,7 +31,7 @@ from cic_dashboard.chat.tools import ChatTools
 from cic_dashboard.config import chat_db_path
 from cic_dashboard.llm.dashscope import DashScopeClient, MissingKeyError
 from cic_dashboard.snapshot.store import load
-from cic_dashboard.ui.markdown import md_escape
+from cic_dashboard.ui.markdown import doi_link, md_escape
 from cic_dashboard.ui.search import search, visitor
 from cic_dashboard.ui.widgets import footer
 
@@ -200,19 +199,16 @@ def source_line(source: Source) -> str:
     if source.person is not None:
         # The profile page reads ?persona=; quote() keeps the name inside the link.
         label = f"[{label}](<perfil?persona={quote(source.person)}>)"
+    link = doi_link(source.doi)
+    if link is not None:
+        label = f"{label} {link}"
     return f"\\[{source.n}\\] {label}"
-
-
-def inline_citations(text: str) -> set[int]:
-    """The row numbers a text already cites, in any form the checks accept: [3], [ 3 ],
-    and grouped, [4, 5] or [4,5]."""
-    return {int(n) for group in CITATION.findall(text) for n in re.findall(r"\d+", group)}
 
 
 def with_citations(paragraph: Paragraph) -> str:
     """The paragraph ending in the [n] of each row it cites that it does not already
     mention: the model lists its sources apart, and rarely writes them inline."""
-    inline = inline_citations(paragraph.text)
+    inline = cited_in(paragraph.text)
     missing = [n for n in paragraph.sources if n not in inline]
     return " ".join([paragraph.text, *(f"[{n}]" for n in missing)])
 

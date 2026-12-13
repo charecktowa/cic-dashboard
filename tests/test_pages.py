@@ -1942,3 +1942,23 @@ def test_a_follow_up_sees_a_question_by_sex_as_the_models_answered_it(
     assert not app.exception, app.exception
     history = chat_turns.calls[1][2]
     assert history[0] == {"role": "user", "content": "¿Qué personas docentes trabajan en IA?"}
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_source_links_its_doi_and_nothing_else(chat_turns: ChatTurns) -> None:
+    chat_turns.answers.append(
+        Turn(
+            Outcome.ANSWERED,
+            paragraphs=(Paragraph("Persona 1 publicó DialogueGCN.", (1, 2)),),
+            sources=(
+                Source(1, "DialogueGCN", None, "https://doi.org/10.18653/v1/d19-1015"),
+                # Only https://doi.org/ is linked (doi_link): any other address is dropped.
+                Source(2, "Otro trabajo", None, "https://ejemplo.com/x"),
+            ),
+        )
+    )
+    app = ask_chat(open_page("pregunta"), "¿Qué publicó Persona 1?")
+    assert not app.exception, app.exception
+    captions = " ".join(c.value for c in app.caption)
+    assert "DialogueGCN [DOI](<https://doi.org/10.18653/v1/d19-1015>)" in captions
+    assert "ejemplo.com" not in captions

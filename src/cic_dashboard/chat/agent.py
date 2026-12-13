@@ -79,6 +79,8 @@ X". Si lo más cercano no es exactamente del tema, dilo.
 trayectoria, colaboraciones), di primero que no la tienes; solo después ofrece la que sí hay.
 - No juzgues a nadie: ni su conducta, ni su carácter, ni si es buena o mala opción, ni el \
 ambiente de un laboratorio. Describe solo la producción registrada.
+- Para decir cuántos trabajos hay, usa total_trabajos (o total_dirigidas y total_comite); \
+no cuentes las filas mostradas ni numeres listas con cifras.
 - Si hay varios candidatos para un nombre, pregunta a cuál se refiere citando sus filas.
 - Si los RESULTADOS no responden la pregunta, devuelve "bloques": [] y "sin_resultados": true.
 - Máximo {ANSWER_WORDS} palabras en total.
@@ -105,6 +107,8 @@ class Source:
     n: int
     label: str
     person: str | None = None
+    # A work's DOI from OpenAlex; the page links only real https://doi.org/ addresses.
+    doi: str | None = None
 
 
 @dataclass(frozen=True)
@@ -493,11 +497,13 @@ def scores(decision: Decision) -> dict[str, float | str]:
 
 def source(n: int, row: Mapping[str, Any], roster: set[str]) -> Source:
     """A cited row's footnote: whom or what it is about."""
-    for key in ("nombre", "otra_persona", "laboratorio", "titulo", "termino"):
+    doi = row.get("doi") if isinstance(row.get("doi"), str) else None
+    # A work is named by its title, before the lab it belongs to.
+    for key in ("nombre", "otra_persona", "titulo", "laboratorio", "termino"):
         value = row.get(key)
         if isinstance(value, str) and value:
             person = value if key in {"nombre", "otra_persona"} and value in roster else None
-            return Source(n, value, person)
+            return Source(n, value, person, doi or None)
     return Source(n, f"Resultado {n}")
 
 
