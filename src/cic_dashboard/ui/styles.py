@@ -105,6 +105,24 @@ def apply() -> None:
             transform: translateY(-2px);
         }
 
+        /* The top menu folds into this icon-only button well above phone widths (any
+           narrow window or tablet), so it gets a visible label wherever it shows. */
+        [data-testid="stExpandSidebarButton"][aria-label="Expand sidebar"] {
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+            min-width: 4.5rem;
+            min-height: 44px;
+            padding-inline: 0.55rem;
+        }
+
+        [data-testid="stExpandSidebarButton"][aria-label="Expand sidebar"]::after {
+            content: "Menú";
+            color: inherit;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
+
         @media (max-width: 640px) {
             [data-testid="stMainBlockContainer"] {
                 padding: calc(3.75rem + 0.75rem) 0.85rem 2.5rem;
@@ -118,22 +136,6 @@ def apply() -> None:
                 margin-top: 1.75rem;
             }
 
-            [data-testid="stExpandSidebarButton"][aria-label="Expand sidebar"] {
-                display: flex;
-                align-items: center;
-                gap: 0.3rem;
-                min-width: 4.5rem;
-                min-height: 44px;
-                padding-inline: 0.55rem;
-            }
-
-            [data-testid="stExpandSidebarButton"][aria-label="Expand sidebar"]::after {
-                content: "Menú";
-                color: inherit;
-                font-size: 0.78rem;
-                font-weight: 600;
-            }
-
             [role="radiogroup"] button[role="radio"] {
                 min-height: 44px;
                 padding-inline: 0.65rem;
@@ -143,12 +145,53 @@ def apply() -> None:
                 min-height: 44px;
                 padding-block: 0.45rem;
             }
+
+            /* The main action of a form, under the thumb and as wide as the box above it.
+               Streamlit sizes the button's wrappers to their content, so each level is
+               stretched, not only the button. */
+            [data-testid="stElementContainer"]:has(> [data-testid="stFormSubmitButton"]),
+            [data-testid="stElementContainer"]:has(> * > [data-testid="stFormSubmitButton"]),
+            div:has(> [data-testid="stFormSubmitButton"]),
+            [data-testid="stFormSubmitButton"],
+            [data-testid="stFormSubmitButton"] > div,
+            [data-testid="stFormSubmitButton"] button,
+            .st-key-cic-home-hero [data-testid="stBaseButton-primary"] {
+                width: 100% !important;
+            }
+
+            [data-testid="stFormSubmitButton"] button,
+            .st-key-cic-home-hero [data-testid="stBaseButton-primary"] {
+                min-height: 48px;
+            }
+
+            /* Long Spanish words ("Microtecnología", lab names) must wrap, not overflow. */
+            h1, h2, h3, [data-testid="stMetricLabel"] {
+                overflow-wrap: anywhere;
+                hyphens: auto;
+            }
+
+            /* Tabs scroll sideways instead of squeezing into unreadable labels. */
+            [data-baseweb="tab-list"] {
+                overflow-x: auto;
+                scrollbar-width: none;
+            }
+        }
+
+        /* All metric cards in a row share the height of the tallest (the one with a
+           sparkline), so the row reads as one band instead of a jagged edge. */
+        [data-testid="stHorizontalBlock"] [data-testid="stMetric"],
+        [data-testid="stVerticalBlock"][class*="horizontal"] [data-testid="stMetric"] {
+            height: 100%;
         }
 
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 scroll-behavior: auto !important;
                 transition-duration: 0.01ms !important;
+            }
+
+            [class*="st-key-cic-start-"]:hover {
+                transform: none;
             }
         }
         </style>

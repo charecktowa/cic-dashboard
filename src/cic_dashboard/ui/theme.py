@@ -52,7 +52,15 @@ LAB_COLORS = {
     "Sistemas Inteligentes para la Automatización": "#c46a1b",
 }
 # The PNG button is harmless; box or lasso selection adds nothing here.
-PLOT_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d"]}
+# The charts keep dragmode off so a swipe scrolls the page, which leaves the box zoom and
+# pan tools doing nothing. Only +, −, the reset "home" (the ones the home page explains)
+# and the camera to save a picture stay; the toolbar appears on hover or tap.
+PLOT_CONFIG = {
+    "displaylogo": False,
+    "displayModeBar": "hover",
+    "modeBarButtonsToRemove": ["select2d", "lasso2d", "zoom2d", "pan2d", "autoScale2d"],
+    "toImageButtonOptions": {"filename": "cic-en-datos", "scale": 2},
+}
 
 LABELS = {
     "lab": "Laboratorio",

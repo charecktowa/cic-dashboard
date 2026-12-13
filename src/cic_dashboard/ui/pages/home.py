@@ -275,8 +275,8 @@ with st.expander("Cómo usar las gráficas", icon=":material/touch_app:"):
         """
 - **Pasa el cursor** (o toca, en el celular) sobre una barra o un punto para ver sus números.
 - **Haz clic en la leyenda** para ocultar una serie; **doble clic** para dejar solo esa.
-- Usa los botones **+** y **−** de la esquina de cada gráfica para acercarte; la **casita** la
-  regresa a su tamaño.
+- Al pasar el cursor (o tocar) una gráfica aparecen sus botones: **+** y **−** para acercarte,
+  la **casita** para regresarla a su tamaño y la **cámara** para guardarla como imagen.
 - Cada sección tiene un desplegable **¿Cómo se calcula?** que explica de dónde sale cada número.
 """
     )

@@ -419,11 +419,11 @@ chart_labels = {
 # One read for the chart and the cards: load() rereads the table if its file changes,
 # and with two reads a change mid-page could make them name different labs.
 profiles = load("people")
-st.info(
-    "La afinidad compara títulos del catálogo con tu idea. 100 representa el resultado más "
-    "cercano de esta búsqueda; no es una probabilidad de éxito ni una evaluación de la persona. "
-    "Revisa las obras relacionadas antes de decidir.",
-    icon=INFO_ICON,
+# A caption, not a box: on a phone a callout here pushed the first result below the fold.
+st.caption(
+    f"{INFO_ICON} **Afinidad**: 100 es el resultado más cercano a tu idea en esta búsqueda. "
+    "No es una probabilidad de éxito ni una evaluación de la persona; revisa sus obras "
+    "antes de decidir."
 )
 left, right = st.columns(2, gap="large")
 with left:
