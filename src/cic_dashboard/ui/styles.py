@@ -8,9 +8,11 @@ def apply() -> None:
     st.markdown(
         """
         <style>
+        /* The top padding has to clear Streamlit's fixed header (3.75rem): without it the
+           first block slides under the navigation bar. */
         [data-testid="stMainBlockContainer"] {
             max-width: 1440px;
-            padding: clamp(1.25rem, 3.5vh, 2.5rem) clamp(1rem, 3vw, 2.5rem) 4rem;
+            padding: calc(3.75rem + clamp(1rem, 3vh, 2rem)) clamp(1rem, 3vw, 2.5rem) 4rem;
         }
 
         [data-testid="stHeadingWithActionElements"] h1 {
@@ -77,9 +79,35 @@ def apply() -> None:
             margin-top: 0;
         }
 
+        /* Home "start here" cards: the whole card is the link target, not only "Abrir".
+           The page link stays the one focusable element; its ::after covers the card. */
+        [class*="st-key-cic-start-"] {
+            position: relative;
+            transition: border-color 140ms ease, transform 140ms ease;
+        }
+
+        /* Streamlit wraps each element in a relatively positioned container, which would
+           confine the overlay to the link's own line. */
+        [class*="st-key-cic-start-"] [data-testid="stElementContainer"] {
+            position: static;
+        }
+
+        [class*="st-key-cic-start-"] .stPageLink a::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            border-radius: inherit;
+        }
+
+        [class*="st-key-cic-start-"]:hover {
+            border-color: #C54B53;
+            transform: translateY(-2px);
+        }
+
         @media (max-width: 640px) {
             [data-testid="stMainBlockContainer"] {
-                padding: 1rem 0.85rem 2.5rem;
+                padding: calc(3.75rem + 0.75rem) 0.85rem 2.5rem;
             }
 
             [data-testid="stHeadingWithActionElements"] h1 {

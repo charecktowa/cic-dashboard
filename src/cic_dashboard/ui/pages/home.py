@@ -59,13 +59,9 @@ with st.container(horizontal=True, gap="small"):
         )
 
 st.subheader("¿Por dónde empezar?")
+# The finder already leads the hero, so the cards cover every other section: on a phone the
+# top menu folds away, and this grid is how most visitors discover the rest of the site.
 cards = [
-    (
-        "ui/pages/finder.py",
-        ":material/explore:",
-        "Encuentra tu lab",
-        "A partir de una idea de tesis, qué laboratorios y asesores trabajan temas parecidos.",
-    ),
     (
         "ui/pages/labs.py",
         ":material/science:",
@@ -80,17 +76,39 @@ cards = [
         "Quién dirige más tesis, en qué temas trabaja cada persona y con quién colabora.",
     ),
     (
+        "ui/pages/profile.py",
+        ":material/person_search:",
+        "Perfiles",
+        "Todo sobre una persona: sus tesis, temas, proyectos y publicaciones.",
+    ),
+    (
         "ui/pages/topics.py",
         ":material/trending_up:",
         "Temas",
         "Cómo cambia cada tema con los años: qué temas crecen y cuáles van a la baja.",
     ),
+    (
+        "ui/pages/collaboration.py",
+        ":material/hub:",
+        "Colaboración",
+        "Qué laboratorios y qué personas trabajan juntos con más frecuencia.",
+    ),
+    (
+        "ui/pages/production.py",
+        ":material/article:",
+        "Producción",
+        "Artículos, congresos y proyectos por año, y dónde publica el CIC.",
+    ),
 ]
-for column, (page, icon, title, blurb) in zip(st.columns(4), cards, strict=True):
-    with column.container(border=True, height="stretch"):
-        st.markdown(f"**{title}**")
-        st.caption(blurb)
-        st.page_link(page, label="Abrir", icon=icon)
+for start in range(0, len(cards), 3):
+    for column, (page, icon, title, blurb) in zip(
+        st.columns(3), cards[start : start + 3], strict=True
+    ):
+        # The key lets styles.py turn the whole card into the link's click target.
+        slug = page.removeprefix("ui/pages/").removesuffix(".py")
+        with column.container(border=True, height="stretch", key=f"cic-start-{slug}"):
+            st.page_link(page, label=f"**{title}**", icon=icon)
+            st.caption(blurb)
 
 st.subheader("¿Sabías que…?")
 labs = load("lab_stats")
