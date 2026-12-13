@@ -179,8 +179,15 @@ def apply() -> None:
 
         /* All metric cards in a row share the height of the tallest (the one with a
            sparkline), so the row reads as one band instead of a jagged edge. */
-        [data-testid="stHorizontalBlock"] [data-testid="stMetric"],
-        [data-testid="stVerticalBlock"][class*="horizontal"] [data-testid="stMetric"] {
+        [data-testid="stHorizontalBlock"]:has(
+            > [data-testid="stElementContainer"] > [data-testid="stMetric"]
+        ) {
+            align-items: stretch;
+        }
+
+        [data-testid="stHorizontalBlock"]
+            > [data-testid="stElementContainer"]
+            > [data-testid="stMetric"] {
             height: 100%;
         }
 
