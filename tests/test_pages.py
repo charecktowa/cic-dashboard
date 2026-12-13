@@ -1105,7 +1105,7 @@ def test_an_index_from_another_snapshot_falls_back_to_terms(semantic_finder: lis
     stale.write_parquet(path)
     app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
     assert not app.exception, app.exception
-    assert any("otra instantánea" in i.value for i in app.info)
+    assert any("está actualizando sus datos" in i.value for i in app.info)
     assert "Laboratorios afines" in [s.value for s in app.subheader]
     assert semantic_finder == []
 
@@ -1260,7 +1260,7 @@ def test_a_failed_neighbor_request_can_be_retried(
     with caplog.at_level(logging.INFO, logger="cic"):
         next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     assert not app.exception, app.exception
-    assert any("El modelo no respondió" in i.value for i in app.info)
+    assert any("No pudimos completar esta ayuda" in i.value for i in app.info)
     assert "nearby areas: chat failure" in caplog.messages
     monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar").click().run()
@@ -1342,7 +1342,7 @@ def test_a_failed_summary_can_be_retried(
     monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(down))
     with caplog.at_level(logging.INFO, logger="cic"):
         open_first_profile(app)
-    assert any("El modelo no respondió" in c.value for c in app.caption)
+    assert any("No pudimos completar esta ayuda" in c.value for c in app.caption)
     assert "AI summary: chat failure" in caplog.messages
     monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar el resumen").click().run()
