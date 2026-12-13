@@ -32,6 +32,13 @@ FEMININE_ASKED = (
 FEMININE_WORD = re.compile(
     r"\b(?:" + "|".join(sorted(FEMININE_ASKED, key=len, reverse=True)) + r")\b", re.IGNORECASE
 )
+# A role that is the subject of research, not the people asked for: "tesis sobre la
+# discriminación contra investigadoras", or a quoted search term ("mujeres investigadoras").
+TOPIC_BEFORE = re.compile(
+    r"\b(?:contra|sobre|hacia|acerca\s+de)\s+(?:(?:las|la|unas|una|otras|otra)\s+)?$",
+    re.IGNORECASE,
+)
+QUOTES = '"“”«»'
 # With its masculine too ("profesoras y profesores"), a role is inclusive wording, not a
 # filter. Only the role's own masculine counts: in "investigadoras que sean asesores de
 # tesis", "asesores" says nothing about "investigadoras".
@@ -223,7 +230,17 @@ def gate(client: Decider, history: Sequence[Mapping[str, str]], message: str) ->
 def asks_by_sex(message: str) -> bool:
     """A role in the feminine without its own masculine: "¿Qué profesoras trabajan en IA?"."""
     words = set(text.words(message))
-    return any(not words & masculine_forms(w) for w in words & FEMININE_ASKED)
+    return any(not words & masculine_forms(m[0]) for m in filters(message))
+
+
+def filters(message: str) -> list[re.Match[str]]:
+    """The roles in the feminine that pick people, not those in a topic or a quote."""
+    return [
+        m
+        for m in FEMININE_WORD.finditer(message)
+        if not TOPIC_BEFORE.search(message[: m.start()])
+        and sum(message[: m.start()].count(q) for q in QUOTES) % 2 == 0
+    ]
 
 
 def masculine_of(feminine: str) -> str:
@@ -253,7 +270,8 @@ def neutral(message: str) -> str:
         singular, plural = NEUTRAL_ROLES[masculine_of(match[0])]
         return plural if match[0].lower().endswith("s") else singular
 
-    return FEMININE_WORD.sub(said, message)
+    picked = {m.start() for m in filters(message)}
+    return FEMININE_WORD.sub(lambda m: said(m) if m.start() in picked else m[0], message)
 
 
 def route(decision: Decision) -> Verdict:

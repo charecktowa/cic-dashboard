@@ -183,6 +183,10 @@ def test_the_ranking_note_names_openalex_only_when_used() -> None:
         # Only the role's own masculine makes it inclusive.
         ("Investigadoras que sean asesores de tesis", True),
         ("Alumnas y profesores de visión", True),
+        # A role inside a research topic or a quote is the subject, not a filter.
+        ("¿Qué tesis estudian la discriminación contra investigadoras?", False),
+        ('Busco trabajos sobre "mujeres investigadoras" en computación', False),
+        ("Tesis acerca de alumnas de ingeniería", False),
     ],
 )
 def test_a_role_asked_in_the_feminine_only_asks_by_sex(message: str, asks: bool) -> None:
@@ -217,6 +221,10 @@ def test_the_gate_marks_a_question_by_sex_the_model_let_through() -> None:
         ),
         ("¿qué profas dan visión?", "¿qué personas docentes dan visión?"),
         ("Alumnas de doctorado", "personas estudiantes de doctorado"),
+        (
+            "¿Qué profesoras publican sobre las investigadoras jóvenes?",
+            "¿Qué personas docentes publican sobre las investigadoras jóvenes?",
+        ),
         ("¿Quién asesora tesis de visión?", "¿Quién asesora tesis de visión?"),
     ],
 )

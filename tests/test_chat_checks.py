@@ -329,3 +329,20 @@ def test_a_reply_may_not_read_sex_from_names() -> None:
     assert [p.rule for p in checks.check_reply(guess, [])] == ["rasgos"]
     honest = "El catálogo no registra el género de nadie y no lo adivino a partir de nombres."
     assert checks.check_reply(honest, []) == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "fails"),
+    [
+        # Saying it cannot be known is no guess.
+        ("No se puede saber si alguien es mujer por su nombre.", False),
+        ("No deduzco por el nombre si alguien es hombre o mujer.", False),
+        # A "no" without a verb of knowing, or in another sentence, excuses nothing.
+        ("Por los nombres, no hay mujeres en ese tema.", True),
+        ("El catálogo no registra el sexo; por los nombres casi todos son hombres.", True),
+        ("No puedo saber su sexo, pero por los nombres casi todos son hombres.", True),
+    ],
+)
+def test_a_reply_may_say_sex_cannot_be_read_from_names(reply: str, fails: bool) -> None:
+    problems = checks.check_reply(reply, [])
+    assert any(p.rule == "rasgos" for p in problems) is fails

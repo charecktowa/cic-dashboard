@@ -112,6 +112,21 @@ NAME_WORDS = frozenset(["nombre", "nombres"])
 # How far apart "nombre" and the sex word may be: about a sentence, "por los nombres, en ese
 # tema casi todos son hombres" (7 words apart).
 NAME_REACH = 12
+# Saying it cannot be done is no guess: "no se puede saber si alguien es mujer por su
+# nombre". A "no" counts only before a verb of knowing ("por los nombres, no hay mujeres" is
+# still a guess), and only for its own sentence: in "no registra el sexo; por los nombres
+# casi todos son hombres", or "…, pero por los nombres…", the guess comes after.
+NEGATIONS = frozenset(["no", "ni", "nunca", "tampoco"])
+# Verbs of knowing or guessing only: "el catálogo no registra a ninguna persona con nombre
+# de mujer" (2026-12-12) is a guess, so "registra", "indica" and the like are left out.
+KNOWING_TEXT = (
+    "saber sabe sabemos puede puedo podemos pueden deducir deduzco deduce deducirse inferir "
+    "infiero infiere inferirse adivinar adivino adivina determinar determino determina "
+    "suponer supongo supone distinguir"
+)
+KNOWING = frozenset(KNOWING_TEXT.split())
+DENIAL_VERB_REACH = 3
+CLAUSE_END = re.compile(r"[.;:!?¿¡]|\bpero\b|\bsin embargo\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -228,7 +243,7 @@ def check_paragraph(
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
     problems += trait_problems(words, spots, known)
-    problems += sex_from_name_problems(words, known)
+    problems += sex_from_name_problems(body, known)
     return problems
 
 
@@ -448,9 +463,11 @@ def trait_problems(
     ]
 
 
-def sex_from_name_problems(words: Sequence[str], evidence: Sequence[str] = ()) -> list[Problem]:
+def sex_from_name_problems(body: str, evidence: Sequence[str] = ()) -> list[Problem]:
     """A sex word within NAME_REACH words of "nombre(s)", anywhere in the text, unless that
-    phrase is quoted from a cited row (a title about names and gender)."""
+    phrase is quoted from a cited row (a title about names and gender). Sentences that say
+    it cannot be known are left out first."""
+    words = text.words(" . ".join(c for c in CLAUSE_END.split(body) if not denies(c)))
     for i, word in enumerate(words):
         if word not in NAME_WORDS:
             continue
@@ -458,6 +475,15 @@ def sex_from_name_problems(words: Sequence[str], evidence: Sequence[str] = ()) -
             if words[k] in SEX and not contains(evidence, words[min(i, k) : max(i, k) + 1]):
                 return [Problem("rasgos", f"{word} … {words[k]}")]
     return []
+
+
+def denies(clause: str) -> bool:
+    """A "no" with a verb of knowing right after it: "no deduzco por el nombre si…"."""
+    words = text.words(clause)
+    return any(
+        w in NEGATIONS and KNOWING & set(words[j + 1 : j + 1 + DENIAL_VERB_REACH])
+        for j, w in enumerate(words)
+    )
 
 
 def quoted_topic(words: Sequence[str], i: int, evidence: Sequence[str]) -> bool:
@@ -501,6 +527,6 @@ def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
     if LINK.search(reply):
         problems.append(Problem("enlaces", "el texto trae un enlace"))
     problems += gender_problems(reply, words, [])
-    problems += sex_from_name_problems(words)
+    problems += sex_from_name_problems(reply)
     problems += length_problems(len(reply.split()), MAX_REPLY_WORDS)
     return problems
