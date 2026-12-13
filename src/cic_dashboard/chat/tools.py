@@ -21,7 +21,7 @@ import polars as pl
 
 from cic_dashboard.chat import dictionary, names
 from cic_dashboard.config import current_year
-from cic_dashboard.domain import ROLES
+from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
 from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
@@ -106,7 +106,6 @@ OPENALEX_TYPES = {
     "review": "revisión",
     "proceedings-article": "artículo en congreso",
     "conference-paper": "artículo en congreso",
-    "dissertation": "tesis",
 }
 THESIS_KIND = {"Maestría": "Tesis de maestría", "Doctorado": "Tesis de doctorado"}
 
@@ -876,6 +875,8 @@ def openalex_works() -> pl.DataFrame:
     works = load_optional("openalex_works")
     if works is None:
         raise ToolInputError("Los trabajos de OpenAlex no están disponibles.")
+    # Dissertations are mostly students' work: hidden here as on the profile page.
+    works = works.filter(~pl.col("type").is_in(HIDDEN_WORK_TYPES))
     return (
         works.group_by("title", "year", "doi", maintain_order=True)
         .agg(

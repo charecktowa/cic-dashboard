@@ -184,7 +184,9 @@ FIELDS: dict[str, str] = {
     ),
     "total_trabajos": (
         "cuántos trabajos cumplen la búsqueda en total; «trabajos» muestra solo los primeros, "
-        "así que no digas que son todos si total_trabajos es mayor"
+        "así que no digas que son todos si total_trabajos es mayor. En openalex cuenta solo "
+        "los trabajos guardados (los 25 más citados de cada persona), no toda su producción: "
+        "dilo así y no lo presentes como su total de trabajos"
     ),
     "trabajos_mostrados": "cuántos de esos trabajos se muestran aquí, los primeros",
     "trabajos": (

@@ -377,6 +377,7 @@ def test_a_list_of_theses_puts_the_directed_ones_first_and_counts_them_apart(
     directed = int(roles.filter(pl.col("role").is_in(["Director 1", "Director 2"]))["theses"].sum())
     assert listed["total_dirigidas"] == directed
     assert listed["total_dirigidas"] + listed["total_comite"] == listed["total_trabajos"]
+    assert listed["trabajos"]
     mine = [
         next(p["rol"] for p in work["personas"] if p["nombre"] == "Persona 1")
         for work in listed["trabajos"]
@@ -400,12 +401,18 @@ def test_a_list_names_each_person_once_and_shows_how_many_there_are(chat: ChatTo
 
 def test_openalex_works_go_by_citations_and_drop_empty_fields(chat: ChatTools) -> None:
     listed = run(chat, "list_works", kind="openalex", person="Persona 1")
+    assert len(listed["trabajos"]) > 1
+    # Dissertations are hidden, as on the profile page.
+    assert all(work["tipo"] != "dissertation" for work in listed["trabajos"])
     citations = [work["citas"] for work in listed["trabajos"]]
     assert citations == sorted(citations, reverse=True)
     assert all(work.get("doi") != "" and work.get("revista") != "" for work in listed["trabajos"])
     recent = run(chat, "list_works", kind="openalex", person="Persona 1", order="recientes")
-    # A work without a year goes last.
+    dated = ["anio" in work for work in recent["trabajos"]]
+    # A work without a year goes after every dated one.
+    assert dated == sorted(dated, reverse=True)
     years = [work["anio"] for work in recent["trabajos"] if "anio" in work]
+    assert len(years) > 1
     assert years == sorted(years, reverse=True)
 
 
