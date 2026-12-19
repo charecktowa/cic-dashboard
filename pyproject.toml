@@ -107,15 +107,16 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-# Exhaustive: a new top-level module (say, chat/) fails until it is given a layer here.
+# Exhaustive: a new top-level module fails until it is given a layer here.
 # Higher layers may import lower ones, never the reverse; ":" joins modules of one layer
 # that may import each other.
-name = "Layers: app, then ui/, then everything else; every module placed"
+name = "Layers: app, then ui/, then chat/, then everything else; every module placed"
 type = "layers"
 containers = ["cic_dashboard"]
 layers = [
     "app",
     "ui",
+    "chat",
     "config : domain : http_json : llm : search : snapshot : text",
 ]
 exhaustive = true

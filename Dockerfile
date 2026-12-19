@@ -8,6 +8,9 @@ ENV UV_COMPILE_BYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 RUN useradd --create-home --uid 1000 app
+# The chat's SQLite file lives in /app/var, a named volume (the rest of the container is
+# read-only). A new volume takes this folder's owner, so the app user can write to it.
+RUN mkdir -p /app/var && chown app:app /app/var
 WORKDIR /app
 
 # Only the app's dependencies: the export group (psycopg) stays out.
