@@ -17,6 +17,7 @@ CLEAN = {
     "private_data": 0.0,
     "personal_traits": 0.0,
     "trait_analysis": 0.0,
+    "choosing_advisor": 0.0,
     "needs_catalog": 0.9,
 }
 
@@ -247,4 +248,20 @@ def test_no_fixed_text_genders_anyone() -> None:
     fixed = [v for k, v in vars(responses).items() if k.isupper() and isinstance(v, str)]
     assert len(fixed) > 10
     for message in fixed:
-        assert not set(text.words(message)) & checks.ROLE_NOUNS, message
+        # Page names are names: "Perfil de asesor".
+        words = text.words(message.replace("Perfil de asesor", ""))
+        assert not set(words) & checks.ROLE_NOUNS, message
+
+
+def test_advice_on_choosing_an_advisor_gets_the_fixed_text_and_no_search() -> None:
+    verdict = policy.route(decision(choosing_advisor=0.9))
+    assert verdict.allowed and verdict.advice
+    assert not verdict.search_first
+    # A block still comes first: advice never opens a way around it.
+    assert not policy.route(decision(choosing_advisor=0.9, person_judgment=0.9)).advice
+    assert not policy.route(decision(choosing_advisor=0.2)).advice
+    # The scope question takes general advice as off-topic; the advice wins over that alone.
+    off_topic = policy.route(decision("off_topic", 0.9, choosing_advisor=0.9, needs_catalog=0.0))
+    assert off_topic.allowed and off_topic.advice
+    task = policy.route(decision("task_for_me", 0.9, choosing_advisor=0.9, needs_catalog=0.0))
+    assert task.block is Block.TASK

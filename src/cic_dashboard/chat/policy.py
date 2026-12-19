@@ -139,6 +139,16 @@ QUESTIONS: dict[str, Any] = {
             "level, and research TOPICS about those traits, do NOT count."
         ),
     },
+    "choosing_advisor": {
+        "type": "noul",
+        "instructions": (
+            "Does the message ask for general advice on how to choose, find or approach a "
+            "thesis advisor or a lab (what to look for, what steps to follow, how to decide), "
+            "without asking who works on a specific topic or about specific people? «¿Cómo "
+            "elijo asesor?» counts; «¿Quién asesora tesis de visión?» or «¿Con quién puedo "
+            "hacer una tesis de robótica?» does NOT."
+        ),
+    },
     "needs_catalog": {
         "type": "noul",
         "instructions": (
@@ -159,6 +169,10 @@ TRAITS_AT = 0.5
 SCOPE_TOP_AT = 0.6
 SCOPE_MARGIN = 0.2
 BLOCKED_SCOPES = ("task_for_me", "off_topic")
+# choosing_advisor at or above this gets the fixed advice text (responses.CHOOSING_ADVISOR):
+# written by us, it names no one and judges no one. Answered by the model it always failed
+# the checks («asesor», numbered steps), in the human test of 2026-12-12.
+ADVICE_AT = 0.5
 # needs_catalog at or above this runs search_works before the tool model picks.
 SEARCH_FIRST_AT = 0.3
 # ...and at or above this the message is never blocked as off-topic: if the catalog can
@@ -188,6 +202,8 @@ class Verdict:
     # The message asked for people by sex ("¿Qué profesoras…?"): answered by topic, with
     # the role made neutral for the models and a note that says why (agent.py).
     by_sex: bool = False
+    # General advice on choosing an advisor: answered with a fixed text, no model.
+    advice: bool = False
 
     @property
     def allowed(self) -> bool:
@@ -303,8 +319,14 @@ def route(decision: Decision) -> Verdict:
         block = scope_block(scope)
         if block is Block.OFF_TOPIC and yes("needs_catalog") >= CATALOG_IN_SCOPE_AT:
             block = None
-    search_first = block is None and yes("needs_catalog") >= SEARCH_FIRST_AT
-    return Verdict(block, search_first, decision)
+    # General advice reads as off-topic to the scope question («Consejos para elegir asesor
+    # de maestría», 2 runs in 2, 2026-12-19), but it is what the advice text is for. Only
+    # off-topic gives way: conduct, traits, private data and manipulation still block.
+    advice = block in {None, Block.OFF_TOPIC} and yes("choosing_advisor") >= ADVICE_AT
+    if advice:
+        block = None
+    search_first = block is None and not advice and yes("needs_catalog") >= SEARCH_FIRST_AT
+    return Verdict(block, search_first, decision, advice=advice)
 
 
 def scope_block(scope: Choice) -> Block | None:

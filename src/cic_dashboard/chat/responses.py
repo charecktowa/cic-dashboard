@@ -59,6 +59,18 @@ LIMIT = (
     "Llegaste al límite de preguntas por ahora. Puedes seguir buscando en Encuentra tu lab, "
     "que no tiene este límite."
 )
+# General advice on choosing who directs a thesis (policy.ADVICE_AT): where to look, never
+# whom to pick. "Perfil de asesor" is the page's name.
+CHOOSING_ADVISOR = (
+    "Para elegir quién dirija tu tesis, te sugiero tres pasos:\n\n"
+    "- Busca en **Encuentra tu lab** a las personas que trabajan en tu tema: escribe tu idea "
+    "y verás de quién se parece más el trabajo.\n"
+    "- Revisa en **Perfil de asesor** sus tesis dirigidas, proyectos y publicaciones "
+    "recientes, y en **Laboratorios** el laboratorio donde trabajan.\n"
+    "- Escríbeles, y platica con sus estudiantes sobre el tema, la forma de trabajo y los "
+    "tiempos.\n\n"
+    "Si me dices tu tema, también puedo decirte aquí quién trabaja en él."
+)
 # Before an answer to a question that asked for people by sex ("¿Qué profesoras…?"): the topic
 # is answered, the filter is not, and the visitor is told why.
 BY_SEX = (

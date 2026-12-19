@@ -530,3 +530,15 @@ def test_a_cited_work_keeps_its_doi_for_the_footnote() -> None:
         3, "DialogueGCN", None, "https://doi.org/10.18653/v1/d19-1015"
     )
     assert agent.source(4, {"titulo": "Sin DOI", "doi": ""}, set()).doi is None
+
+
+def test_advice_on_choosing_an_advisor_is_the_fixed_text_without_models(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(decision(choosing_advisor=0.9), [])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Cómo elijo a mi asesor de tesis?")
+    assert turn.outcome is Outcome.REPLIED
+    assert turn.fixed == responses.CHOOSING_ADVISOR
+    assert turn.reason == "choosing_advisor"
+    assert client.tool_messages == [] and client.answer_messages == []

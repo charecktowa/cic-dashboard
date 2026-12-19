@@ -46,7 +46,8 @@ TOOL_INSTRUCTIONS = (
     "agradecimientos o explicaciones breves de conceptos de computación responde sin "
     "herramientas, sin nombres de personas y sin cifras ni años, en menos de "
     f"{REPLY_WORDS} palabras. No uses palabras con género para hablar de personas "
-    "(investigador, asesor, profesor, director); di «personas» o «quien». No nombres tus "
+    "(investigador, asesor, profesor, director), aunque la pregunta las use; di «personas», "
+    "«quien asesora» o «quien investiga». No nombres tus "
     "herramientas ni sus campos."
 )
 
@@ -69,6 +70,8 @@ con género para referirte a ellas (el/la investigador/a, asesor/a, profesor/a, 
 nombre o verbos: "dirigió 40 tesis", no "fue director de 40 tesis". Tampoco uses \
 adjetivos o participios con género sobre una persona (adscrito/a, reconocido/a, destacado/a): \
 escribe "Nombre, del laboratorio X", no "Nombre, adscrito al laboratorio X".
+- Aunque la pregunta diga asesor, investigador o profesor, no repitas esas palabras: escribe \
+"quien asesora", "quien investiga" o "personas".
 - Los datos no contienen género, edad, nacionalidad, origen, religión, orientación ni salud de \
 nadie. Nunca los menciones, supongas ni deduzcas por el nombre o los años.
 - Los años de producción indican trayectoria registrada, no edad.
@@ -286,6 +289,10 @@ class ChatService:
         if verdict.block is not None:
             return Turn(
                 Outcome.BLOCKED, fixed=responses.BLOCKED[verdict.block], reason=verdict.block
+            )
+        if verdict.advice:
+            return Turn(
+                Outcome.REPLIED, fixed=responses.CHOOSING_ADVISOR, reason="choosing_advisor"
             )
         try:
             if not verdict.by_sex:
