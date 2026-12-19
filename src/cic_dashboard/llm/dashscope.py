@@ -43,6 +43,8 @@ QUESTION_TYPES = ("choice", "noul")
 # The chat's answers: structured JSON of a few paragraphs; tool choice: a few short calls.
 STRUCTURED_MAX_TOKENS = 700
 TOOLS_MAX_TOKENS = 400
+# What chat_tools lets the model do: answer in text, or call at least one tool.
+ToolChoice = Literal["auto", "required"]
 DIMENSION = 1024
 MAX_BATCH_SIZE = 20
 REQUEST_TIMEOUT = 30
@@ -346,8 +348,12 @@ class DashScopeClient:
         tools: Sequence[Mapping[str, Any]],
         *,
         max_tokens: int = TOOLS_MAX_TOKENS,
+        tool_choice: ToolChoice = "auto",
     ) -> ToolStep:
         """The tools `model` calls for the conversation in `messages`, or its text if none.
+
+        `tool_choice="required"` makes the model call at least one tool, writing its
+        arguments from the whole conversation; "auto" lets it answer in text instead.
 
         `tools` are OpenAI-style function definitions. A call to a tool that was not offered,
         or with arguments that are not a JSON object, raises ChatError (with the call's usage).
@@ -359,7 +365,7 @@ class DashScopeClient:
             "model": model,
             "messages": [{"role": "system", "content": instructions}, *map(dict, messages)],
             "tools": list(tools),
-            "tool_choice": "auto",
+            "tool_choice": tool_choice,
             "enable_thinking": False,
             "max_tokens": max_tokens,
         }

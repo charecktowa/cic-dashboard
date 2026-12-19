@@ -55,9 +55,10 @@ def match(idea: str) -> tuple[list[str], pl.DataFrame, pl.DataFrame]:
     return recognized, scale(labs), scale(people)
 
 
-def rising_terms(window: int, min_titles: int) -> pl.DataFrame:
-    """Change in the share of titles with each term between two windows."""
-    year = current_year()
+def rising_terms(window: int, min_titles: int, *, year: int | None = None) -> pl.DataFrame:
+    """Change in the share of titles with each term between two windows ending in `year`."""
+    if year is None:
+        year = current_year()
     period = (
         pl.when(pl.col("year") > year - window)
         .then(pl.lit("recent"))

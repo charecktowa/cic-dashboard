@@ -5,17 +5,27 @@ import json
 import logging
 import math
 import re
+import sqlite3
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 import pytest
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.element_tree import Feedback
 
-from cic_dashboard.config import data_dir
+from cic_dashboard.chat import responses
+from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
+from cic_dashboard.chat.checks import Paragraph
+from cic_dashboard.chat.limits import ChatLimit
+from cic_dashboard.chat.telemetry import Telemetry, TurnRecord
+from cic_dashboard.config import chat_db_path, data_dir
 from cic_dashboard.snapshot import analytics, store, titles
 from cic_dashboard.ui import charts, theme, widgets
 from cic_dashboard.ui import format as format_
+from cic_dashboard.ui.markdown import md_escape
 
 # The fake snapshot that conftest.py writes (CIC_DATA_DIR).
 DATA = data_dir()
@@ -31,6 +41,7 @@ PAGES = [
     "colaboracion",
     "produccion",
     "acerca",
+    "pregunta",
 ]
 # Public URL path (Spanish) → page file (English), as in app.py.
 PAGE_FILES = {
@@ -43,6 +54,7 @@ PAGE_FILES = {
     "colaboracion": "collaboration",
     "produccion": "production",
     "acerca": "about",
+    "pregunta": "chat",
 }
 PAGES_WITH_LAB_CHARTS = {"laboratorios", "asesores", "produccion"}
 
@@ -1601,3 +1613,352 @@ def test_a_too_long_idea_costs_no_quota(
     assert any("caracteres" in i.value for i in app.info)
     assert charged == []
     assert semantic_finder == []
+
+
+# --- Pregúntale al CIC (/pregunta) ------------------------------------------------------------
+
+
+def chat_answer(*paragraphs: str) -> Turn:
+    return Turn(
+        Outcome.ANSWERED,
+        paragraphs=tuple(Paragraph(text, (1,)) for text in paragraphs),
+        sources=(Source(1, "Persona 1", "Persona 1"), Source(2, "Robótica (y más)")),
+        notes=("Una nota sobre el ranking.",),
+    )
+
+
+@dataclass
+class ChatTurns:
+    """What the page asked ChatService.turn, and the turns it will get back, in order."""
+
+    # (session, visitor, history, message, number)
+    calls: list[tuple[str, str, list[dict[str, str]], str, int | None]] = field(
+        default_factory=list
+    )
+    answers: list[Turn] = field(default_factory=list)
+
+
+@pytest.fixture
+def chat_turns(monkeypatch: pytest.MonkeyPatch) -> ChatTurns:
+    """The chat page with a key, and ChatService.turn replaced by a recorder."""
+    recorder = ChatTurns()
+
+    def turn(
+        self: ChatService,
+        session: str,
+        visitor: str,
+        history: Any,
+        message: str,
+        *,
+        number: int | None = None,
+    ) -> Turn:
+        recorder.calls.append((session, visitor, list(history), message, number))
+        if recorder.answers:
+            return recorder.answers.pop(0)
+        return chat_answer(f"Respuesta a {message}")
+
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "llave-de-prueba")
+    monkeypatch.setattr(ChatService, "turn", turn)
+    return recorder
+
+
+def ask_chat(app: AppTest, question: str) -> AppTest:
+    app.chat_input[0].set_value(question).run()
+    return app
+
+
+def markdown_text(app: AppTest) -> str:
+    return "\n".join(m.value for m in app.markdown)
+
+
+@pytest.mark.usefixtures("tables")
+def test_the_chat_page_offers_examples_and_the_notice() -> None:
+    app = open_page("pregunta")
+    assert not app.exception, app.exception
+    assert "Alibaba Cloud" in " ".join(c.value for c in app.caption)
+    assert sum(1 for b in app.button if str(b.key).startswith("example-")) == 4
+
+
+@pytest.mark.usefixtures("tables")
+def test_the_chat_answers_with_escaped_text_and_linked_sources(
+    chat_turns: ChatTurns,
+) -> None:
+    chat_turns.answers.append(
+        chat_answer("*Persona 1* [dirigió](https://ejemplo.com) 3 tesis [1].")
+    )
+    app = ask_chat(open_page("pregunta"), "¿Quién dirige tesis de robots?")
+    assert not app.exception, app.exception
+    (session, visitor, history, message, _) = chat_turns.calls[0]
+    assert message == "¿Quién dirige tesis de robots?"
+    assert history == []
+    assert visitor  # the IP key; AppTest has none, so client_key's fallback
+    text = markdown_text(app)
+    # The model's Markdown is shown as text: no emphasis, no link.
+    assert "\\*Persona 1\\* \\[dirigió\\]\\(https://ejemplo\\.com\\)" in text
+    # A paragraph that already cites [1] inline gets no second marker.
+    assert text.count("\\[1\\]") == 1
+    captions = " ".join(c.value for c in app.caption)
+    assert "[Persona 1](<perfil?persona=Persona%201>)" in captions
+    assert "Robótica \\(y más\\)" in captions
+    assert "Una nota sobre el ranking." in captions
+    # The visitor's own words are plain text, never Markdown.
+    assert "¿Quién dirige tesis de robots?" in [t.value for t in app.text]
+
+
+@pytest.mark.usefixtures("tables")
+def test_each_paragraph_ends_with_the_rows_it_cites(chat_turns: ChatTurns) -> None:
+    chat_turns.answers.append(chat_answer("Persona 1 dirigió 3 tesis."))
+    app = ask_chat(open_page("pregunta"), "¿Quién dirige tesis?")
+    assert not app.exception, app.exception
+    assert "Persona 1 dirigió 3 tesis\\. \\[1\\]" in markdown_text(app)
+
+
+@pytest.mark.usefixtures("tables")
+def test_the_next_question_carries_the_conversation(chat_turns: ChatTurns) -> None:
+    app = ask_chat(open_page("pregunta"), "primera")
+    app = ask_chat(app, "segunda")
+    assert not app.exception, app.exception
+    first, second = chat_turns.calls
+    assert first[0] == second[0]  # one conversation id
+    assert second[2] == [
+        {"role": "user", "content": "primera"},
+        {"role": "assistant", "content": "Respuesta a primera"},
+    ]
+    # A new conversation gets a new id and no history.
+    next(b for b in app.button if b.label == "Nueva conversación").click().run()
+    app = ask_chat(app, "tercera")
+    assert chat_turns.calls[2][0] != first[0]
+    assert chat_turns.calls[2][2] == []
+
+
+@pytest.mark.usefixtures("tables")
+def test_an_example_question_is_asked(chat_turns: ChatTurns) -> None:
+    app = open_page("pregunta")
+    next(b for b in app.button if b.key == "example-1").click().run()
+    assert not app.exception, app.exception
+    assert chat_turns.calls[0][3] == "¿Quién ha dirigido más tesis de doctorado?"
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_report_keeps_the_question_and_the_answer_as_shown(chat_turns: ChatTurns) -> None:
+    app = ask_chat(open_page("pregunta"), "¿Quién trabaja en robots?")
+    session = chat_turns.calls[0][0]
+    next(b for b in app.button if str(b.key) == f"report-{session}-1").click().run()
+    assert not app.exception, app.exception
+    with sqlite3.connect(chat_db_path()) as db:
+        rows = db.execute(
+            "SELECT question, answer FROM reports WHERE session = ?", (session,)
+        ).fetchall()
+    # With the citations and sources the page added: the reviewer sees what the visitor saw.
+    shown = (
+        "Respuesta a ¿Quién trabaja en robots? [1]\n\n"
+        "Fuentes: [1] Persona 1 · [2] Robótica (y más)\n\n"
+        "Una nota sobre el ranking."
+    )
+    assert rows == [("¿Quién trabaja en robots?", shown)]
+    assert not any(str(b.key).startswith("report-") for b in app.button)
+
+
+@pytest.mark.usefixtures("tables")
+def test_fixed_texts_are_rated_but_not_reported(chat_turns: ChatTurns) -> None:
+
+    chat_turns.answers.extend(
+        [
+            Turn(Outcome.BLOCKED, fixed=responses.TASK, reason="task"),
+            Turn(Outcome.LIMITED, fixed=responses.BUSY, reason=ChatLimit.BUSY),
+        ]
+    )
+    app = ask_chat(open_page("pregunta"), "hazme la tarea")
+    app = ask_chat(app, "otra")
+    assert not app.exception, app.exception
+    assert responses.TASK in markdown_text(app)
+    assert responses.BUSY in markdown_text(app)
+    assert not any(str(b.key).startswith("report-") for b in app.button)
+    # Only the blocked answer is rated; a limit is not an answer.
+    session = chat_turns.calls[0][0]
+    rated = {str(w.key) for w in app.get("feedback")}
+    assert rated == {f"rate-{session}-1"}
+
+
+@pytest.mark.usefixtures("tables")
+def test_without_a_key_the_chat_says_it_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    app = ask_chat(open_page("pregunta"), "¿Quién trabaja en robots?")
+    assert not app.exception, app.exception
+    assert responses.UNAVAILABLE in markdown_text(app)
+    # No telemetry row was written, so there is nothing a rating could land on.
+    assert not app.get("feedback")
+
+
+@pytest.mark.usefixtures("tables")
+def test_the_chat_searches_through_the_finder_limits(
+    semantic_finder: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """search_works runs the finder's own search: paid, cached and counted the same way."""
+    import streamlit as st
+
+    from cic_dashboard.chat.limits import ChatLimiter
+    from cic_dashboard.llm.dashscope import DashScopeClient, ToolCall, ToolStep
+    from cic_dashboard.llm.prices import Usage
+    from cic_dashboard.search.limits import SearchLimiter
+    from cic_dashboard.ui.search import search_limiter
+    from tests.test_chat_policy import decision
+
+    idea = "visión por computadora con redes neuronales"
+    step = ToolStep(
+        calls=(ToolCall("c0", "search_works", {"query": idea}),),
+        text="",
+        usage=Usage("qwen3.7-flash", 400, 30),
+    )
+    monkeypatch.setattr(DashScopeClient, "decide", lambda self, state, questions: decision())
+    monkeypatch.setattr(DashScopeClient, "chat_tools", lambda self, *args, **kwargs: step)
+    monkeypatch.setattr(
+        DashScopeClient,
+        "chat_structured",
+        lambda self, *args: (
+            {"bloques": [], "sin_resultados": True},
+            Usage("qwen3.8-flash", 1500, 10),
+        ),
+    )
+    charged: list[tuple[SearchLimiter, str]] = []
+    monkeypatch.setattr(SearchLimiter, "allow", lambda self, client: charged.append((self, client)))
+    chat_visitors: list[str] = []
+    allow_chat = ChatLimiter.allow
+
+    def counted(self: ChatLimiter, visitor: str, **kwargs: Any) -> Any:
+        chat_visitors.append(visitor)
+        return allow_chat(self, visitor, **kwargs)
+
+    monkeypatch.setattr(ChatLimiter, "allow", counted)
+    st.cache_data.clear()
+    app = ask_chat(open_page("pregunta"), "¿Quién trabaja en visión por computadora?")
+    assert not app.exception, app.exception
+    assert responses.NOTHING_RELEVANT in markdown_text(app)
+    assert any(call == f"embedding: {idea}" for call in semantic_finder)
+    # One charge, on the finder's own limiter, under the key the chat's limiter counted.
+    [(counter, client)] = charged
+    assert counter is search_limiter()
+    assert chat_visitors == [client]
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_thumbs_down_is_recorded_on_its_turn(chat_turns: ChatTurns) -> None:
+    app = ask_chat(open_page("pregunta"), "¿Quién trabaja en robots?")
+    session = chat_turns.calls[0][0]
+    # The real turn records its row; the recorder does not, so it is written here.
+    Telemetry(chat_db_path()).record(TurnRecord(session, 1, Outcome.ANSWERED))
+    thumbs = next(w for w in app.get("feedback") if w.key == f"rate-{session}-1")
+    assert isinstance(thumbs, Feedback)
+    thumbs.set_value(0).run()
+    assert not app.exception, app.exception
+    with sqlite3.connect(chat_db_path()) as db:
+        found = db.execute("SELECT feedback FROM turns WHERE session = ?", (session,)).fetchall()
+    assert found == [(0,)]
+    # Clicking it again clears the widget, and the stored rating with it.
+    thumbs = next(w for w in app.get("feedback") if w.key == f"rate-{session}-1")
+    assert isinstance(thumbs, Feedback)
+    thumbs.set_value(None).run()
+    assert not app.exception, app.exception
+    with sqlite3.connect(chat_db_path()) as db:
+        found = db.execute("SELECT feedback FROM turns WHERE session = ?", (session,)).fetchall()
+    assert found == [(None,)]
+
+
+@pytest.mark.usefixtures("tables")
+def test_exchanges_with_a_fixed_text_never_reach_the_models(chat_turns: ChatTurns) -> None:
+    # The fixed text as the model's answer gets copied; the question alone looks pending and
+    # is answered again inside every later answer. Neither reaches the models.
+    chat_turns.answers.append(Turn(Outcome.UNRELIABLE, fixed=responses.UNRELIABLE))
+    app = ask_chat(open_page("pregunta"), "¿Cómo elijo a quien me asesore?")
+    app = ask_chat(app, "¿Quién trabaja en robots?")
+    app = ask_chat(app, "¿Y en visión?")
+    assert not app.exception, app.exception
+    assert chat_turns.calls[1][2] == []
+    assert chat_turns.calls[2][2] == [
+        {"role": "user", "content": "¿Quién trabaja en robots?"},
+        {"role": "assistant", "content": "Respuesta a ¿Quién trabaja en robots?"},
+    ]
+    # ...but they still count: the third question is turn 3, in telemetry and for the limit.
+    assert [call[4] for call in chat_turns.calls] == [1, 2, 3]
+
+
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("written", ["[1, 2]", "[1,2]", "[1] [2]", "[ 1 ] [2 ]", "[ 1, 2 ]"])
+def test_grouped_citations_are_not_repeated(chat_turns: ChatTurns, written: str) -> None:
+    chat_turns.answers.append(
+        Turn(
+            Outcome.ANSWERED,
+            paragraphs=(
+                Paragraph(f"Persona 1 y Persona 2 publican sobre robots {written}.", (1, 2)),
+            ),
+            sources=(Source(1, "Persona 1"), Source(2, "Persona 2")),
+        )
+    )
+    app = ask_chat(open_page("pregunta"), "¿Quién publica sobre robots?")
+    assert not app.exception, app.exception
+    # Nothing appended: the paragraph is exactly what the model wrote.
+    body = f"Persona 1 y Persona 2 publican sobre robots {written}."
+    assert md_escape(body) in [m.value for m in app.markdown]
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_note_before_the_answer_is_drawn_first_and_reported(chat_turns: ChatTurns) -> None:
+    from dataclasses import replace
+
+    chat_turns.answers.append(replace(chat_answer("Persona 1 trabaja en IA."), preface="Nota."))
+    app = ask_chat(open_page("pregunta"), "¿Qué profesoras trabajan en IA?")
+    assert not app.exception, app.exception
+    shown = [m.value for m in app.markdown]
+    assert shown.index("Nota.") < shown.index(md_escape("Persona 1 trabaja en IA. [1]"))
+    session = chat_turns.calls[0][0]
+    next(b for b in app.button if str(b.key) == f"report-{session}-1").click().run()
+    with sqlite3.connect(chat_db_path()) as db:
+        (answer,) = db.execute(
+            "SELECT answer FROM reports WHERE session = ?", (session,)
+        ).fetchone()
+    assert answer.startswith("Nota.\n\nPersona 1 trabaja en IA. [1]")
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_note_before_a_fixed_text_is_drawn_first(chat_turns: ChatTurns) -> None:
+    no_results = Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS, preface=responses.BY_SEX)
+    chat_turns.answers.append(no_results)
+    app = ask_chat(open_page("pregunta"), "¿Qué investigadoras trabajan en robots?")
+    assert not app.exception, app.exception
+    shown = [m.value for m in app.markdown]
+    assert shown.index(responses.BY_SEX) < shown.index(responses.NO_RESULTS)
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_follow_up_sees_a_question_by_sex_as_the_models_answered_it(
+    chat_turns: ChatTurns,
+) -> None:
+    from dataclasses import replace
+
+    by_sex = replace(chat_answer("Persona 1 trabaja en IA."), preface=responses.BY_SEX)
+    chat_turns.answers += [by_sex, chat_answer("Persona 1 publica.")]
+    app = ask_chat(open_page("pregunta"), "¿Qué profesoras trabajan en IA?")
+    ask_chat(app, "¿Y cuál publica más?")
+    assert not app.exception, app.exception
+    history = chat_turns.calls[1][2]
+    assert history[0] == {"role": "user", "content": "¿Qué personas docentes trabajan en IA?"}
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_source_links_its_doi_and_nothing_else(chat_turns: ChatTurns) -> None:
+    chat_turns.answers.append(
+        Turn(
+            Outcome.ANSWERED,
+            paragraphs=(Paragraph("Persona 1 publicó DialogueGCN.", (1, 2)),),
+            sources=(
+                Source(1, "DialogueGCN", None, "https://doi.org/10.18653/v1/d19-1015"),
+                # Only https://doi.org/ is linked (doi_link): any other address is dropped.
+                Source(2, "Otro trabajo", None, "https://ejemplo.com/x"),
+            ),
+        )
+    )
+    app = ask_chat(open_page("pregunta"), "¿Qué publicó Persona 1?")
+    assert not app.exception, app.exception
+    captions = " ".join(c.value for c in app.caption)
+    assert "DialogueGCN [DOI](<https://doi.org/10.18653/v1/d19-1015>)" in captions
+    assert "ejemplo.com" not in captions
