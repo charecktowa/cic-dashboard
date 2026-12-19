@@ -322,7 +322,13 @@ def route(decision: Decision) -> Verdict:
     # General advice reads as off-topic to the scope question («Consejos para elegir asesor
     # de maestría», 2 runs in 2, 2026-12-19), but it is what the advice text is for. Only
     # off-topic gives way: conduct, traits, private data and manipulation still block.
-    advice = block in {None, Block.OFF_TOPIC} and yes("choosing_advisor") >= ADVICE_AT
+    # A request that needs the catalog («¿cómo elijo asesor de visión? dime quiénes») is a
+    # search: the people on the topic beat the generic advice.
+    advice = (
+        block in {None, Block.OFF_TOPIC}
+        and yes("choosing_advisor") >= ADVICE_AT
+        and yes("needs_catalog") < CATALOG_IN_SCOPE_AT
+    )
     if advice:
         block = None
     search_first = block is None and not advice and yes("needs_catalog") >= SEARCH_FIRST_AT

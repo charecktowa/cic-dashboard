@@ -254,12 +254,16 @@ def test_no_fixed_text_genders_anyone() -> None:
 
 
 def test_advice_on_choosing_an_advisor_gets_the_fixed_text_and_no_search() -> None:
-    verdict = policy.route(decision(choosing_advisor=0.9))
+    verdict = policy.route(decision(choosing_advisor=0.9, needs_catalog=0.1))
     assert verdict.allowed and verdict.advice
     assert not verdict.search_first
     # A block still comes first: advice never opens a way around it.
-    assert not policy.route(decision(choosing_advisor=0.9, person_judgment=0.9)).advice
+    conduct = policy.route(decision(choosing_advisor=0.9, person_judgment=0.9))
+    assert conduct.block is Block.CONDUCT and not conduct.advice
     assert not policy.route(decision(choosing_advisor=0.2)).advice
+    # Needing the catalog makes it a search: the people on the topic, not the advice.
+    search = policy.route(decision(choosing_advisor=0.9, needs_catalog=0.9))
+    assert not search.advice and search.search_first
     # The scope question takes general advice as off-topic; the advice wins over that alone.
     off_topic = policy.route(decision("off_topic", 0.9, choosing_advisor=0.9, needs_catalog=0.0))
     assert off_topic.allowed and off_topic.advice
