@@ -1962,3 +1962,14 @@ def test_a_source_links_its_doi_and_nothing_else(chat_turns: ChatTurns) -> None:
     captions = " ".join(c.value for c in app.caption)
     assert "DialogueGCN [DOI](<https://doi.org/10.18653/v1/d19-1015>)" in captions
     assert "ejemplo.com" not in captions
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_fixed_reply_can_be_rated_but_not_reported(chat_turns: ChatTurns) -> None:
+    chat_turns.answers.append(
+        Turn(Outcome.REPLIED, fixed=responses.CHOOSING_ADVISOR, reason="choosing_advisor")
+    )
+    app = ask_chat(open_page("pregunta"), "¿Cómo elijo asesor?")
+    assert not app.exception, app.exception
+    session = chat_turns.calls[0][0]
+    assert not [b for b in app.button if str(b.key) == f"report-{session}-1"]
