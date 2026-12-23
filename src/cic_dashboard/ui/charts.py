@@ -2,6 +2,7 @@
 
 import math
 import textwrap
+from typing import Literal
 
 import plotly.express as px
 import polars as pl
@@ -208,7 +209,7 @@ def year_card(
     key: str,
     delta: str | None = None,
     help: str | None = None,
-    kind: str = "area",
+    kind: Literal["area", "bar"] = "area",
 ) -> None:
     """A bordered metric card with a small per-year chart that names its years.
 

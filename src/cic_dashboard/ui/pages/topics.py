@@ -8,7 +8,7 @@ from cic_dashboard.snapshot.analytics import rising_terms
 from cic_dashboard.snapshot.store import load
 from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.format import number, ratio
-from cic_dashboard.ui.theme import CORAL, GOLD, LABELS, LANGUAGE_COLORS
+from cic_dashboard.ui.theme import CHART_COLORS, CORAL, GOLD, LABELS, LANGUAGE_COLORS
 from cic_dashboard.ui.widgets import explain, footer
 
 # Read on every rerun: the server outlives a New Year.
@@ -48,6 +48,14 @@ sources = sorted(term_year["source"].unique())
 picked = right.multiselect("Fuentes", sources, default=sources)
 wanted = list(dict.fromkeys(" ".join(text.words(t)) for t in raw.split(",") if t.strip()))
 
+in_titles = set(term_year.filter(pl.col("source").is_in(picked))["term"])
+found = [term for term in wanted if term in in_titles]
+# One color per term, the same in both charts: a repeated one would name two terms.
+wanted = found[: len(CHART_COLORS)]
+if len(found) > len(wanted):
+    st.caption(f"Se comparan los primeros {len(wanted)} términos con resultados.")
+term_colors = dict(zip(wanted, CHART_COLORS, strict=False))
+
 hits = term_year.filter(pl.col("term").is_in(wanted) & pl.col("source").is_in(picked))
 if hits.is_empty():
     st.warning(
@@ -84,6 +92,7 @@ else:
             markers=True,
             labels=LABELS,
             category_orders={"term": wanted},
+            color_discrete_map=term_colors,
             title="Títulos por año",
         )
         show(fig)
@@ -96,6 +105,7 @@ else:
             orientation="h",
             labels=LABELS,
             category_orders={"term": wanted},
+            color_discrete_map=term_colors,
             title="Por laboratorio",
         )
         fig.update_yaxes(categoryorder="total ascending")

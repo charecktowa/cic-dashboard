@@ -866,6 +866,23 @@ def test_about_links_to_the_repository_and_its_issues() -> None:
 
 
 @pytest.mark.usefixtures("tables")
+def test_no_two_compared_terms_share_a_color() -> None:
+    limit = len(theme.CHART_COLORS)
+    assert len(set(theme.CHART_COLORS)) == limit
+    dated = store.load("term_year").drop_nulls("year")
+    terms = dated["term"].unique(maintain_order=True).to_list()[: limit + 1]
+    assert len(terms) == limit + 1
+    app = open_page("temas")
+    app.text_input(key="terms").set_value(", ".join(terms)).run()
+    assert not app.exception, app.exception
+    # The rest is left out, and the page says so.
+    assert any(f"primeros {limit} términos" in c.value for c in app.caption)
+    by_year = chart_specs(app)[0]["data"]
+    assert [trace["name"] for trace in by_year] == terms[:limit]
+    assert [trace["line"]["color"] for trace in by_year] == theme.CHART_COLORS
+
+
+@pytest.mark.usefixtures("tables")
 def test_theses_by_language_add_up_to_every_thesis() -> None:
 
     theses = store.load("language").filter(pl.col("source") == "Tesis")
@@ -1442,6 +1459,18 @@ def test_an_example_fills_the_idea_box() -> None:
     assert app.text_area[0].value == "robots móviles, control y navegación autónoma"
     # Picking it is the request: the example is searched without pressing Buscar.
     assert app.session_state["results"].query == "robots móviles, control y navegación autónoma"
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_sent_idea_is_not_replaced_by_a_pending_example() -> None:
+    app = open_page("encuentra")
+    # Both arrive in the same run: what the visitor sent wins, for good.
+    app.session_state["pending_search"] = "robots móviles"
+    app = search_finder(app, "visión por computadora")
+    assert app.session_state["results"].query == "visión por computadora"
+    app.run()
+    assert not app.exception, app.exception
+    assert app.session_state["results"].query == "visión por computadora"
 
 
 @pytest.mark.usefixtures("tables")

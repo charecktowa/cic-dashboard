@@ -312,13 +312,17 @@ with st.form("finder"):
 # visitor typed, and Buscar then searched that. With a key, `value` never resets a live box.
 st.session_state["idea_text"] = idea
 
+# Taken out even when Buscar wins: left behind, a later rerun would replace what the visitor
+# asked for with the example. And before searching: a search that crashed would otherwise
+# crash again on every rerun.
+pending = st.session_state.pop("pending_search", None)
 if submitted:
     if not idea.strip():
         st.info("Escribe tu idea o elige un ejemplo antes de buscar.", icon=":material/edit:")
         footer()
         st.stop()
     st.session_state["results"] = search(idea.strip())
-elif pending := st.session_state.pop("pending_search", None):
+elif pending:
     st.session_state["results"] = search(pending)
 
 results: Results | None = st.session_state.get("results")
