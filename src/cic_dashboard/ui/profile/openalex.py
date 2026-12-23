@@ -8,7 +8,7 @@ from cic_dashboard.domain import HIDDEN_WORK_TYPES
 from cic_dashboard.snapshot.store import load_optional
 from cic_dashboard.ui.charts import show, year_axis
 from cic_dashboard.ui.profile.lines import openalex_lines
-from cic_dashboard.ui.theme import BLUE
+from cic_dashboard.ui.theme import INK
 from cic_dashboard.ui.widgets import OPENALEX_URL
 
 
@@ -54,7 +54,7 @@ def render_openalex(person: str) -> None:
                 cited,
                 x="year",
                 y="citations",
-                color_discrete_sequence=[BLUE],
+                color_discrete_sequence=[INK],
                 labels={"year": "Año", "citations": "Citas recibidas"},
                 title="Citas recibidas por año",
             )

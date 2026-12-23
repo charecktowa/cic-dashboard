@@ -4,20 +4,32 @@ import streamlit as st
 from cic_dashboard.config import current_year
 from cic_dashboard.snapshot.analytics import rising_terms, unique_duos
 from cic_dashboard.snapshot.store import load, load_optional
-from cic_dashboard.ui.charts import every_year
+from cic_dashboard.ui.charts import every_year, sparkline_help, year_card
 from cic_dashboard.ui.format import ratio
 from cic_dashboard.ui.markdown import md_escape
 from cic_dashboard.ui.widgets import footer
 
 # Read on every rerun: the server outlives a New Year.
 this_year = current_year()
-st.title("El CIC en datos")
-st.markdown(
-    "La investigación del **Centro de Investigación en Computación (CIC) del IPN** en datos: "
-    "qué se investiga, en qué laboratorios, con quién y cómo ha cambiado con los años. Para "
-    "estudiantes que buscan **tema de tesis, laboratorio o asesor**, y para quien tenga "
-    "curiosidad por la computación que se hace en el CIC."
-)
+with st.container(border=True, key="cic-home-hero"):
+    intro, action = st.columns([3, 1.25], vertical_alignment="center")
+    with intro:
+        st.title("El CIC en datos")
+        st.markdown(
+            "Explora qué investiga el **Centro de Investigación en Computación del IPN**, "
+            "quién lo hace y cómo cambia. Si buscas tema, laboratorio o asesor, empieza "
+            "por tu idea."
+        )
+    with action:
+        st.button(
+            "Explora una idea",
+            type="primary",
+            icon=":material/search:",
+            on_click=st.switch_page,
+            args=("ui/pages/finder.py",),
+            width="stretch",
+        )
+        st.caption("Encuentra laboratorios y asesores con temas afines.")
 
 outputs = load("outputs_by_year").filter(pl.col("lab").is_null())
 per_year = every_year(
@@ -29,26 +41,24 @@ per_year = every_year(
 # A row that wraps by itself: five cards on desktop, two per row on a phone.
 with st.container(horizontal=True, gap="small"):
     for metric, value in load("totals").iter_rows():
-        sparkline = per_year["outputs"].to_list() if metric == "Artículos y congresos" else None
-        st.metric(
-            metric,
-            f"{value:,}",
-            border=True,
-            chart_data=sparkline,
-            chart_type="area",
-            help="La línea muestra los productos por año en los últimos 15 años."
-            if sparkline
-            else None,
-        )
+        if metric == "Artículos y congresos":
+            year_card(
+                metric,
+                f"{value:,}",
+                per_year,
+                "outputs",
+                unit="productos",
+                key="home",
+                help=f"{sparkline_help(per_year) or ''} El año en curso no se incluye porque "
+                "aún no termina.".strip(),
+            )
+        else:
+            st.metric(metric, f"{value:,}", border=True)
 
 st.subheader("¿Por dónde empezar?")
+# The finder already leads the hero, so the cards cover every other section: on a phone the
+# top menu folds away, and this grid is how most visitors discover the rest of the site.
 cards = [
-    (
-        "ui/pages/finder.py",
-        ":material/explore:",
-        "Encuentra tu lab",
-        "A partir de una idea de tesis, qué laboratorios y asesores trabajan temas parecidos.",
-    ),
     (
         "ui/pages/labs.py",
         ":material/science:",
@@ -63,17 +73,39 @@ cards = [
         "Quién dirige más tesis, en qué temas trabaja cada persona y con quién colabora.",
     ),
     (
+        "ui/pages/profile.py",
+        ":material/person_search:",
+        "Perfiles",
+        "Todo sobre una persona: sus tesis, temas, proyectos y publicaciones.",
+    ),
+    (
         "ui/pages/topics.py",
         ":material/trending_up:",
         "Temas",
         "Cómo cambia cada tema con los años: qué temas crecen y cuáles van a la baja.",
     ),
+    (
+        "ui/pages/collaboration.py",
+        ":material/hub:",
+        "Colaboración",
+        "Qué laboratorios y qué personas trabajan juntos con más frecuencia.",
+    ),
+    (
+        "ui/pages/production.py",
+        ":material/article:",
+        "Producción",
+        "Artículos, congresos y proyectos por año, y dónde publica el CIC.",
+    ),
 ]
-for column, (page, icon, title, blurb) in zip(st.columns(4), cards, strict=True):
-    with column.container(border=True, height="stretch"):
-        st.markdown(f"**{title}**")
-        st.caption(blurb)
-        st.page_link(page, label="Abrir", icon=icon)
+for start in range(0, len(cards), 3):
+    for column, (page, icon, title, blurb) in zip(
+        st.columns(3), cards[start : start + 3], strict=True
+    ):
+        # The key lets styles.py turn the whole card into the link's click target.
+        slug = page.removeprefix("ui/pages/").removesuffix(".py")
+        with column.container(border=True, height="stretch", key=f"cic-start-{slug}"):
+            st.page_link(page, label=f"**{title}**", icon=icon)
+            st.caption(blurb)
 
 st.subheader("¿Sabías que…?")
 labs = load("lab_stats")
@@ -240,8 +272,8 @@ with st.expander("Cómo usar las gráficas", icon=":material/touch_app:"):
         """
 - **Pasa el cursor** (o toca, en el celular) sobre una barra o un punto para ver sus números.
 - **Haz clic en la leyenda** para ocultar una serie; **doble clic** para dejar solo esa.
-- Usa los botones **+** y **−** de la esquina de cada gráfica para acercarte; la **casita** la
-  regresa a su tamaño.
+- Al pasar el cursor (o tocar) una gráfica aparecen sus botones: **+** y **−** para acercarte,
+  la **casita** para regresarla a su tamaño y la **cámara** para guardarla como imagen.
 - Cada sección tiene un desplegable **¿Cómo se calcula?** que explica de dónde sale cada número.
 """
     )

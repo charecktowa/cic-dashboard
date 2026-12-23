@@ -2,35 +2,37 @@
 
 from cic_dashboard.snapshot.store import load
 
-# Mid tones: they read the same on the light and the dark background.
-TEAL, BLUE, ORANGE, CORAL = "#2a9d8f", "#4a90d9", "#f4a261", "#e76f51"
-PURPLE = "#9b7fd9"
-ROLE_COLORS = {"Director 1": TEAL, "Director 2": BLUE, "Comité tutorial": ORANGE}
-KIND_COLORS = {"Artículo": BLUE, "Congreso": CORAL}
-# This orange is darker than ORANGE: next to the teal, the two stay distinct for
-# color-blind readers too, in light and dark mode.
-LANGUAGE_COLORS = {"Español": TEAL, "Inglés": "#d95926"}
-# Scales without near-white or near-black ends, which would vanish in one mode or the other.
-TEAL_SCALE = ["#7ccfc0", "#1f8a7e"]
-ORANGE_SCALE = ["#f6b17a", "#c2410c"]
+# Shared chart colors echo the CIC's red, yellow, charcoal and white visual palette.
+RED, GOLD, INK, CORAL = "#C54B53", "#B08C1E", "#6A625F", "#D56A70"
+PURPLE = "#A06E82"
+# Unnamed series, like the terms compared in Temas. The brand reds are too close to tell two
+# lines apart, so after red and gold come two cool tones; ink goes last because a color-blind
+# reader confuses it with the red.
+CHART_COLORS = [RED, GOLD, "#4A90D9", "#2A9D8F", INK]
+ROLE_COLORS = {"Director 1": RED, "Director 2": INK, "Comité tutorial": GOLD}
+KIND_COLORS = {"Artículo": RED, "Congreso": GOLD}
+LANGUAGE_COLORS = {"Español": RED, "Inglés": INK}
+# Warm ramps stay visible against both the light and dark Streamlit themes.
+RED_SCALE = ["#F0BFC1", "#C54B53"]
+GOLD_SCALE = ["#E8D889", "#B08C1E"]
 # "Times the average" runs from ×2 to ×30 and beyond, with half the terms under ×10: the
 # color follows its logarithm, from ×1 to ×LIFT_MAX, so ×2, ×5 and ×20 look different. The
 # range is fixed so a given value has the same shade in every lab.
-LIFT_SCALE = ["#9fd8cd", "#2a9d8f", "#17675e"]
+LIFT_SCALE = ["#F1CBCD", "#D46A71", "#7D1D27"]
 LIFT_MAX = 30
 # Eight shades to tell people apart, ordered so each neighboring pair stays distinct for
 # color-blind readers too, on the light and dark background. A lab has up to 12 people:
 # from the ninth on they repeat, eight rows further down and with the name beside them,
 # so nobody depends on color alone.
 PERSON_COLORS = [
-    "#3987e5",
-    "#d95926",
-    "#199e70",
-    "#c98500",
-    "#d55181",
-    "#008300",
-    "#9085e9",
-    "#e66767",
+    RED,
+    GOLD,
+    INK,
+    CORAL,
+    PURPLE,
+    "#8F3038",
+    "#806611",
+    "#927D75",
 ]
 # A fixed color per CIC lab. Mid tones, well apart from each other (ΔE ≥ 21), so they stay
 # distinct on the light and dark background and across uncalibrated screens. They go by
@@ -53,7 +55,15 @@ LAB_COLORS = {
     "Sistemas Inteligentes para la Automatización": "#c46a1b",
 }
 # The PNG button is harmless; box or lasso selection adds nothing here.
-PLOT_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d"]}
+# The charts keep dragmode off so a swipe scrolls the page, which leaves the box zoom and
+# pan tools doing nothing. Only +, −, the reset "home" (the ones the home page explains)
+# and the camera to save a picture stay; the toolbar appears on hover or tap.
+PLOT_CONFIG = {
+    "displaylogo": False,
+    "displayModeBar": "hover",
+    "modeBarButtonsToRemove": ["select2d", "lasso2d", "zoom2d", "pan2d", "autoScale2d"],
+    "toImageButtonOptions": {"filename": "cic-en-datos", "scale": 2},
+}
 
 LABELS = {
     "lab": "Laboratorio",

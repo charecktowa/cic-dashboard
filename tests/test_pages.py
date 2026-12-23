@@ -355,9 +355,24 @@ from cic_dashboard.ui.profile import render_profile
 render_profile('Persona 9')
 """
     app = AppTest.from_string(script, default_timeout=60).run()
+    assert not app.exception, app.exception
     card = next(m for m in app.metric if m.label == "Productos")
-    assert len(card.proto.chart_data) == span
-    assert f"de {first} a {last}" in card.proto.help
+    assert card.proto.delta == f"{first}–{last}"
+    assert f"({first}–{last})" in card.proto.help
+    # The card's chart names its years: one bar per year on the x axis, gaps included,
+    # and the tooltip says which year each value belongs to.
+    import base64
+    import json
+
+    import numpy as np
+
+    trace = json.loads(app.get("plotly_chart")[0].proto.spec)["data"][0]
+    # Plotly sends numeric arrays base64-encoded, as {"dtype": ..., "bdata": ...}.
+    x = trace["x"]
+    if "bdata" in x:
+        x = np.frombuffer(base64.b64decode(x["bdata"]), dtype=x["dtype"]).tolist()
+    assert [int(year) for year in x] == list(range(first, last + 1))
+    assert "%{x}" in trace["hovertemplate"]
 
 
 def test_translucent_keeps_the_color() -> None:
@@ -1105,7 +1120,7 @@ def test_an_index_from_another_snapshot_falls_back_to_terms(semantic_finder: lis
     stale.write_parquet(path)
     app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
     assert not app.exception, app.exception
-    assert any("otra instantánea" in i.value for i in app.info)
+    assert any("está actualizando sus datos" in i.value for i in app.info)
     assert "Laboratorios afines" in [s.value for s in app.subheader]
     assert semantic_finder == []
 
@@ -1260,7 +1275,7 @@ def test_a_failed_neighbor_request_can_be_retried(
     with caplog.at_level(logging.INFO, logger="cic"):
         next(b for b in app.button if "Sugerir áreas cercanas" in b.label).click().run()
     assert not app.exception, app.exception
-    assert any("El modelo no respondió" in i.value for i in app.info)
+    assert any("No pudimos completar esta ayuda" in i.value for i in app.info)
     assert "nearby areas: chat failure" in caplog.messages
     monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar").click().run()
@@ -1342,7 +1357,7 @@ def test_a_failed_summary_can_be_retried(
     monkeypatch.setattr(DashScopeClient, "chat_json", staticmethod(down))
     with caplog.at_level(logging.INFO, logger="cic"):
         open_first_profile(app)
-    assert any("El modelo no respondió" in c.value for c in app.caption)
+    assert any("No pudimos completar esta ayuda" in c.value for c in app.caption)
     assert "AI summary: chat failure" in caplog.messages
     monkeypatch.setattr(DashScopeClient, "chat_json", working)
     next(b for b in app.button if b.label == "Reintentar el resumen").click().run()
@@ -1425,6 +1440,8 @@ def test_an_example_fills_the_idea_box() -> None:
     assert not app.exception, app.exception
     # A new box with the example's text: the browser does show it.
     assert app.text_area[0].value == "robots móviles, control y navegación autónoma"
+    # Picking it is the request: the example is searched without pressing Buscar.
+    assert app.session_state["results"].query == "robots móviles, control y navegación autónoma"
 
 
 @pytest.mark.usefixtures("tables")

@@ -8,7 +8,7 @@ from cic_dashboard.snapshot.analytics import rising_terms
 from cic_dashboard.snapshot.store import load
 from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.format import number, ratio
-from cic_dashboard.ui.theme import CORAL, LABELS, LANGUAGE_COLORS, TEAL
+from cic_dashboard.ui.theme import CORAL, GOLD, LABELS, LANGUAGE_COLORS
 from cic_dashboard.ui.widgets import explain, footer
 
 # Read on every rerun: the server outlives a New Year.
@@ -139,7 +139,7 @@ fig = px.bar(
     y="term",
     color="direction",
     orientation="h",
-    color_discrete_map={"Crece": TEAL, "Baja": CORAL},
+    color_discrete_map={"Crece": GOLD, "Baja": CORAL},
     hover_data={"change": ":+.2f", "recent": True, "before": True, "direction": False},
     labels={
         **LABELS,

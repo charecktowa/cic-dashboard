@@ -1,6 +1,8 @@
 """The gate's routing: which block each answer calls for, and what the gate sends."""
 
+import re
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -248,9 +250,7 @@ def test_no_fixed_text_genders_anyone() -> None:
     fixed = [v for k, v in vars(responses).items() if k.isupper() and isinstance(v, str)]
     assert len(fixed) > 10
     for message in fixed:
-        # Page names are names: "Perfil de asesor".
-        words = text.words(message.replace("Perfil de asesor", ""))
-        assert not set(words) & checks.ROLE_NOUNS, message
+        assert not set(text.words(message)) & checks.ROLE_NOUNS, message
 
 
 def test_advice_on_choosing_an_advisor_gets_the_fixed_text_and_no_search() -> None:
@@ -269,3 +269,12 @@ def test_advice_on_choosing_an_advisor_gets_the_fixed_text_and_no_search() -> No
     assert off_topic.allowed and off_topic.advice
     task = policy.route(decision("task_for_me", 0.9, choosing_advisor=0.9, needs_catalog=0.0))
     assert task.block is Block.TASK
+
+
+def test_the_advice_names_pages_as_the_menu_does() -> None:
+    # The menu titles live in app.py, a script: read them from its source.
+    source = (Path(__file__).parents[1] / "src/cic_dashboard/app.py").read_text()
+    named = re.findall(r"\*\*(.+?)\*\*", responses.CHOOSING_ADVISOR)
+    assert named
+    for title in named:
+        assert f'"{title}"' in source, title

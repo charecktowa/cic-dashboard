@@ -14,7 +14,17 @@ gatherUsageStats = false
 # With a light and a dark theme, each visitor sees their device's mode and can
 # switch it in the ⋮ → Settings menu. A lone [theme] would always be light.
 [theme.light]
-primaryColor = "#2a9d8f"
+primaryColor = "#B52D37"
+backgroundColor = "#F7F5F0"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#272626"
+font = "sans-serif"
+borderColor = "#E5E1DA"
 
 [theme.dark]
-primaryColor = "#2a9d8f"
+primaryColor = "#E36B73"
+backgroundColor = "#181819"
+secondaryBackgroundColor = "#242426"
+textColor = "#F3F0E9"
+font = "sans-serif"
+borderColor = "#3B393B"

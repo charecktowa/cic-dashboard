@@ -60,13 +60,13 @@ LIMIT = (
     "que no tiene este límite."
 )
 # General advice on choosing who directs a thesis or which lab to join (policy.ADVICE_AT):
-# where to look, never whom to pick. "Perfil de asesor" is the page's name.
+# where to look, never whom to pick.
 CHOOSING_ADVISOR = (
     "Para elegir quién dirija tu tesis o en qué laboratorio trabajar, te sugiero tres "
     "pasos:\n\n"
     "- Busca en **Encuentra tu lab** a las personas que trabajan en tu tema: escribe tu idea "
     "y verás de quién se parece más el trabajo.\n"
-    "- Revisa en **Perfil de asesor** sus tesis dirigidas, proyectos y publicaciones "
+    "- Revisa en **Perfiles** sus tesis dirigidas, proyectos y publicaciones "
     "recientes, y en **Laboratorios** el laboratorio donde trabajan.\n"
     "- Escríbeles, y platica con sus estudiantes sobre el tema, la forma de trabajo y los "
     "tiempos.\n\n"

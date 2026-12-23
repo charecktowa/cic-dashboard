@@ -5,10 +5,10 @@ from cic_dashboard.ui.markdown import md_escape
 from cic_dashboard.ui.profile import render_profile
 from cic_dashboard.ui.widgets import footer
 
-st.title("Perfil de asesor")
+st.title("Perfil de una persona")
 st.markdown(
-    "Busca a una persona investigadora o asesora del CIC para ver las tesis en que participa, "
-    "dónde y cuánto publica, sus temas, con quién colabora y su perfil de OpenAlex."
+    "Busca a una persona investigadora del CIC o a alguien que haya participado en sus tesis. "
+    "Consulta sus tesis, temas, proyectos, publicaciones y colaboraciones."
 )
 
 # Bound to the URL (?persona=...): a profile can be shared or opened from another page.
@@ -22,14 +22,19 @@ person = st.selectbox(
 )
 if person is None:
     st.info(
-        "¿No sabes a quién buscar? La página **Asesores** compara a todas las personas del CIC, "
-        "y **Encuentra tu lab** sugiere nombres a partir de tu idea de tesis.",
+        "¿No sabes a quién buscar? **Asesores** compara quién participa en más tesis; "
+        "**Encuentra tu lab** busca personas a partir de tu idea.",
         icon=":material/person_search:",
     )
     with st.container(horizontal=True, gap="small"):
-        st.page_link("ui/pages/advisors.py", label="Ir a Asesores", icon=":material/school:")
-        st.page_link("ui/pages/finder.py", label="Ir a Encuentra tu lab", icon=":material/explore:")
+        st.page_link(
+            "ui/pages/advisors.py",
+            label="Comparar participación en tesis",
+            icon=":material/school:",
+        )
+        st.page_link("ui/pages/finder.py", label="Buscar por tema", icon=":material/explore:")
 else:
     st.markdown(f"### {md_escape(person)}")
+    st.caption("Este perfil queda en el enlace, para que puedas compartirlo.")
     render_profile(person)
 footer()

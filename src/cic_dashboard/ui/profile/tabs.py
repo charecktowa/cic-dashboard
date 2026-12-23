@@ -10,22 +10,22 @@ from cic_dashboard.snapshot.store import load, load_optional
 from cic_dashboard.ui.charts import show, show_terms, year_axis
 from cic_dashboard.ui.profile.lines import catalog_lines, project_lines, thesis_lines
 from cic_dashboard.ui.theme import (
-    BLUE,
     CORAL,
+    GOLD,
+    INK,
     KIND_COLORS,
     LABELS,
-    ORANGE,
     PURPLE,
+    RED,
     ROLE_COLORS,
-    TEAL,
 )
 from cic_dashboard.ui.widgets import year_range
 
 WORK_COLORS = {
-    "Artículos": BLUE,
+    "Artículos": RED,
     "Congresos": CORAL,
-    "Tesis dirigidas": TEAL,
-    "Comités tutoriales": ORANGE,
+    "Tesis dirigidas": INK,
+    "Comités tutoriales": GOLD,
     "Proyectos": PURPLE,
 }
 # Projects visible in the "Proyectos" tab; the rest go in an expander.
@@ -180,7 +180,7 @@ def render_topics(person: str) -> None:
                 x="theses",
                 y="other",
                 orientation="h",
-                color_discrete_sequence=[ORANGE],
+                color_discrete_sequence=[GOLD],
                 labels=LABELS,
             )
             fig.update_layout(height=340)

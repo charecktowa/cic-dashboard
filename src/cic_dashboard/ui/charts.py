@@ -7,14 +7,17 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
+from cic_dashboard.config import current_year
 from cic_dashboard.ui.format import number
 from cic_dashboard.ui.theme import (
+    CHART_COLORS,
     KIND_COLORS,
     LABELS,
     LIFT_MAX,
     LIFT_SCALE,
     PLOT_CONFIG,
     PURPLE,
+    RED,
     UNTITLED_AXES,
 )
 
@@ -24,6 +27,10 @@ YEAR_TICKS = 20
 WRAP_AT = 26
 # Minimum height per bar when labels take two lines, so they do not overlap.
 WRAPPED_ROW = 42
+
+# Plotly Express chooses series colors while constructing each figure, so set its shared
+# default here. Explicit maps (especially the stable per-lab colors) still take precedence.
+px.defaults.color_discrete_sequence = CHART_COLORS
 
 
 def wrap(label: str) -> str:
@@ -191,9 +198,77 @@ def every_year(totals: pl.DataFrame, column: str) -> pl.DataFrame:
     )
 
 
-def sparkline_help(per_year: pl.DataFrame) -> str | None:
-    """Which years a card's thumbnail covers, since it has no axis."""
+def year_card(
+    label: str,
+    value: str | int,
+    per_year: pl.DataFrame,
+    column: str,
+    *,
+    unit: str,
+    key: str,
+    delta: str | None = None,
+    help: str | None = None,
+    kind: str = "area",
+) -> None:
+    """A bordered metric card with a small per-year chart that names its years.
+
+    Streamlit's own metric sparkline has no axis and its tooltip shows only the value, so
+    a visitor could not tell which year a peak was. This one has the years along the
+    bottom, and hovering or tapping a point reads "2019: 222 productos". `key` must be
+    unique on the page, profile dialog included; styles.py uses it to keep the card wider
+    than the narrowest chart Plotly draws, or the latest years would be cut off.
+    """
+    with st.container(border=True, gap="small", key=f"cic-year-card-{key}"):
+        st.metric(label, value, delta, delta_color="off", delta_arrow="off", help=help)
+        if per_year.is_empty():
+            return
+        draw = px.bar if kind == "bar" else px.area
+        fig = draw(per_year, x="year", y=column, color_discrete_sequence=[RED])
+        fig.update_traces(hovertemplate=f"<b>%{{x}}</b>: %{{y:,}} {unit}<extra></extra>")
+        fig.update_layout(
+            height=88,
+            margin={"l": 0, "r": 0, "t": 4, "b": 0},
+            showlegend=False,
+            dragmode=False,
+            hovermode="x",
+            bargap=0.15,
+            xaxis={
+                "title": None,
+                "tickformat": "d",
+                "nticks": 5,
+                "showgrid": False,
+                "fixedrange": True,
+                "tickfont_size": 11,
+            },
+            yaxis={"visible": False, "fixedrange": True},
+        )
+        # No toolbar: a card's thumbnail has nothing to zoom; the full charts keep theirs.
+        st.plotly_chart(fig, config={"displayModeBar": False}, width="stretch")
+
+
+def year_span(per_year: pl.DataFrame) -> str | None:
+    """The years a card's thumbnail covers, as "2011–2025", or None without data.
+
+    A metric's sparkline has no axis: the cards show this next to it, so the line can be
+    read as "these exact years" rather than guessed.
+    """
     if per_year.is_empty():
         return None
     first, last = int(number(per_year["year"].min())), int(number(per_year["year"].max()))
-    return f"Un valor por año, de {first} a {last}. Los años sin productos cuentan como cero."
+    return str(first) if first == last else f"{first}–{last}"
+
+
+def sparkline_help(per_year: pl.DataFrame) -> str | None:
+    """Which years a card's thumbnail covers, since it has no axis."""
+    span = year_span(per_year)
+    if span is None:
+        return None
+    partial = (
+        " El último año va en curso, por eso suele verse más bajo."
+        if int(number(per_year["year"].max())) >= current_year()
+        else ""
+    )
+    return (
+        f"Un valor por año ({span}): pasa el cursor o toca la gráfica para ver el de cada "
+        f"año. Los años sin productos cuentan como cero.{partial}"
+    )
