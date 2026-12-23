@@ -258,7 +258,8 @@ def draw_exchange(session: str, exchange: Exchange) -> None:
                 on_change=rate,
                 args=(session, exchange),
             )
-            if exchange.turn.outcome in REPORTABLE:
+            # A fixed text is ours, not the model's: nothing to report.
+            if exchange.turn.outcome in REPORTABLE and exchange.turn.fixed is None:
                 if exchange.reported:
                     st.caption(THANKS)
                 else:
