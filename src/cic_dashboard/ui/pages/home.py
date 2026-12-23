@@ -56,7 +56,8 @@ with st.container(horizontal=True, gap="small"):
             st.metric(metric, f"{value:,}", border=True)
 
 st.subheader("¿Por dónde empezar?")
-# The finder already leads the hero, so the cards cover every other section: on a phone the
+# The finder already leads the hero, so the cards cover the other data sections (Acerca de
+# stays in the menu): on a phone the
 # top menu folds away, and this grid is how most visitors discover the rest of the site.
 cards = [
     (

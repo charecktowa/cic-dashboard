@@ -146,6 +146,13 @@ def apply() -> None:
                 padding-block: 0.45rem;
             }
 
+            [data-testid="stBaseButton-primary"],
+            [data-testid="stBaseButton-secondary"],
+            [data-testid="stBaseButton-tertiary"],
+            [data-testid^="stBaseLinkButton-"] {
+                min-height: 44px;
+            }
+
             /* The main action of a form, under the thumb and as wide as the box above it.
                Streamlit sizes the button's wrappers to their content, so each level is
                stretched, not only the button. */
