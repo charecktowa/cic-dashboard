@@ -191,6 +191,28 @@ def apply() -> None:
             height: 100%;
         }
 
+        /* Plotly never draws narrower than 150px: in a slimmer card the right end of the
+           chart, its latest years, would be cut off. The row wraps instead, so the width
+           goes on the wrapper the row lays out; on the card itself it would overlap. */
+        [data-testid="stLayoutWrapper"]:has(> [class*="st-key-cic-year-card-"]) {
+            min-width: 13rem;
+        }
+
+        /* A metric's description (the years and context beside a sparkline) wraps onto
+           a second line in a narrow card instead of ending in "…". */
+        div:has(> [data-testid="stMetricDeltaDescription"]) {
+            flex-wrap: wrap;
+            row-gap: 0.25rem;
+        }
+
+        [data-testid="stMetricDeltaDescription"],
+        [data-testid="stMetricDeltaDescription"] [data-testid="stCaptionContainer"],
+        [data-testid="stMetricDeltaDescription"] p {
+            white-space: normal;
+            overflow: visible;
+            text-overflow: clip;
+        }
+
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 scroll-behavior: auto !important;

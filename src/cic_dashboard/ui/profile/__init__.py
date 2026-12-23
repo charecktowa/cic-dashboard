@@ -1,4 +1,4 @@
-"""A person's advisor profile. Perfil de asesor, Asesores, Laboratorios and the finder use it.
+"""A person's advisor profile. Perfiles, Asesores, Laboratorios and the finder use it.
 
 render_profile() draws the header and one tab per module of this package.
 """
@@ -92,14 +92,14 @@ def render_profile(person: str) -> None:
 def profile_dialog(person: str, intro: Callable[[], None] | None = None) -> None:
     """The profile in a dialog; `intro`, if given, draws something specific to the caller."""
     st.markdown(f"### {md_escape(person)}")
-    profile_link(person, "Abrir en Perfil de asesor")
+    profile_link(person, "Abrir en Perfiles")
     if intro is not None:
         intro()
     render_profile(person)
 
 
 def profile_link(person: str, label: str | None = None) -> None:
-    """Link to the Perfil de asesor page with this person already selected."""
+    """Link to the Perfiles page with this person already selected."""
     st.page_link(
         "ui/pages/profile.py",
         label=label or person,

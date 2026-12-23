@@ -10,6 +10,7 @@ from cic_dashboard.ui.charts import (
     show_venues,
     sparkline_help,
     year_axis,
+    year_card,
 )
 from cic_dashboard.ui.format import fmt_share
 from cic_dashboard.ui.profile import profile_link
@@ -118,28 +119,27 @@ lab_years = every_year(
     outputs.filter(pl.col("lab") == lab).group_by("year").agg(pl.sum("outputs")), "outputs"
 )
 
-cols = st.columns(4)
-cols[0].metric("Personas investigadoras", f"{row['researchers']:,}", border=True)
-cols[1].metric(
-    "Tesis",
-    f"{row['theses']:,}",
-    f"{fmt_share(row['doctorate_share'])} de doctorado",
-    delta_color="off",
-    delta_arrow="off",
-    border=True,
-)
-cols[2].metric(
-    "Productos",
-    f"{row['outputs']:,}",
-    f"{row['recent_outputs']:,} en los últimos 5 años",
-    delta_color="off",
-    delta_arrow="off",
-    border=True,
-    chart_data=lab_years["outputs"].to_list(),
-    chart_type="area",
-    help=sparkline_help(lab_years),
-)
-cols[3].metric("Proyectos", f"{row['projects']:,}", border=True)
+with st.container(horizontal=True, gap="small"):
+    st.metric("Personas investigadoras", f"{row['researchers']:,}", border=True)
+    st.metric(
+        "Tesis",
+        f"{row['theses']:,}",
+        f"{fmt_share(row['doctorate_share'])} de doctorado",
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+    year_card(
+        "Productos",
+        f"{row['outputs']:,}",
+        lab_years,
+        "outputs",
+        unit="productos",
+        key="lab",
+        delta=f"{row['recent_outputs']:,} en los últimos 5 años",
+        help=sparkline_help(lab_years),
+    )
+    st.metric("Proyectos", f"{row['projects']:,}", border=True)
 
 tab_terms, tab_people, tab_years, tab_venues = st.tabs(
     ["Temas distintivos", "Personas", "Producción por año", "Dónde publica"]

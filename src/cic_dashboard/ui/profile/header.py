@@ -5,7 +5,7 @@ import streamlit as st
 
 from cic_dashboard.config import current_year
 from cic_dashboard.snapshot.store import load_optional
-from cic_dashboard.ui.charts import every_year, sparkline_help
+from cic_dashboard.ui.charts import every_year, sparkline_help, year_card, year_span
 
 
 def render_snii(person: str) -> None:
@@ -44,16 +44,16 @@ def render_cards(profile: dict, per_year: pl.DataFrame) -> None:
         st.metric("Tesis como Director 1", profile["director_1"], border=True)
         st.metric("Tesis como Director 2", profile["director_2"], border=True)
         st.metric("Comités tutoriales", profile["committee"], border=True)
-        st.metric(
+        year_card(
             "Productos",
             profile["outputs"],
-            f"{profile['first_year']}–{profile['last_year']}" if profile["first_year"] else None,
-            delta_color="off",
-            delta_arrow="off",
-            border=True,
-            chart_data=sparkline["outputs"].to_list() or None,
-            chart_type="bar",
+            sparkline,
+            "outputs",
+            unit="productos",
+            key=f"profile-{profile['person']}",
+            delta=year_span(sparkline),
             help=sparkline_help(sparkline),
+            kind="bar",
         )
         st.metric(
             "Proyectos",

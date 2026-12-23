@@ -4,7 +4,7 @@ import streamlit as st
 from cic_dashboard.config import current_year
 from cic_dashboard.snapshot.analytics import rising_terms, unique_duos
 from cic_dashboard.snapshot.store import load, load_optional
-from cic_dashboard.ui.charts import every_year
+from cic_dashboard.ui.charts import every_year, sparkline_help, year_card
 from cic_dashboard.ui.format import ratio
 from cic_dashboard.ui.markdown import md_escape
 from cic_dashboard.ui.widgets import footer
@@ -41,22 +41,19 @@ per_year = every_year(
 # A row that wraps by itself: five cards on desktop, two per row on a phone.
 with st.container(horizontal=True, gap="small"):
     for metric, value in load("totals").iter_rows():
-        sparkline = per_year["outputs"].to_list() if metric == "Artículos y congresos" else None
-        st.metric(
-            metric,
-            f"{value:,}",
-            # Streamlit only applies `delta_color` to the sparkline when delta is nonempty.
-            # Whitespace keeps the indicator visually blank; turn off its arrow as well.
-            delta=" " if sparkline else None,
-            delta_arrow="off",
-            border=True,
-            chart_data=sparkline,
-            chart_type="area",
-            delta_color="primary" if sparkline else "normal",
-            help="La línea muestra los productos por año en los últimos 15 años."
-            if sparkline
-            else None,
-        )
+        if metric == "Artículos y congresos":
+            year_card(
+                metric,
+                f"{value:,}",
+                per_year,
+                "outputs",
+                unit="productos",
+                key="home",
+                help=f"{sparkline_help(per_year) or ''} El año en curso no se incluye porque "
+                "aún no termina.".strip(),
+            )
+        else:
+            st.metric(metric, f"{value:,}", border=True)
 
 st.subheader("¿Por dónde empezar?")
 # The finder already leads the hero, so the cards cover every other section: on a phone the

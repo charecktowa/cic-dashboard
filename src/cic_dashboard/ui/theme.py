@@ -5,7 +5,10 @@ from cic_dashboard.snapshot.store import load
 # Shared chart colors echo the CIC's red, yellow, charcoal and white visual palette.
 RED, GOLD, INK, CORAL = "#C54B53", "#B08C1E", "#6A625F", "#D56A70"
 PURPLE = "#A06E82"
-CHART_COLORS = [RED, GOLD, INK, CORAL, PURPLE]
+# Unnamed series, like the terms compared in Temas. The brand reds are too close to tell two
+# lines apart, so after red and gold come two cool tones; ink goes last because a color-blind
+# reader confuses it with the red.
+CHART_COLORS = [RED, GOLD, "#4A90D9", "#2A9D8F", INK]
 ROLE_COLORS = {"Director 1": RED, "Director 2": INK, "Comité tutorial": GOLD}
 KIND_COLORS = {"Artículo": RED, "Congreso": GOLD}
 LANGUAGE_COLORS = {"Español": RED, "Inglés": INK}

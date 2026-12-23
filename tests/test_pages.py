@@ -355,9 +355,24 @@ from cic_dashboard.ui.profile import render_profile
 render_profile('Persona 9')
 """
     app = AppTest.from_string(script, default_timeout=60).run()
+    assert not app.exception, app.exception
     card = next(m for m in app.metric if m.label == "Productos")
-    assert len(card.proto.chart_data) == span
-    assert f"de {first} a {last}" in card.proto.help
+    assert card.proto.delta == f"{first}–{last}"
+    assert f"({first}–{last})" in card.proto.help
+    # The card's chart names its years: one bar per year on the x axis, gaps included,
+    # and the tooltip says which year each value belongs to.
+    import base64
+    import json
+
+    import numpy as np
+
+    trace = json.loads(app.get("plotly_chart")[0].proto.spec)["data"][0]
+    # Plotly sends numeric arrays base64-encoded, as {"dtype": ..., "bdata": ...}.
+    x = trace["x"]
+    if "bdata" in x:
+        x = np.frombuffer(base64.b64decode(x["bdata"]), dtype=x["dtype"]).tolist()
+    assert [int(year) for year in x] == list(range(first, last + 1))
+    assert "%{x}" in trace["hovertemplate"]
 
 
 def test_translucent_keeps_the_color() -> None:
