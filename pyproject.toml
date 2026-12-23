@@ -21,6 +21,7 @@ cic-openalex = "cic_pipeline.openalex:main"
 cic-snii = "cic_pipeline.snii:main"
 cic-title-index = "cic_pipeline.title_index:main"
 cic-compare-snapshots = "cic_pipeline.compare_snapshots:main"
+cic-chat-eval = "cic_pipeline.chat_eval.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

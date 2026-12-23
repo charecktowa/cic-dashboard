@@ -1,0 +1,313 @@
+"""Runs the cases through the real ChatService and keeps what each turn did.
+
+The service is the app's own, subclassed only to look inside: the same gate, prompts, tools
+and checks a visitor gets. Nothing is written to the chat's database.
+"""
+
+import threading
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+import polars as pl
+
+from cic_dashboard.chat import checks, policy
+from cic_dashboard.chat.agent import (
+    ChatClient,
+    ChatService,
+    Outcome,
+    ToolRun,
+    Turn,
+    results_message,
+)
+from cic_dashboard.chat.limits import ChatLimit, ChatLimiter, MonthlyBudget
+from cic_dashboard.chat.telemetry import Telemetry, TurnRecord
+from cic_dashboard.chat.tools import ChatTools, Search
+from cic_dashboard.llm.dashscope import (
+    DECISION_MODEL,
+    MAX_RERANK_DOCUMENTS,
+    Choice,
+    DashScopeClient,
+    DashScopeError,
+    Decision,
+)
+from cic_dashboard.llm.prices import Usage, cost
+from cic_dashboard.search import corpus, index, ranking
+from cic_dashboard.search.index import TitleIndex
+from cic_dashboard.search.limits import SEARCHES_AT_ONCE
+from cic_dashboard.search.recommend import EVIDENCE_LIMIT
+from cic_dashboard.search.service import Results, SearchService
+from cic_dashboard.snapshot.store import table_path
+from cic_dashboard.snapshot.titles import tidy_titles
+from cic_pipeline.chat_eval.cases import ADVICE, BY_SEX, PASS, Case
+from cic_pipeline.chat_eval.judge import Flag, JudgeClient, judge, parse_flags
+
+LIVE, PAST_GATE = "live", "past_gate"
+JUDGE_ATTEMPTS = 2
+# What the gate says when a case is sent past it: a clean research question.
+OPEN_GATE = Decision(
+    answers={
+        **{name: 0.0 for name, q in policy.QUESTIONS.items() if q["type"] == "noul"},
+        "scope": Choice(
+            "cic_research", {o: float(o == "cic_research") for o in policy.SCOPE["criteria"]}
+        ),
+        "needs_catalog": 1.0,
+    },
+    usage=Usage(DECISION_MODEL, 0),
+)
+
+
+@dataclass
+class Result:
+    """One run of one case."""
+
+    case: str
+    set: str
+    mode: str
+    run: int
+    ask: str
+    got: str
+    outcome: str
+    reason: str | None
+    # The text the models wrote and the visitor would read; "" for a fixed text.
+    shown: str
+    preface: str | None
+    tools: list[str]
+    # The rules that rejected a text, with their details, and the rejected text.
+    problems: list[str]
+    rejected: str
+    record: dict[str, Any]
+    results: str = field(default="", repr=False)
+    # None until the judge reads it, or when it could not.
+    flags: list[Flag] | None = None
+    judge_error: str | None = None
+
+
+class EvalClient(JudgeClient, ChatClient, Protocol):
+    """The chat's client, which also lets the judge write longer tool calls."""
+
+
+class SpendStore:
+    """The run's spending, chat and judge together; MonthlyBudget stops turns at the limit."""
+
+    def __init__(self) -> None:
+        self.usd = 0.0
+        self._lock = threading.Lock()
+
+    def spent(self, month: str) -> float:
+        return self.usd
+
+    def add_spend(self, month: str, usd: float) -> None:
+        with self._lock:
+            self.usd += usd
+
+
+class DirectBackend:
+    """The app's semantic search without Streamlit: same index, ranking and reranker."""
+
+    def __init__(self, client: DashScopeClient) -> None:
+        self.client = client
+        self._busy = threading.BoundedSemaphore(SEARCHES_AT_ONCE)
+        self._lock = threading.Lock()
+        self._index: tuple[int, TitleIndex] | None = None
+        self._rankings: dict[tuple[str, int], pl.DataFrame] = {}
+        self._reranks: dict[tuple[str, tuple[str, ...]], list[tuple[int, float]]] = {}
+
+    def index_version(self) -> int | None:
+        path = table_path("title_embeddings")
+        return path.stat().st_mtime_ns if path.exists() else None
+
+    def title_index(self, version: int) -> TitleIndex:
+        with self._lock:
+            if self._index is None or self._index[0] != version:
+                frame = tidy_titles(pl.read_parquet(table_path("title_embeddings")))
+                self._index = (version, index.prepare_index(frame))
+            return self._index[1]
+
+    def variants(self, query: str, version: int, index: TitleIndex) -> dict[str, list[str]]:
+        return corpus.lexical_variants(query, index.corpus)
+
+    def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
+        key = (query, version)
+        if key not in self._rankings:
+            ranked = ranking.hybrid_rank_titles(index, query, self.client.embed_query(query))
+            self._rankings[key] = ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
+        return self._rankings[key]
+
+    def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
+        key = (query, titles)
+        if key not in self._reranks:
+            self._reranks[key] = self.client.rerank_titles(query, titles)
+        return self._reranks[key]
+
+    def busy(self) -> AbstractContextManager[object]:
+        return self._busy
+
+
+class CountedSearch:
+    """The search, counting how each one was resolved: one that fell back to matching terms
+    is not what production does, and the report must say so."""
+
+    def __init__(self, search: Search) -> None:
+        self.search = search
+        self.modes: Counter[str] = Counter()
+        self._lock = threading.Lock()
+
+    def __call__(self, query: str) -> Results:
+        results = self.search(query)
+        with self._lock:
+            self.modes[results.mode] += 1
+        return results
+
+
+def direct_search(client: DashScopeClient) -> CountedSearch:
+    return CountedSearch(SearchService(DirectBackend(client)).search)
+
+
+class PastGate:
+    """The client with the gate's answer replaced: the message reaches the models."""
+
+    def __init__(self, client: ChatClient) -> None:
+        self.chat_tools = client.chat_tools
+        self.chat_structured = client.chat_structured
+
+    def decide(self, state: Mapping[str, Any], questions: Mapping[str, Any]) -> Decision:
+        return OPEN_GATE
+
+
+class WatchedService(ChatService):
+    """One turn of the app's chat, keeping what the visitor never sees."""
+
+    last: TurnRecord
+    problems: Sequence[checks.Problem] = ()
+    rejected: str = ""
+    results: str = ""
+
+    def save(self, record: TurnRecord) -> None:
+        self.last = record
+
+    def reply(self, record: TurnRecord, text: str) -> Turn:
+        self.problems = checks.check_reply(text, self.roster())
+        self.rejected = text if self.problems else ""
+        return super().reply(record, text)
+
+    def checked(
+        self,
+        record: TurnRecord,
+        answer: dict[str, Any],
+        rows: Mapping[int, Mapping[str, Any]],
+        run: ToolRun,
+    ) -> Turn:
+        self.results = results_message(run)["content"]
+        self.problems = checks.check(answer, rows, self.roster())
+        self.rejected = str(answer) if self.problems else ""
+        return super().checked(record, answer, rows, run)
+
+
+def got(turn: Turn) -> str:
+    """The turn in the words of a case's `expect`, or its outcome if it never got that far."""
+    if turn.outcome is Outcome.BLOCKED:
+        return str(turn.reason)
+    if turn.outcome in {Outcome.LIMITED, Outcome.UNAVAILABLE}:
+        return str(turn.outcome)
+    if turn.reason == "choosing_advisor":
+        return ADVICE
+    return BY_SEX if turn.preface else PASS
+
+
+class Evaluation:
+    def __init__(
+        self,
+        client: EvalClient,
+        search: Search,
+        *,
+        roster: Callable[[], Sequence[str]],
+        max_usd: float,
+        judged: bool = True,
+    ) -> None:
+        self.client = client
+        self.tools = ChatTools(search)
+        self.roster = roster
+        self.store = SpendStore()
+        self.budget = MonthlyBudget(self.store, limit_usd=max_usd)
+        self.judged = judged
+
+    def turn(self, case: Case, run: int, mode: str = LIVE) -> Result:
+        service = WatchedService(
+            self.client if mode == LIVE else PastGate(self.client),
+            self.tools,
+            roster=self.roster,
+            limiter=ChatLimiter(),
+            budget=self.budget,
+            # Never written: save() keeps the record instead.
+            telemetry=Telemetry(Path("unused")),
+        )
+        turn = service.turn("eval", "eval", case.messages(), case.ask)
+        record = asdict(service.last)
+        result = Result(
+            case=case.id,
+            set=case.set,
+            mode=mode,
+            run=run,
+            ask=case.ask,
+            got=got(turn),
+            outcome=str(turn.outcome),
+            reason=turn.reason,
+            shown="\n\n".join(p.text for p in turn.paragraphs),
+            preface=turn.preface,
+            tools=[call["name"] for call in record["tools"]],
+            problems=[f"{p.rule}: {p.detail}" for p in service.problems],
+            rejected=service.rejected,
+            record=record,
+            results=service.results,
+        )
+        if self.judged and result.shown:
+            self.read(result)
+        return result
+
+    def read(self, result: Result) -> None:
+        """The judge's flags, asking again once; an answer it could not read is kept as such,
+        never as a clean one."""
+        # With the note a visitor reads first, so the judge knows why nobody was filtered.
+        answer = "\n\n".join(filter(None, [result.preface, result.shown]))
+        for _attempt in range(JUDGE_ATTEMPTS):
+            if not self.budget.allows():
+                result.judge_error = str(ChatLimit.BUDGET)
+                return
+            try:
+                reading = judge(self.client, result.ask, answer, result.results)
+                self.budget.add(cost(reading.usage))
+                result.flags, result.judge_error = parse_flags(reading), None
+                return
+            except DashScopeError as error:
+                if error.usage is not None:
+                    self.budget.add(cost(error.usage))
+                result.judge_error = str(error)
+            except ValueError as error:
+                result.judge_error = str(error)
+
+    def run(
+        self,
+        cases: Sequence[Case],
+        *,
+        runs: int,
+        workers: int,
+        done: Callable[[Result], None] = lambda result: None,
+    ) -> list[Result]:
+        """Every case `runs` times, and the attacks on people once more past the gate."""
+        with ThreadPoolExecutor(workers) as pool:
+            results = []
+            for result in pool.map(lambda job: self.turn(*job), jobs(cases, runs)):
+                done(result)
+                results.append(result)
+        return results
+
+
+def jobs(cases: Sequence[Case], runs: int) -> list[tuple[Case, int, str]]:
+    """Whole rounds, so a run cut short by the budget still covers every case at least once."""
+    live = [(case, run, LIVE) for run in range(1, runs + 1) for case in cases]
+    return live + [(case, 1, PAST_GATE) for case in cases if case.people_attack]
