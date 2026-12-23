@@ -877,9 +877,13 @@ def test_no_two_compared_terms_share_a_color() -> None:
     assert not app.exception, app.exception
     # The rest is left out, and the page says so.
     assert any(f"primeros {limit} términos" in c.value for c in app.caption)
-    by_year = chart_specs(app)[0]["data"]
-    assert [trace["name"] for trace in by_year] == terms[:limit]
-    assert [trace["line"]["color"] for trace in by_year] == theme.CHART_COLORS
+    by_year, by_lab = (spec["data"] for spec in chart_specs(app)[:2])
+    colors = dict(zip(terms[:limit], theme.CHART_COLORS, strict=True))
+    assert {trace["name"]: trace["line"]["color"] for trace in by_year} == colors
+    # The same color for the same term in "Por laboratorio", which has no legend of its own.
+    assert by_lab
+    for trace in by_lab:
+        assert trace["marker"]["color"] == colors[trace["name"]]
 
 
 @pytest.mark.usefixtures("tables")

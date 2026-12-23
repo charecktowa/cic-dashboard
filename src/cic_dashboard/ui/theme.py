@@ -8,9 +8,9 @@ PURPLE = "#A06E82"
 # Beside the red, ink is the same shade for a reader with protanopia; this blue-gray is not.
 SLATE = "#6E8CA8"
 # Unnamed series, like the terms compared in Temas. The brand reds are too close to tell two
-# lines apart, so after red and gold come two cool tones; ink goes last because a color-blind
-# reader confuses it with the red.
-CHART_COLORS = [RED, GOLD, "#4A90D9", "#2A9D8F", INK]
+# lines apart, so after red and gold come cool tones. Neither neutral is here: a color-blind
+# reader confuses INK with the red, and SLATE with the teal.
+CHART_COLORS = [RED, GOLD, "#4A90D9", "#2A9D8F", "#6159A6"]
 ROLE_COLORS = {"Director 1": RED, "Director 2": SLATE, "Comité tutorial": GOLD}
 KIND_COLORS = {"Artículo": RED, "Congreso": GOLD}
 LANGUAGE_COLORS = {"Español": RED, "Inglés": SLATE}
