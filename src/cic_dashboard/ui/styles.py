@@ -148,7 +148,8 @@ def apply() -> None:
 
             [data-testid="stBaseButton-primary"],
             [data-testid="stBaseButton-secondary"],
-            [data-testid="stBaseButton-tertiary"] {
+            [data-testid="stBaseButton-tertiary"],
+            [data-testid^="stBaseLinkButton-"] {
                 min-height: 44px;
             }
 
