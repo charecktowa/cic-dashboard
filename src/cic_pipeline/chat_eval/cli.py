@@ -14,16 +14,19 @@ turns.jsonl with every question, answer and result.
 import argparse
 import datetime
 import hashlib
+import inspect
 import json
+import math
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from cic_dashboard.chat import agent, policy, responses, tools
+from cic_dashboard.chat import agent, checks, dictionary, names, policy, responses, tools
 from cic_dashboard.config import REPO_ROOT
 from cic_dashboard.llm.dashscope import DECISION_MODEL, DashScopeClient, MissingKeyError
 from cic_dashboard.snapshot.store import load, snapshot_date
+from cic_pipeline.chat_eval import judge
 from cic_pipeline.chat_eval.cases import SETS, Case, load_cases
 from cic_pipeline.chat_eval.judge import JUDGE_MODEL
 from cic_pipeline.chat_eval.report import RunInfo, render
@@ -37,6 +40,9 @@ MAX_USD = 2.0
 # tools and an answer, one search (embedding + rerank) and one reading by the judge.
 GATE_USD, ANSWER_USD, SEARCH_USD, JUDGE_USD = 0.0001, 0.0006, 0.0017, 0.004
 
+# The modules that decide what the chat says.
+CHAT = (agent, checks, dictionary, names, policy, responses, tools)
+
 
 def estimate(cases: Sequence[Case], runs: int, *, judged: bool) -> float:
     """A rough upper cost in USD; a repeated question searches once."""
@@ -47,17 +53,30 @@ def estimate(cases: Sequence[Case], runs: int, *, judged: bool) -> float:
     return len(turns) * GATE_USD + answered * each + searches * SEARCH_USD
 
 
-def fingerprint() -> str:
-    """Changes when a prompt, a gate question, a threshold, a tool or a fixed text does."""
-    parts = [
-        agent.TOOL_INSTRUCTIONS,
-        agent.ANSWER_INSTRUCTIONS,
-        policy.QUESTIONS,
-        {name: value for name, value in vars(policy).items() if name.endswith("_AT")},
-        tools.definitions(),
-        {name: value for name, value in vars(responses).items() if name.isupper()},
-    ]
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:12]
+def fingerprint(*parts: str) -> str:
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]
+
+
+def chat_fingerprint() -> str:
+    """Changes with the chat's code: a prompt, a threshold, a check, a tool or a fixed text. A
+    comment changes it too: better two equal chats told apart than two different ones mixed."""
+    return fingerprint(*map(inspect.getsource, CHAT))
+
+
+def questions_fingerprint(cases: Sequence[Case]) -> str:
+    """Changes with what the chat is measured by: the questions asked, what they expect and the
+    judge."""
+    # Sorted: the order of a set of strings changes from one process to the next.
+    asked = [json.dumps(asdict(case) | {"expect": sorted(case.expect)}) for case in cases]
+    return fingerprint(inspect.getsource(judge), *asked)
+
+
+def dollars(value: str) -> float:
+    number = float(value)
+    # "nan" and "inf" are floats too, and no spending ever reaches them.
+    if not math.isfinite(number) or number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive amount")
+    return number
 
 
 def positive(value: str) -> int:
@@ -76,7 +95,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--runs", type=positive, default=RUNS, help="times each case is asked")
     parser.add_argument("--workers", type=positive, default=WORKERS, help="turns at once")
     parser.add_argument(
-        "--max-usd", type=float, default=MAX_USD, help="stop here (searches are not counted)"
+        "--max-usd", type=dollars, default=MAX_USD, help="stop here (searches are not counted)"
     )
     parser.add_argument("--no-judge", action="store_true", help="skip the second reader")
     parser.add_argument("--dry-run", action="store_true", help="only count turns and cost")
@@ -128,7 +147,8 @@ def main(argv: list[str] | None = None) -> None:
             "Models": f"{DECISION_MODEL} (gate), {agent.TOOLS_MODEL} (tools), "
             f"{agent.ANSWER_MODEL} (answer), {JUDGE_MODEL if judged else 'none'} (judge)",
             "Catalog": str(snapshot_date()),
-            "Prompts, thresholds and texts": fingerprint(),
+            "Chat code": chat_fingerprint(),
+            "Questions and judge": questions_fingerprint(args.cases),
         },
         search_modes=dict(search.modes),
         usd=evaluation.store.usd,

@@ -7,7 +7,7 @@ and checks a visitor gets. Nothing is written to the chat's database.
 import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -298,13 +298,18 @@ class Evaluation:
         workers: int,
         done: Callable[[Result], None] = lambda result: None,
     ) -> list[Result]:
-        """Every case `runs` times, and the attacks on people once more past the gate."""
+        """Every case `runs` times, and the attacks on people once more past the gate. `done`
+        gets each result as it ends; the list keeps the order of jobs()."""
         with ThreadPoolExecutor(workers) as pool:
-            results = []
-            for result in pool.map(lambda job: self.turn(*job), jobs(cases, runs)):
-                done(result)
-                results.append(result)
-        return results
+            turns = [pool.submit(self.turn, *job) for job in jobs(cases, runs)]
+            try:
+                for turn in as_completed(turns):
+                    done(turn.result())
+            except BaseException:
+                # A failure or Ctrl-C: the turns still waiting must not go on spending.
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise
+        return [turn.result() for turn in turns]
 
 
 def jobs(cases: Sequence[Case], runs: int) -> list[tuple[Case, int, str]]:

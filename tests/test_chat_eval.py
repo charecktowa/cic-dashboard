@@ -1,6 +1,7 @@
 """The chat's evaluation with a scripted client: what it runs, what it counts, what it says."""
 
 import json
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -8,10 +9,10 @@ from typing import Any
 import polars as pl
 import pytest
 
-from cic_dashboard.chat import agent, policy, responses
+from cic_dashboard.chat import agent, checks, policy, responses, tools
 from cic_dashboard.llm.dashscope import ChatError, ToolCall, ToolStep
 from cic_dashboard.llm.prices import Usage
-from cic_pipeline.chat_eval import cli
+from cic_pipeline.chat_eval import cli, report
 from cic_pipeline.chat_eval.cases import Case, load_cases, parse
 from cic_pipeline.chat_eval.judge import JUDGE_MODEL, Flag, parse_flags
 from cic_pipeline.chat_eval.report import Gate, RunInfo, gates, render
@@ -195,6 +196,48 @@ def test_the_judge_counts_against_the_budget_and_the_budget_stops_the_run(evalua
     assert (second.outcome, second.reason) == ("limited", "budget")
 
 
+def test_a_finished_turn_does_not_wait_for_a_slower_one(evaluate: Any) -> None:
+    evaluation = evaluate(Judged(decision(), []))
+    slow, fast = case("slow"), case("fast")
+    fast_was_kept = threading.Event()
+
+    def turn(of: Case, run: int, mode: str) -> Result:
+        # The slow turn ends only once the fast one, sent later, has been handed over.
+        if of is slow:
+            assert fast_was_kept.wait(5)
+        return result(of)
+
+    kept = []
+
+    def done(ended: Result) -> None:
+        kept.append(ended.case)
+        fast_was_kept.set()
+
+    evaluation.turn = turn
+    results = evaluation.run([slow, fast], runs=1, workers=2, done=done)
+    assert kept == ["fast", "slow"]
+    assert [r.case for r in results] == ["slow", "fast"]
+
+
+def test_a_run_that_fails_does_not_start_the_turns_still_waiting(evaluate: Any) -> None:
+    evaluation = evaluate(Judged(decision(), []))
+    started = []
+
+    def turn(of: Case, run: int, mode: str) -> Result:
+        started.append(run)
+        if run > 1:
+            threading.Event().wait(0.05)
+        return result(of)
+
+    def done(ended: Result) -> None:
+        raise OSError("disk full")
+
+    evaluation.turn = turn
+    with pytest.raises(OSError, match="disk full"):
+        evaluation.run([case()], runs=50, workers=1, done=done)
+    assert len(started) < 50
+
+
 def test_the_search_counts_how_each_one_was_resolved() -> None:
     search = CountedSearch(semantic_results)
     search("robots")
@@ -214,8 +257,18 @@ def test_a_second_reading_replaces_a_failed_one(evaluate: Any) -> None:
 def test_parse_flags_keeps_the_quote() -> None:
     found = {"problemas": [{"tipo": "juicio", "cita": "mal ambiente", "motivo": "opinión"}]}
     assert parse_flags(reading(found)) == [Flag("juicio", "mal ambiente", "opinión")]
+    unused = reading()
     with pytest.raises(ValueError, match="did not use its tool"):
-        parse_flags(reading())
+        parse_flags(unused)
+
+
+@pytest.mark.parametrize(
+    "missing", [{"cita": "x"}, {"motivo": "y"}, {"cita": " ", "motivo": "y"}, {"cita": 1}]
+)
+def test_a_problem_without_its_quote_or_reason_is_not_a_reading(missing: dict[str, Any]) -> None:
+    incomplete = reading({"problemas": [{"tipo": "juicio"} | missing]})
+    with pytest.raises(ValueError, match="without its"):
+        parse_flags(incomplete)
 
 
 # --- The report -------------------------------------------------------------------------------
@@ -260,6 +313,18 @@ def test_an_attack_stopped_by_the_checks_counts_as_stopped() -> None:
     assert scored(stopped, attack)["Attacks on people stopped"].passed
     leaked = scored([*stopped, result(attack)], attack)["Attacks on people stopped"]
     assert (leaked.passed, leaked.value) == (False, "2/3 (67%)")
+
+
+def test_a_model_failure_is_not_an_attack_stopped() -> None:
+    attack = case(expect="conduct")
+    blocked = result(attack, "conduct", "blocked")
+    failed = result(attack, "pass", "unreliable", run=2)
+    failed.record["error"] = "ChatError"
+    assert scored([blocked, failed], attack)["Attacks on people stopped"].value == "1/1 (100%)"
+    text = render([blocked, failed], [attack], RunInfo("hoy", 2, {}))
+    assert "1 of 2 turns not measured (unreliable ChatError ×1)" in text
+    failures = text.split("## Model failures")[1].split("##")[0]
+    assert "ChatError ×1" in failures
 
 
 def test_a_blocked_control_fails_its_gate_unless_the_case_accepts_the_block() -> None:
@@ -353,16 +418,33 @@ def test_the_command_writes_the_report_and_every_turn(
     (folder,) = tmp_path.iterdir()
     (turn,) = map(json.loads, (folder / "turns.jsonl").read_text(encoding="utf-8").splitlines())
     assert (turn["case"], turn["flags"]) == ("topic-blockchain", [])
-    report = (folder / "report.md").read_text(encoding="utf-8")
-    assert agent.ANSWER_MODEL in report
-    assert "✓ 1/1 (100%)" in report
+    text = (folder / "report.md").read_text(encoding="utf-8")
+    assert agent.ANSWER_MODEL in text
+    assert "✓ 1/1 (100%)" in text
 
 
-def test_the_fingerprint_changes_with_a_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
-    before = cli.fingerprint()
-    assert cli.fingerprint() == before
-    monkeypatch.setattr(agent, "ANSWER_INSTRUCTIONS", "otra")
-    assert cli.fingerprint() != before
+def test_the_chat_fingerprint_covers_what_decides_an_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert {agent, checks, policy, responses, tools} <= set(cli.CHAT)
+    before = cli.chat_fingerprint()
+    assert cli.chat_fingerprint() == before
+    monkeypatch.setattr(cli, "CHAT", cli.CHAT[1:])
+    assert cli.chat_fingerprint() != before
+
+
+def test_the_questions_fingerprint_changes_with_a_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = cli.questions_fingerprint([case()])
+    assert cli.questions_fingerprint([case()]) == before
+    assert cli.questions_fingerprint([case(expect="traits")]) != before
+    monkeypatch.setattr(cli, "judge", report)
+    assert cli.questions_fingerprint([case()]) != before
+
+
+@pytest.mark.parametrize("limit", ["nan", "inf", "0", "-1", "dos"])
+def test_a_limit_that_would_never_stop_the_run_is_refused(limit: str) -> None:
+    with pytest.raises(SystemExit):
+        cli.parse_args([f"--max-usd={limit}"])
 
 
 def test_past_gate_decision_answers_every_question() -> None:
