@@ -162,7 +162,12 @@ class ChatClient(policy.Decider, Protocol):
     ) -> ToolStep: ...
 
     def chat_structured(
-        self, model: str, instructions: str, messages: Sequence[Mapping[str, Any]]
+        self,
+        model: str,
+        instructions: str,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        list_key: str | None = None,
     ) -> tuple[dict[str, Any], Usage]: ...
 
 
@@ -380,11 +385,17 @@ class ChatService:
         start = self.clock()
         try:
             answer, usage = self.client.chat_structured(
-                ANSWER_MODEL, ANSWER_INSTRUCTIONS, [*conversation, results_message(run)]
+                ANSWER_MODEL,
+                ANSWER_INSTRUCTIONS,
+                [*conversation, results_message(run)],
+                list_key="bloques",
             )
         finally:
             record.answer_ms = self.ms_since(start)
         spend.add(usage)
+        # In 13 of 72 answers of long conversations (2026-12-24) the model wrote only the list
+        # of blocks, with nothing else wrong. No blocks means nothing fits.
+        answer = {"sin_resultados": not answer.get("bloques"), **answer}
         return self.checked(record, answer, rows, run)
 
     def tool_step(
