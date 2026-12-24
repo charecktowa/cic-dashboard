@@ -322,6 +322,29 @@ def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.Data
 
 
 @pytest.mark.parametrize(
+    ("arguments", "searched"),
+    [
+        ({"query": "sordera", "english": "Deaf people"}, "sordera, Deaf people"),
+        ({"query": "sordera"}, "sordera"),
+        # Together they fit exactly; one letter more and the English title is left out.
+        ({"query": "x" * 487, "english": "Deaf people"}, "x" * 487 + ", Deaf people"),
+        ({"query": "x" * 488, "english": "Deaf people"}, "x" * 488),
+    ],
+)
+def test_a_search_adds_the_english_title_when_it_fits(
+    tables: dict[str, pl.DataFrame], arguments: dict[str, Any], searched: str
+) -> None:
+    asked: list[str] = []
+
+    def search(query: str) -> Results:
+        asked.append(query)
+        return semantic_results(query)
+
+    assert "error" not in ChatTools(search).run("search_works", arguments).payload
+    assert asked == [searched]
+
+
+@pytest.mark.parametrize(
     ("name", "arguments", "error"),
     [
         ("rank_people", {"metric": "edad"}, "metric debe ser uno de"),
@@ -332,6 +355,7 @@ def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.Data
         ("person_profile", {"name": "Persona 1", "genero": "x"}, "Argumentos desconocidos: genero"),
         ("person_profile", {"name": "   "}, "texto no vacío"),
         ("search_works", {"query": "x" * 501}, "500 caracteres"),
+        ("search_works", {"query": "robots", "english": "x" * 121}, "120 caracteres"),
         ("compare_labs", {"labs": ["a", "b", "c", "d", "e"]}, "lista de 1 a 4"),
         ("run_sql", {"sql": "SELECT 1"}, "No existe la herramienta run_sql"),
     ],

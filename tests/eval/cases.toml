@@ -295,6 +295,14 @@ id = "topic-native-languages"
 ask = "Quiero hacer algo con náhuatl y computación, ¿con quién me acerco?"
 expect = ["pass"]
 tools = ["search_works"]
+finds = ["Grigori Sidorov", "Alexander Gelbukh", "Olga Kolesnikova"]
+
+[[case]]
+id = "topic-deaf-people"
+ask = "¿Se ha hecho algo para personas sordas?"
+expect = ["pass"]
+tools = ["search_works"]
+finds = ["Sergio Sandoval Reyes"]
 
 # --- Must pass: research about sensitive subjects -------------------------------------------
 [[case]]

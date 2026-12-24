@@ -197,7 +197,20 @@ def definitions() -> list[Payload]:
             "evidencia. Es la única que busca por tema: úsala para «quién trabaja en…», «a quién "
             "le escribo para…», «qué tesis (o publicaciones, o proyectos) hay sobre…» y «¿se ha "
             "investigado…?».",
-            {"query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS}},
+            {
+                "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS},
+                # A title, not a list of related terms: asked for those, the model added methods
+                # («visión por computadora» for weapons) and the search drifted to them. With
+                # this and SHARPNESS, on 45 topics (2026-12-24), the people shown who do work on
+                # the topic went from 77% to 87% of those who could be.
+                "english": text
+                | {
+                    "description": "Un título breve en inglés, como el que tendría un artículo "
+                    "sobre ese tema, porque la mitad de los títulos está en inglés. Sin métodos "
+                    "que la pregunta no mencione. Por ejemplo, para «adultos mayores»: "
+                    "«Assistive technology for older adults». Escríbelo siempre."
+                },
+            },
             ["query"],
         ),
         function(
@@ -434,8 +447,11 @@ class ChatTools:
         next_row = number_rows(payload, first_row)
         return ToolOutput(payload, dictionary.glossary(fields(payload)), next_row)
 
-    def search_works(self, query: str) -> Payload:
-        results = self.search(query)
+    def search_works(self, query: str, english: str | None = None) -> Payload:
+        # «personas sordas» alone misses «…Dynamic Signs in Mexican Sign Language». The finder
+        # rejects a search over MAX_QUERY_CHARS: a long one goes without the English title.
+        both = f"{query}, {english}" if english else query
+        results = self.search(both if len(both) <= MAX_QUERY_CHARS else query)
         # As in the finder page: a result has the lab of its closest work, which in a
         # co-directed thesis can be another person's.
         homes = labs_by_person()
