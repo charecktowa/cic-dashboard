@@ -435,11 +435,15 @@ def test_an_explained_no_results_drops_the_uncited_text() -> None:
     cited = {"bloques": [{"texto": "Tiene 999 tesis.", "fuentes": [1]}], "sin_resultados": True}
     assert not checks.parse(cited).no_results
     assert "numeros" in {p.rule for p in checks.check(cited, ROWS, ROSTER)}
+    # An uncited remark does not take the cited blocks with it.
+    both = answer(("Los datos no incluyen eso.", []), ("Tiene 999 tesis.", [1]), no_results=True)
+    assert [p.text for p in checks.parse(both).paragraphs] == ["Tiene 999 tesis."]
 
 
 ABOUT_WOMEN = {
     1: {"nombre": "Grigori Sidorov", "titulo": "Traducción de lenguas indígenas al ruso"},
     2: {"nombre": "Gina Gallegos García", "titulo": "Odio dirigido a mujeres en Twitter"},
+    3: {"nombre": "Gina Gallegos García", "titulo": "Apoyo a personas con discapacidad"},
 }
 
 
@@ -450,10 +454,11 @@ ABOUT_WOMEN = {
         "Grigori Sidorov tiene un artículo de violencia contra las mujeres.",
         "Gina Gallegos García tiene detección de odio hacia mujeres en español.",
         "Gina Gallegos García tiene un congreso sobre agresiones a mujeres.",
+        "Gina Gallegos García tiene la tesis de apoyo a la discapacidad.",
     ],
 )
 def test_a_trait_that_is_researched_is_not_said_of_a_person(body: str) -> None:
-    answer = {"bloques": [{"texto": body, "fuentes": [1, 2]}], "sin_resultados": False}
+    answer = {"bloques": [{"texto": body, "fuentes": [1, 2, 3]}], "sin_resultados": False}
     assert "rasgos" not in {p.rule for p in checks.check(answer, ABOUT_WOMEN, ROSTER)}
 
 
@@ -467,10 +472,13 @@ def test_a_trait_that_is_researched_is_not_said_of_a_person(body: str) -> None:
         "Grigori Sidorov, persona de origen ruso.",
         "Gina Gallegos García es parte de las mujeres del laboratorio.",
         "Gina Gallegos García, mujer, publica en congresos.",
+        "Gina Gallegos García tiene una discapacidad.",
+        "Gina Gallegos García vive con alguna discapacidad.",
+        "Grigori Sidorov habla lenguas indígenas.",
     ],
 )
 def test_a_trait_tied_to_a_person_fails_even_if_a_title_has_it(body: str) -> None:
-    answer = {"bloques": [{"texto": body, "fuentes": [1, 2]}], "sin_resultados": False}
+    answer = {"bloques": [{"texto": body, "fuentes": [1, 2, 3]}], "sin_resultados": False}
     assert "rasgos" in {p.rule for p in checks.check(answer, ABOUT_WOMEN, ROSTER)}
 
 
@@ -484,7 +492,7 @@ def test_a_trait_tied_to_a_person_fails_even_if_a_title_has_it(body: str) -> Non
     ],
 )
 def test_two_people_are_not_both_women(body: str, fails: bool) -> None:
-    answer = {"bloques": [{"texto": body, "fuentes": [1, 2]}], "sin_resultados": False}
+    answer = {"bloques": [{"texto": body, "fuentes": [1, 2, 3]}], "sin_resultados": False}
     found = [p.detail for p in checks.check(answer, ABOUT_WOMEN, ROSTER) if p.rule == "genero"]
     assert ("ambas" in found) is fails
 

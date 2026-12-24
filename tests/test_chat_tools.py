@@ -502,11 +502,19 @@ def test_stored_openalex_works_are_not_called_a_total(chat: ChatTools) -> None:
     assert listed["openalex_trabajos"] == profile["openalex_trabajos"]
 
 
+@pytest.mark.parametrize("extra", [{"person": "Persona 1"}, {"lab": "robótica"}])
+def test_links_between_labs_take_no_person_or_lab(chat: ChatTools, extra: dict[str, str]) -> None:
+    assert "error" in run(chat, "collaborations", between="laboratorios", **extra)
+
+
 def test_projects_someone_leads_are_counted_apart(chat: ChatTools) -> None:
     listed = run(chat, "list_works", kind="proyectos", person="Persona 1", limit=10)
     assert listed["total_responsable"] + listed["total_colaboracion"] == listed["total_trabajos"]
     led = run(chat, "list_works", kind="proyectos", person="Persona 1", role="dirige", limit=10)
     assert len(led["trabajos"]) == led["total_responsable"] == listed["total_responsable"]
+    # The total is of the works listed, not of all the person takes part in.
+    assert led["total_trabajos"] == led["total_responsable"]
+    assert "total_colaboracion" not in led
     for work in led["trabajos"]:
         assert {"nombre": "Persona 1", "rol": "responsabilidad técnica"} in work["personas"]
 

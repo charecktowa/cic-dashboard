@@ -590,7 +590,11 @@ class ChatTools:
             else:
                 payload |= {"total_responsable": led, "total_colaboracion": total - led}
             if role == LEADS:
+                # The count that goes with the list; the other one is not what was asked.
                 works = works.filter("dirige")
+                total = led
+                payload.pop("total_comite", None)
+                payload.pop("total_colaboracion", None)
                 payload["solo_las_que_dirige"] = True
         if kind in THESIS_KINDS and who is not None:
             works = works.sort(["dirige", "titulo"], descending=[True, False])
@@ -719,6 +723,8 @@ class ChatTools:
             raise ToolInputError(
                 "Pide las colaboraciones de una persona o de un laboratorio, no de ambos."
             )
+        if between is not None and (person is not None or lab is not None):
+            raise ToolInputError("between compara todo el CIC: úsalo sin person ni lab.")
         pairs = load("person_pairs")
         if person is not None:
             person = person_or_reply(person)

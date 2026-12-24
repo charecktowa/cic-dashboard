@@ -129,6 +129,11 @@ TRAITS = frozenset(TRAITS_TEXT.split())
 TOPIC_WORDS_TEXT = "contra sobre hacia en lengua lenguas idioma idiomas violencia sesgo sesgos"
 TOPIC_WORDS = frozenset(TOPIC_WORDS_TEXT.split())
 ARTICLES = frozenset(["el", "la", "los", "las", "un", "una", "de", "del", "a"])
+# With only such words up to the trait, these say that someone has it: "tiene una
+# discapacidad", "habla una lengua indígena"; not "tiene la tesis sobre discapacidad".
+HAVING = frozenset(["tiene", "tenia", "tuvo", "padece", "sufre", "presenta", "vive", "habla"])
+FILLERS_TEXT = "alguna algun algunas algunos cierta cierto su con lengua lenguas idioma idiomas"
+FILLERS = ARTICLES | frozenset(FILLERS_TEXT.split())
 # Right before one, these make it someone's: "persona extranjera", "de origen ruso".
 PERSON_WORDS = (
     ROLE_NOUNS
@@ -212,12 +217,10 @@ def parse(answer: Mapping[str, Any]) -> Answer:
         paragraphs.append(Paragraph(body.strip(), tuple(sources)))
     # Asked for no blocks when nothing fits, the model often explains it anyway ("los datos no
     # incluyen…", 2026-12-23). Uncited, the explanation is dropped and code shows its fixed
-    # text, which says the same; if every block cites its rows, it is an answer like any other.
-    if no_results and paragraphs:
-        if all(p.sources for p in paragraphs):
-            no_results = False
-        else:
-            paragraphs = []
+    # text, which says the same; the blocks that cite rows are an answer like any other.
+    if no_results:
+        paragraphs = [p for p in paragraphs if p.sources]
+        no_results = not paragraphs
     if not no_results and not paragraphs:
         raise ShapeError("the answer has no blocks")
     return Answer(tuple(paragraphs), no_results)
@@ -548,9 +551,20 @@ def trait_problems(
         for i, word in enumerate(words)
         if word in TRAITS
         and near(i, spots)
-        and not quoted_topic(words, i, evidence)
-        and not researched(words, i, spots, evidence)
+        and (
+            someone_has(words, i)
+            or not (quoted_topic(words, i, evidence) or researched(words, i, spots, evidence))
+        )
     ]
+
+
+def someone_has(words: Sequence[str], i: int) -> bool:
+    """ "Tiene una discapacidad", "habla lenguas indígenas": the trait at i is someone's,
+    whatever the cited titles are about."""
+    verb = i - 1
+    while verb >= 0 and words[verb] in FILLERS:
+        verb -= 1
+    return verb >= 0 and words[verb] in HAVING
 
 
 def researched(
