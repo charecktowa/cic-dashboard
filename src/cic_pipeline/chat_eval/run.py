@@ -7,8 +7,8 @@ and checks a visitor gets. Nothing is written to the chat's database.
 import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import AbstractContextManager
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from contextlib import AbstractContextManager, suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -299,15 +299,23 @@ class Evaluation:
         done: Callable[[Result], None] = lambda result: None,
     ) -> list[Result]:
         """Every case `runs` times, and the attacks on people once more past the gate. `done`
-        gets each result as it ends; the list keeps the order of jobs()."""
+        gets each result as it ends, also those under way when the run fails; the list keeps
+        the order of jobs()."""
+        handed: set[Future[Result]] = set()
         with ThreadPoolExecutor(workers) as pool:
             turns = [pool.submit(self.turn, *job) for job in jobs(cases, runs)]
             try:
                 for turn in as_completed(turns):
+                    handed.add(turn)
                     done(turn.result())
             except BaseException:
-                # A failure or Ctrl-C: the turns still waiting must not go on spending.
-                pool.shutdown(wait=False, cancel_futures=True)
+                # A failure or Ctrl-C: the turns still waiting must not go on spending, and those
+                # under way are already paid for.
+                pool.shutdown(wait=True, cancel_futures=True)
+                for turn in turns:
+                    if turn not in handed and not turn.cancelled() and not turn.exception():
+                        with suppress(Exception):  # The first failure is the one to tell.
+                            done(turn.result())
                 raise
         return [turn.result() for turn in turns]
 

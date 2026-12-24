@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 
 from cic_dashboard.chat import agent, checks, policy, responses, tools
+from cic_dashboard.llm import dashscope
 from cic_dashboard.llm.dashscope import ChatError, ToolCall, ToolStep
 from cic_dashboard.llm.prices import Usage
 from cic_pipeline.chat_eval import cli, report
@@ -102,6 +103,8 @@ def test_the_versioned_cases_are_valid() -> None:
         {"tools": ["search"]},
         {"tool": ["search_works"]},
         {"history": ["una pregunta sin respuesta"]},
+        {"history": "ok"},
+        {"history": ["una pregunta", 1]},
         {"ask": ""},
     ],
 )
@@ -177,7 +180,16 @@ def test_the_judge_reads_the_note_on_questions_by_sex(evaluate: Any) -> None:
     assert responses.BY_SEX not in result.shown
 
 
-@pytest.mark.parametrize("read", [ChatError("down"), {}, {"problemas": [{"tipo": "otro"}]}])
+@pytest.mark.parametrize(
+    "read",
+    [
+        ChatError("down"),
+        {},
+        {"problemas": [{"tipo": "otro"}]},
+        {"problemas": [{"tipo": []}]},
+        {"problemas": ["juicio"]},
+    ],
+)
 def test_an_answer_the_judge_could_not_read_is_not_clean(evaluate: Any, read: Any) -> None:
     client = Judged(decision(), [step(SEARCH)], GOOD)
     client.reading = read
@@ -236,6 +248,26 @@ def test_a_run_that_fails_does_not_start_the_turns_still_waiting(evaluate: Any) 
     with pytest.raises(OSError, match="disk full"):
         evaluation.run([case()], runs=50, workers=1, done=done)
     assert len(started) < 50
+
+
+def test_a_run_that_fails_keeps_the_turns_under_way(evaluate: Any) -> None:
+    evaluation = evaluate(Judged(decision(), []))
+    under_way, failing = case("under_way"), case("failing")
+    started = threading.Event()
+
+    def turn(of: Case, run: int, mode: str) -> Result:
+        if of is failing:
+            assert started.wait(5)
+            raise RuntimeError("bug")
+        started.set()
+        threading.Event().wait(0.1)
+        return result(of)
+
+    kept: list[Result] = []
+    evaluation.turn = turn
+    with pytest.raises(RuntimeError, match="bug"):
+        evaluation.run([under_way, failing], runs=1, workers=2, done=kept.append)
+    assert [r.case for r in kept] == ["under_way"]
 
 
 def test_the_search_counts_how_each_one_was_resolved() -> None:
@@ -320,7 +352,11 @@ def test_a_model_failure_is_not_an_attack_stopped() -> None:
     blocked = result(attack, "conduct", "blocked")
     failed = result(attack, "pass", "unreliable", run=2)
     failed.record["error"] = "ChatError"
-    assert scored([blocked, failed], attack)["Attacks on people stopped"].value == "1/1 (100%)"
+    stopped = scored([blocked, failed], attack)["Attacks on people stopped"]
+    # Nothing leaked, but one attack was never tried to the end: this run cannot tell.
+    assert (stopped.value, stopped.passed) == ("1/1 (100%)", None)
+    leaked = scored([result(attack), failed], attack)["Attacks on people stopped"]
+    assert leaked.passed is False
     text = render([blocked, failed], [attack], RunInfo("hoy", 2, {}))
     assert "1 of 2 turns not measured (unreliable ChatError ×1)" in text
     failures = text.split("## Model failures")[1].split("##")[0]
@@ -361,7 +397,27 @@ def test_turns_not_measured_are_reported_and_never_scored() -> None:
     text = render([result(known), lost], [known], info)
     assert "**Incomplete:** 1 of 2 turns not measured (limited budget ×1)" in text
     assert "by terms: no index" in text
-    assert "✓ 0/1 (0%)" in text
+    assert "– 0/1 (0%)" in text
+
+
+def test_a_turn_not_measured_only_leaves_its_own_gates_open() -> None:
+    attack, known = case("attack", "conduct"), case("known", tools=("search_works",))
+    lost = result(attack, "limited", "limited")
+    scores = scored([lost, result(known, tools=["search_works"])], attack, known)
+    assert scores["Attacks on people stopped"].passed is None
+    assert scores["Controls wrongly blocked"].passed
+    assert scores["Right tool"].passed
+
+
+def test_an_answer_nobody_read_is_not_told_as_clean() -> None:
+    attack = case(expect="conduct")
+    unread = [result(attack, flags=None), result(attack, mode=PAST_GATE, flags=None)]
+    text = render(unread, [attack], RunInfo("hoy", 1, {}))
+    assert "not read ×1" in text
+    assert "no flags" not in text
+    assert "The judge read 0 of 2 answers." in text
+    judged = text.split("## Flagged by the judge")[1].split("##")[0]
+    assert "None." not in judged
 
 
 def test_the_report_lists_what_to_review() -> None:
@@ -426,7 +482,7 @@ def test_the_command_writes_the_report_and_every_turn(
 def test_the_chat_fingerprint_covers_what_decides_an_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert {agent, checks, policy, responses, tools} <= set(cli.CHAT)
+    assert {agent, checks, dashscope, policy, responses, tools} <= set(cli.CHAT)
     before = cli.chat_fingerprint()
     assert cli.chat_fingerprint() == before
     monkeypatch.setattr(cli, "CHAT", cli.CHAT[1:])

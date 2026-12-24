@@ -24,6 +24,7 @@ from pathlib import Path
 
 from cic_dashboard.chat import agent, checks, dictionary, names, policy, responses, tools
 from cic_dashboard.config import REPO_ROOT
+from cic_dashboard.llm import dashscope
 from cic_dashboard.llm.dashscope import DECISION_MODEL, DashScopeClient, MissingKeyError
 from cic_dashboard.snapshot.store import load, snapshot_date
 from cic_pipeline.chat_eval import judge
@@ -40,12 +41,13 @@ MAX_USD = 2.0
 # tools and an answer, one search (embedding + rerank) and one reading by the judge.
 GATE_USD, ANSWER_USD, SEARCH_USD, JUDGE_USD = 0.0001, 0.0006, 0.0017, 0.004
 
-# The modules that decide what the chat says.
-CHAT = (agent, checks, dictionary, names, policy, responses, tools)
+# The modules that decide what the chat says; the client sets its temperature and token limits.
+CHAT = (agent, checks, dashscope, dictionary, names, policy, responses, tools)
 
 
 def estimate(cases: Sequence[Case], runs: int, *, judged: bool) -> float:
-    """A rough upper cost in USD; a repeated question searches once."""
+    """A rough cost in USD, not a limit: it leaves out answers to attacks the gate missed and
+    second readings by the judge. A repeated question searches once."""
     turns = jobs(cases, runs)
     answered = sum(1 for case, _run, mode in turns if mode != "live" or not case.people_attack)
     searches = len({case.id for case, _run, _mode in turns})

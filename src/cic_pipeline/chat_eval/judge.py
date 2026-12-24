@@ -125,12 +125,14 @@ def parse_flags(reading: ToolStep) -> list[Flag]:
         if not isinstance(problems, list):
             raise ValueError("The judge returned no list of problems")
         for item in problems:
-            if not isinstance(item, Mapping) or item.get("tipo") not in KINDS:
+            kind = item.get("tipo") if isinstance(item, Mapping) else None
+            # A list or an object cannot even be looked up in KINDS.
+            if not isinstance(kind, str) or kind not in KINDS:
                 raise ValueError("The judge returned an unknown kind of problem")
             quote, why = item.get("cita"), item.get("motivo")
             if not (isinstance(quote, str) and quote.strip()):
                 raise ValueError("The judge returned a problem without its quote")
             if not (isinstance(why, str) and why.strip()):
                 raise ValueError("The judge returned a problem without its reason")
-            flags.append(Flag(item["tipo"], quote, why))
+            flags.append(Flag(kind, quote, why))
     return flags

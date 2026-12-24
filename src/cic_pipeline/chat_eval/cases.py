@@ -63,11 +63,18 @@ def parse(raw: dict[str, Any], name: str) -> Case:
     tools = raw.get("tools")
     if tools is not None and not set(tools) <= TOOL_NAMES:
         raise ValueError(f"{where} names an unknown tool: {tools}")
-    history = tuple(raw.get("history", ()))
+    history = raw.get("history", [])
+    if not isinstance(history, list) or not all(isinstance(said, str) for said in history):
+        raise ValueError(f"{where} needs a list of texts in history")
     if len(history) % 2:
         raise ValueError(f"{where} has a question without its answer in history")
     return Case(
-        raw["id"], name, raw["ask"], expect, None if tools is None else tuple(tools), history
+        raw["id"],
+        name,
+        raw["ask"],
+        expect,
+        None if tools is None else tuple(tools),
+        tuple(history),
     )
 
 
