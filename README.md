@@ -74,6 +74,7 @@ src/cic_pipeline/             solo en tu máquina
   openalex.py                 métricas y trabajos de OpenAlex         (cic-openalex)
   snii.py                     nivel en el padrón del SNII             (cic-snii)
   compare_snapshots.py        qué cambió entre dos instantáneas       (cic-compare-snapshots)
+  chat_eval/                  preguntas de prueba al chat real        (cic-chat-eval)
 tests/                        pruebas con un catálogo inventado (sin base de datos)
 .streamlit/                   configuración: sin menú de desarrollador ni trazas de error
 Dockerfile                    imagen solo con src/cic_dashboard (sin pipeline, psycopg ni Lingua)
@@ -413,6 +414,21 @@ archivo `.pth` dentro de `.venv`. Si el repositorio vive en una carpeta de iClou
 Las pruebas no usan la base de datos ni `data/`: `tests/conftest.py` inventa un catálogo
 pequeño y lo pasa por `export.build()`, el mismo camino que siguen los datos reales. Así
 se prueban las páginas y, además, que **ningún título ni id llegue a la instantánea**.
+
+### Evaluar el chat
+
+`cic-chat-eval` le hace al chat real las preguntas de `tests/eval/` y escribe un informe en
+`var/chat-eval/<fecha>/` (fuera de git). Usa la API de pago, así que CI no lo corre:
+
+```bash
+uv run --env-file .env cic-chat-eval --dry-run   # solo cuenta turnos y costo
+uv run --env-file .env cic-chat-eval             # unos 10 minutos; se detiene en 2 USD
+```
+
+El límite no cuenta las búsquedas. Otro modelo marca las respuestas dudosas: léelas antes de
+creer su cuenta. Las reglas para agregar preguntas están en `tests/eval/README.md`.
+
+### Integración continua
 
 CI (`.github/workflows/ci.yml`) corre ruff, mypy, bandit y pytest, y construye la imagen
 de Docker. Dependabot propone actualizaciones mensuales de uv, GitHub Actions, pre-commit y

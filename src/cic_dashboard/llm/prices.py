@@ -55,6 +55,8 @@ PRICES: dict[str, tuple[Price, ...]] = {
         Price(input=0.20, output=0.80, cached_input=0.04),
     ),
     "qwen3.8-flash": (Price(input=0.15, output=0.47, cached_input=0.016),),
+    # Only the evaluation's judge (cic-chat-eval) uses it, never the chat.
+    "qwen4-max": (Price(input=1.50, output=4.50),),
 }
 
 
