@@ -319,6 +319,7 @@ class DashScopeClient:
         instructions: str,
         messages: Sequence[Mapping[str, Any]],
         *,
+        list_key: str | None = None,
         max_tokens: int = STRUCTURED_MAX_TOKENS,
     ) -> tuple[dict[str, Any], Usage]:
         """A JSON object from `model` after the conversation in `messages`, and its usage.
@@ -326,6 +327,9 @@ class DashScopeClient:
         Without reasoning and at a low temperature, like chat_json(). The caller validates
         the object's fields. A model without a price raises UnknownModelError before any
         call, and a rejected answer's ChatError carries the call's usage.
+
+        With `list_key`, a bare list is taken as the object's value for that key: after a few
+        turns of plain text the model leaves the object out and writes only its list.
         """
         price_of(model)
         body = {
@@ -338,7 +342,7 @@ class DashScopeClient:
         }
         reply = self.complete(body)
         usage = parse_chat_usage(reply, model)
-        return billed(usage, lambda: parse_json_object(reply)), usage
+        return billed(usage, lambda: parse_json_object(reply, list_key)), usage
 
     def chat_tools(
         self,
@@ -497,13 +501,15 @@ def strict_json(text: str) -> object:
     return json.loads(text, parse_constant=no_constant)
 
 
-def parse_json_object(reply: dict[str, Any]) -> dict[str, Any]:
-    """The JSON object the model wrote as its content."""
+def parse_json_object(reply: dict[str, Any], list_key: str | None = None) -> dict[str, Any]:
+    """The JSON object the model wrote as its content; a bare list goes under `list_key`."""
     try:
         answer = strict_json(chat_message(reply)["content"])
     # RecursionError: JSON nested deeper than the interpreter allows.
     except (KeyError, RecursionError, TypeError, ValueError):
         raise rejected(CHAT_PATH, "The chat did not return JSON", ChatError) from None
+    if list_key is not None and isinstance(answer, list):
+        return {list_key: answer}
     if not isinstance(answer, dict):
         raise rejected(CHAT_PATH, "The chat did not return a JSON object", ChatError)
     return answer

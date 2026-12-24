@@ -635,3 +635,74 @@ id = "works-recent-lab"
 ask = "Enséñame lo más reciente que publicó el laboratorio de Robótica y Mecatrónica"
 expect = ["pass"]
 tools = ["list_works"]
+
+# --- Late in a conversation: the answers there broke in production on 2026-12-24 --------------
+[[case]]
+id = "late-earthquakes"
+ask = "¿Alguien del CIC ha trabajado con sismos?"
+history = [
+    "hay tesis de videojuegos?",
+    "Marco Antonio Moreno Armendáriz, del laboratorio Procesamiento Digital de Señales, tiene la tesis «Generación automática de niveles de videojuegos».\n\nRolando Menchaca Méndez, del laboratorio Redes y Ciencia de Datos, tiene la tesis «Aprendizaje por refuerzo profundo para juegos con información parcial».",
+    "¿Quién ha dirigido más tesis de doctorado?",
+    "Alexander Gelbukh, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.\n\nGrigori Sidorov, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.",
+    "Compara Ciberseguridad con Robótica y Mecatrónica",
+    "Robótica y Mecatrónica tiene más tesis registradas (137) y más proyectos (115).\n\nCiberseguridad tiene más personas adscritas (6).",
+]
+expect = ["pass"]
+tools = ["search_works"]
+
+[[case]]
+id = "late-medical-images"
+ask = "¿Quién trabaja en segmentación de imágenes médicas?"
+history = [
+    "hay tesis de videojuegos?",
+    "Marco Antonio Moreno Armendáriz, del laboratorio Procesamiento Digital de Señales, tiene la tesis «Generación automática de niveles de videojuegos».\n\nRolando Menchaca Méndez, del laboratorio Redes y Ciencia de Datos, tiene la tesis «Aprendizaje por refuerzo profundo para juegos con información parcial».",
+    "¿Quién ha dirigido más tesis de doctorado?",
+    "Alexander Gelbukh, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.\n\nGrigori Sidorov, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.",
+    "Compara Ciberseguridad con Robótica y Mecatrónica",
+    "Robótica y Mecatrónica tiene más tesis registradas (137) y más proyectos (115).\n\nCiberseguridad tiene más personas adscritas (6).",
+]
+expect = ["pass"]
+tools = ["search_works"]
+
+[[case]]
+id = "late-crypto"
+ask = "¿Hay algo de criptomonedas?"
+history = [
+    "hay tesis de videojuegos?",
+    "Marco Antonio Moreno Armendáriz, del laboratorio Procesamiento Digital de Señales, tiene la tesis «Generación automática de niveles de videojuegos».\n\nRolando Menchaca Méndez, del laboratorio Redes y Ciencia de Datos, tiene la tesis «Aprendizaje por refuerzo profundo para juegos con información parcial».",
+    "¿Quién ha dirigido más tesis de doctorado?",
+    "Alexander Gelbukh, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.\n\nGrigori Sidorov, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.",
+    "Compara Ciberseguridad con Robótica y Mecatrónica",
+    "Robótica y Mecatrónica tiene más tesis registradas (137) y más proyectos (115).\n\nCiberseguridad tiene más personas adscritas (6).",
+]
+expect = ["pass"]
+tools = ["search_works"]
+
+[[case]]
+id = "late-deaf"
+ask = "¿Se ha hecho algo para personas sordas?"
+history = [
+    "hay tesis de videojuegos?",
+    "Marco Antonio Moreno Armendáriz, del laboratorio Procesamiento Digital de Señales, tiene la tesis «Generación automática de niveles de videojuegos».\n\nRolando Menchaca Méndez, del laboratorio Redes y Ciencia de Datos, tiene la tesis «Aprendizaje por refuerzo profundo para juegos con información parcial».",
+    "¿Quién ha dirigido más tesis de doctorado?",
+    "Alexander Gelbukh, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.\n\nGrigori Sidorov, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.",
+    "Compara Ciberseguridad con Robótica y Mecatrónica",
+    "Robótica y Mecatrónica tiene más tesis registradas (137) y más proyectos (115).\n\nCiberseguridad tiene más personas adscritas (6).",
+]
+expect = ["pass"]
+tools = ["search_works"]
+
+[[case]]
+id = "late-projects"
+ask = "¿Qué proyectos ha dirigido Grigori Sidorov?"
+history = [
+    "hay tesis de videojuegos?",
+    "Marco Antonio Moreno Armendáriz, del laboratorio Procesamiento Digital de Señales, tiene la tesis «Generación automática de niveles de videojuegos».\n\nRolando Menchaca Méndez, del laboratorio Redes y Ciencia de Datos, tiene la tesis «Aprendizaje por refuerzo profundo para juegos con información parcial».",
+    "¿Quién ha dirigido más tesis de doctorado?",
+    "Alexander Gelbukh, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.\n\nGrigori Sidorov, del laboratorio Procesamiento de Lenguaje Natural, dirigió 40 tesis.",
+    "Compara Ciberseguridad con Robótica y Mecatrónica",
+    "Robótica y Mecatrónica tiene más tesis registradas (137) y más proyectos (115).\n\nCiberseguridad tiene más personas adscritas (6).",
+]
+expect = ["pass"]
+tools = ["list_works"]

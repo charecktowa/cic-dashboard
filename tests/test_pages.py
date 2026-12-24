@@ -1873,7 +1873,7 @@ def test_the_chat_searches_through_the_finder_limits(
     monkeypatch.setattr(
         DashScopeClient,
         "chat_structured",
-        lambda self, *args: (
+        lambda self, *args, **options: (
             {"bloques": [], "sin_resultados": True},
             Usage("qwen3.8-flash", 1500, 10),
         ),

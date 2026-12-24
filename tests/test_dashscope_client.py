@@ -615,6 +615,17 @@ def test_chat_structured_rejects_anything_but_a_json_object(api: FakePost) -> No
         CLIENT.chat_structured("qwen3.8-flash", "Responde en JSON.", MESSAGES)
 
 
+def test_chat_structured_takes_a_bare_list_for_the_key_it_was_given(api: FakePost) -> None:
+    api.reply = completion({"content": '[{"texto": "..."}]'}, USAGE)
+    ask = ("qwen3.8-flash", "Responde en JSON.", MESSAGES)
+    answer, _ = CLIENT.chat_structured(*ask, list_key="bloques")
+    assert answer == {"bloques": [{"texto": "..."}]}
+    # Only a list: a number is still no answer.
+    api.reply = completion({"content": "1"}, USAGE)
+    with pytest.raises(dashscope.ChatError, match="JSON object"):
+        CLIENT.chat_structured(*ask, list_key="bloques")
+
+
 def tool(name: str) -> dict[str, Any]:
     return {
         "type": "function",

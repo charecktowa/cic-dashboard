@@ -69,9 +69,15 @@ class Client:
         return self.steps.pop(0)
 
     def chat_structured(
-        self, model: str, instructions: str, messages: Sequence[Mapping[str, Any]]
+        self,
+        model: str,
+        instructions: str,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        list_key: str | None = None,
     ) -> tuple[dict[str, Any], Usage]:
         self.calls.append("answer")
+        assert list_key == "bloques"
         self.answer_messages = messages
         if isinstance(self.answer, Exception):
             raise self.answer
@@ -142,6 +148,14 @@ def test_a_ranking_question_is_answered_cited_and_noted(roster: list[str], tmp_p
     assert row["tools"] == [{"name": "rank_people", "arguments": {"metric": "publicaciones"}}]
     assert row["cost_usd"] > 0
     assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_an_answer_that_is_only_its_blocks_is_shown(roster: list[str], tmp_path: Path) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, _ = service(client, roster, tmp_path)
+    client.answer = {"bloques": ranking_answer(chat)["bloques"]}
+    turn = chat.turn("s1", "v1", [], "¿Quién tiene más publicaciones?")
+    assert turn.outcome is Outcome.ANSWERED
 
 
 def test_a_ranking_that_asked_which_lab_has_no_note() -> None:
