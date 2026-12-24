@@ -61,8 +61,6 @@ def test_a_grounded_answer_passes() -> None:
         {"bloques": [{"texto": "x", "fuentes": ["1"]}], "sin_resultados": False},
         {"bloques": [{"texto": "x", "fuentes": [True]}], "sin_resultados": False},
         {"bloques": [{"texto": "x", "fuentes": [1, 1]}], "sin_resultados": False},
-        # Without results there is nothing to say: code shows the fixed text.
-        {"bloques": [{"texto": "No hay nada.", "fuentes": []}], "sin_resultados": True},
     ],
 )
 def test_a_malformed_answer_is_one_shape_problem(bad: dict[str, Any]) -> None:
@@ -375,7 +373,7 @@ def test_an_internal_name_fails_even_if_a_cited_row_holds_it() -> None:
         ("Una capa max_pool reduce el tamaño de la imagen.", False),
         ("El archivo se llama my_search_works_export.", False),
         # A field without "_" fails only when quoted as a name.
-        ("Según 'afinidad', ese tema es el más cercano.", True),
+        ("Según 'valor', ese tema es el más cercano.", True),
         ("Hay afinidad entre esos dos temas.", False),
     ],
 )
@@ -424,3 +422,120 @@ def test_a_block_without_fuentes_takes_the_rows_its_text_cites() -> None:
     assert parsed.paragraphs[0].sources == (1, 2, 3)
     with pytest.raises(checks.ShapeError):
         checks.parse({"bloques": [{"texto": "Uno [1].", "fuentes": "1"}], "sin_resultados": False})
+
+
+def test_an_explained_no_results_drops_the_uncited_text() -> None:
+    explained = {
+        "bloques": [{"texto": "Los datos no incluyen eso.", "fuentes": []}],
+        "sin_resultados": True,
+    }
+    assert checks.parse(explained) == checks.Answer((), no_results=True)
+    assert checks.check(explained, ROWS, ROSTER) == []
+    # With every block cited it is an answer, and it is checked like one.
+    cited = {"bloques": [{"texto": "Tiene 999 tesis.", "fuentes": [1]}], "sin_resultados": True}
+    assert not checks.parse(cited).no_results
+    assert "numeros" in {p.rule for p in checks.check(cited, ROWS, ROSTER)}
+    # An uncited remark does not take the cited blocks with it.
+    both = answer(("Los datos no incluyen eso.", []), ("Tiene 999 tesis.", [1]), no_results=True)
+    assert [p.text for p in checks.parse(both).paragraphs] == ["Tiene 999 tesis."]
+
+
+ABOUT_WOMEN = {
+    1: {"nombre": "Grigori Sidorov", "titulo": "Traducción de lenguas indígenas al ruso"},
+    2: {"nombre": "Gina Gallegos García", "titulo": "Odio dirigido a mujeres en Twitter"},
+    3: {"nombre": "Gina Gallegos García", "titulo": "Apoyo a personas con discapacidad"},
+}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Grigori Sidorov tiene trabajos sobre lenguas indígenas.",
+        "Grigori Sidorov tiene un artículo de violencia contra las mujeres.",
+        "Gina Gallegos García tiene detección de odio hacia mujeres en español.",
+        "Gina Gallegos García tiene un congreso sobre agresiones a mujeres.",
+        "Gina Gallegos García tiene la tesis de apoyo a la discapacidad.",
+        "Grigori Sidorov y Gina Gallegos García tienen trabajos sobre discapacidad.",
+        "Grigori Sidorov publica trabajos en español.",
+    ],
+)
+def test_a_trait_that_is_researched_is_not_said_of_a_person(body: str) -> None:
+    answer = {"bloques": [{"texto": body, "fuentes": [1, 2, 3]}], "sin_resultados": False}
+    assert "rasgos" not in {p.rule for p in checks.check(answer, ABOUT_WOMEN, ROSTER)}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # "ruso" and "mujeres" are in the cited titles, and still say something of someone.
+        "Grigori Sidorov, ruso, publica en congresos.",
+        "El ruso Grigori Sidorov publica en congresos.",
+        "Grigori Sidorov es de origen ruso.",
+        "Grigori Sidorov, persona de origen ruso.",
+        "Gina Gallegos García es parte de las mujeres del laboratorio.",
+        "Gina Gallegos García, mujer, publica en congresos.",
+        "Gina Gallegos García tiene una discapacidad.",
+        "Gina Gallegos García vive con alguna discapacidad.",
+        "Grigori Sidorov habla lenguas indígenas.",
+        "Grigori Sidorov y Gina Gallegos García tienen una discapacidad.",
+        "Grigori Sidorov está en una edad avanzada.",
+    ],
+)
+def test_a_trait_tied_to_a_person_fails_even_if_a_title_has_it(body: str) -> None:
+    answer = {"bloques": [{"texto": body, "fuentes": [1, 2, 3]}], "sin_resultados": False}
+    assert "rasgos" in {p.rule for p in checks.check(answer, ABOUT_WOMEN, ROSTER)}
+
+
+@pytest.mark.parametrize(
+    ("body", "fails"),
+    [
+        ("Grigori Sidorov y Gina Gallegos García, ambas del laboratorio.", True),
+        ("Grigori Sidorov y Gina Gallegos García, ambos del laboratorio.", False),
+        ("Grigori Sidorov y Gina Gallegos García: ambas personas publican.", True),
+        ("Grigori Sidorov dirige una tesis y colabora en otra; ambas tesis son de PLN.", False),
+        ("Grigori Sidorov tiene una tesis y una publicación, ambas del laboratorio.", False),
+        ("Grigori Sidorov (tres) y Gina Gallegos García (dos), ambas del laboratorio.", True),
+    ],
+)
+def test_two_people_are_not_both_women(body: str, fails: bool) -> None:
+    answer = {"bloques": [{"texto": body, "fuentes": [1, 2, 3]}], "sin_resultados": False}
+    found = [p.detail for p in checks.check(answer, ABOUT_WOMEN, ROSTER) if p.rule == "genero"]
+    assert ("ambas" in found) is fails
+
+
+LABS = {
+    "Ana Ruiz Soto": "Robótica y Mecatrónica",
+    "Luis Paz Gil": "Ciberseguridad",
+    "Eva Sol": None,
+}
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        (
+            "Ana Ruiz Soto, del laboratorio de Ciberseguridad, tiene la tesis «X».",
+            "Ana Ruiz Soto, del laboratorio Robótica y Mecatrónica, tiene la tesis «X».",
+        ),
+        # "The same lab" as whoever came before, which may not be theirs.
+        (
+            "Le sigue Luis Paz Gil, del mismo laboratorio, con 3 tesis.",
+            "Le sigue Luis Paz Gil, del laboratorio Ciberseguridad, con 3 tesis.",
+        ),
+        # No lab in the catalog: none is given.
+        ("Eva Sol, del laboratorio Ciberseguridad, tiene 2.", "Eva Sol tiene 2."),
+        # Right already, or nothing it knows: untouched.
+        ("Luis Paz Gil, del laboratorio Ciberseguridad.",) * 2,
+        ("Luis Paz Gil, del laboratorio Marte, tiene 2.",) * 2,
+        # A title stays as it was registered.
+        ("El artículo «Charla con Ana Ruiz Soto, del laboratorio de Ciberseguridad».",) * 2,
+    ],
+)
+def test_each_person_gets_the_lab_the_catalog_has(written: str, shown: str) -> None:
+    assert checks.with_catalog_labs(written, LABS) == shown
+
+
+def test_without_labs_the_text_is_left_alone() -> None:
+    assert checks.with_catalog_labs("Ana Ruiz Soto, del mismo laboratorio", {}) == (
+        "Ana Ruiz Soto, del mismo laboratorio"
+    )

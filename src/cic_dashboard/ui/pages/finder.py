@@ -279,6 +279,11 @@ st.markdown(
     "El tablero compara la idea con títulos de **tesis dirigidas, artículos, congresos y "
     "proyectos** del CIC, y muestra las obras que respaldan cada sugerencia."
 )
+st.page_link(
+    "ui/pages/chat.py",
+    label="¿Buscas un dato y no un tema? Pregúntale al CIC",
+    icon=":material/forum:",
+)
 
 st.pills(
     "¿Sin idea todavía? Prueba un ejemplo:",

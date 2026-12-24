@@ -1,7 +1,5 @@
 """Pregúntale al CIC: questions about the catalog, answered with cited rows or a fixed text.
 
-Reachable at /pregunta only, not from the menu, until the evaluation (PR 6) passes.
-
 ChatService decides everything; this page only draws. The conversation lives in this
 session's state and nowhere else: telemetry keeps metrics without text, and a question and
 its answer are stored only if the visitor reports that answer. The visitor's IP is the

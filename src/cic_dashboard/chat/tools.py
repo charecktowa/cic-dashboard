@@ -36,6 +36,8 @@ DIRECTOR_ROLES = ROLES[:2]
 COMMITTEE = ROLES[2]
 LEVELS = {"maestria": "Maestría", "doctorado": "Doctorado"}
 CO_DIRECTION = "Codirección de tesis"
+SHARED_OUTPUTS = "Artículos y congresos"
+SHARED_PROJECTS = "Proyectos"
 
 # How much each tool shows: enough to answer, short enough to read.
 SHOWN_PEOPLE = 5
@@ -45,6 +47,19 @@ RECENT_WORKS = 5
 SHOWN_TERMS = 5
 SHOWN_PAIRS = 8
 SHOWN_LAB_LINKS = 10
+# compare_labs says which lab leads each of these, in the words an answer can use: left to
+# read 15 labs, the model named one with 82 projects as first when another had 166 (2026-12-23).
+LAB_MEASURES = {
+    "investigadores": "personas adscritas",
+    "tesis": "tesis registradas",
+    "tesis_doctorado": "tesis de doctorado",
+    "publicaciones": "publicaciones en el catálogo del CIC",
+    "publicaciones_recientes": "publicaciones de los últimos cinco años",
+    "publicaciones_por_persona": "publicaciones por persona",
+    "proyectos": "proyectos",
+    "snii_vigentes": "personas con nombramiento vigente en el SNII",
+    "openalex_citas_suma": "citas en OpenAlex",
+}
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 10
 # A tie at the cut is shown whole, up to this many rows: who is left out must not depend on
@@ -96,7 +111,14 @@ ROLE_LABELS = {
 }
 DIRECTING = [ROLE_LABELS[role] for role in DIRECTOR_ROLES]
 WORK_ORDERS = ["recientes", "citas"]
+# list_works(role="dirige"): only the works the person leads, by kind.
+LEADS = "dirige"
+LEADING = {"proyectos": [ROLE_LABELS["Responsable técnico"]]} | dict.fromkeys(
+    THESIS_KINDS, DIRECTING
+)
+BETWEEN = ["personas", "laboratorios"]
 # OpenAlex types, as a visitor reads them; any other is shown as OpenAlex writes it.
+CONFERENCE_WORK = "Trabajo de congreso"
 OPENALEX_TYPES = {
     "article": "artículo",
     "book-chapter": "capítulo de libro",
@@ -165,12 +187,16 @@ TOOL_NAMES = frozenset(
 def definitions() -> list[Payload]:
     """The tools as the model sees them (a function: the latest year changes)."""
     text = {"type": "string", "minLength": 1, "maxLength": 120}
+    # Named, or «el h-index más alto en Ciberseguridad» reads as a topic to search.
+    a_lab = text | {"description": f"Un laboratorio del CIC: {'; '.join(lab_names())}."}
     return [
         function(
             "search_works",
             "Busca tesis, artículos, congresos y proyectos del CIC por tema y devuelve los "
             "asesores y laboratorios con trabajos más parecidos, con esos trabajos como "
-            "evidencia. Úsala para «quién trabaja en…», «a quién le escribo para…».",
+            "evidencia. Es la única que busca por tema: úsala para «quién trabaja en…», «a quién "
+            "le escribo para…», «qué tesis (o publicaciones, o proyectos) hay sobre…» y «¿se ha "
+            "investigado…?».",
             {"query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS}},
             ["query"],
         ),
@@ -178,18 +204,23 @@ def definitions() -> list[Payload]:
             "person_profile",
             "Perfil de una persona del CIC: laboratorio, tesis dirigidas y de comité por "
             "nivel, publicaciones, proyectos, SNII, OpenAlex, temas y trabajos recientes. Si "
-            "el nombre coincide con varias personas devuelve candidatos.",
+            "el nombre coincide con varias personas devuelve candidatos. Para comparar a dos "
+            "personas, llámala una vez por cada una, con el nombre más completo que tengas.",
             {"name": text},
             ["name"],
         ),
         function(
             "rank_people",
-            "Ordena a las personas del CIC de mayor a menor según una métrica de producción. "
-            "desde_anio (since_year) solo aplica a publicaciones, artículos y congresos.",
+            "Ordena a las personas del CIC, o de un laboratorio, de mayor a menor según una "
+            "métrica: tesis dirigidas, publicaciones, proyectos o, en OpenAlex, trabajos, citas "
+            "e índice h. "
+            "since_year solo aplica a publicaciones, artículos y congresos. No filtra por tema: "
+            "para «quién publica más sobre…» usa search_works. Si la pregunta nombra un "
+            "laboratorio, pásalo en lab.",
             {
                 "metric": {"type": "string", "enum": METRICS},
                 "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": current_year()},
-                "lab": text,
+                "lab": a_lab,
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
             },
             ["metric"],
@@ -197,11 +228,12 @@ def definitions() -> list[Payload]:
         function(
             "compare_labs",
             "Compara laboratorios del CIC: investigadores, tesis, publicaciones, proyectos, "
-            "SNII y OpenAlex. Sin labs, compara todos.",
+            "SNII y OpenAlex, y dice cuál tiene el valor más alto de cada medida. Sin labs, "
+            "compara todos.",
             {
                 "labs": {
                     "type": "array",
-                    "items": text,
+                    "items": a_lab,
                     "minItems": 1,
                     "maxItems": MAX_COMPARED_LABS,
                 }
@@ -210,8 +242,8 @@ def definitions() -> list[Payload]:
         ),
         function(
             "topic_trends",
-            "Términos de los títulos del CIC que más crecen y más bajan entre los últimos "
-            "años y el periodo anterior de la misma duración.",
+            "Términos de los títulos del CIC: los más frecuentes, los que más crecen y los que "
+            "más bajan, en los últimos años y en el periodo anterior de la misma duración.",
             {"years": {"type": "integer", "minimum": TREND_YEARS[0], "maximum": TREND_YEARS[1]}},
             [],
         ),
@@ -221,13 +253,15 @@ def definitions() -> list[Payload]:
             "todo el CIC: publicaciones, artículos o congresos del catálogo, proyectos con el "
             "papel de cada persona, tesis con quién las dirige o está en el comité, o los "
             "trabajos más citados en OpenAlex con su revista y DOI. Úsala para «muéstrame los "
-            "artículos de…», «qué proyectos dirige…», «qué tesis ha dirigido…».",
+            "artículos de…», «qué proyectos dirige…», «qué tesis ha dirigido…»; para los que "
+            "encabeza, con role=dirige. No busca por tema: para eso está search_works.",
             {
                 "kind": {"type": "string", "enum": WORK_KINDS},
                 "person": text,
-                "lab": text,
+                "lab": a_lab,
                 "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": current_year()},
                 "order": {"type": "string", "enum": WORK_ORDERS},
+                "role": {"type": "string", "enum": [LEADS]},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
             },
             ["kind"],
@@ -235,8 +269,10 @@ def definitions() -> list[Payload]:
         function(
             "collaborations",
             "Con quién comparte más tesis una persona, o con qué laboratorios comparte "
-            "trabajo un laboratorio. Sin argumentos, las parejas que más tesis comparten.",
-            {"person": text, "lab": text},
+            "trabajo un laboratorio. Sin person ni lab, las parejas de personas que más tesis "
+            "comparten o, con between=laboratorios, qué laboratorios comparten más trabajo con "
+            "otros.",
+            {"person": text, "lab": a_lab, "between": {"type": "string", "enum": BETWEEN}},
             [],
         ),
     ]
@@ -351,6 +387,15 @@ def lab_or_reply(query: str) -> str:
     )
 
 
+def lab_names() -> list[str]:
+    """The labs, for the tools' descriptions; none if the snapshot cannot be read (the tool
+    that is called says so)."""
+    try:
+        return load("lab_stats")["lab"].sort().to_list()
+    except (OSError, pl.exceptions.PolarsError):
+        return []
+
+
 def labs_by_person() -> dict[str, str | None]:
     return dict(load("people").select("person", "lab").iter_rows())
 
@@ -391,16 +436,21 @@ class ChatTools:
 
     def search_works(self, query: str) -> Payload:
         results = self.search(query)
+        # As in the finder page: a result has the lab of its closest work, which in a
+        # co-directed thesis can be another person's.
+        homes = labs_by_person()
 
+        # Neither how many works are close (evidence_count) nor the affinity: given those
+        # figures, the answers told them as works on the topic («13 trabajos sobre contratos
+        # inteligentes») or as who researches it most, whatever the prompt said. The order and
+        # the titles say what there is to say.
         def hit(row: dict, key: str) -> Payload:
             found: Payload = {key: row["person" if key == "nombre" else "lab"]}
             if key == "nombre":
-                found["laboratorio"] = row.get("lab")
-            found["afinidad"] = int(row["affinity"] or 0)
+                found["laboratorio"] = homes.get(row["person"])
             if results.semantic:
-                found["trabajo_mas_cercano"] = row["matched"]
-                found["trabajos_cercanos"] = row["evidence_count"]
-                found["otros_trabajos"] = list(row["related"] or [])
+                found["trabajo_mas_cercano"] = kind_in_words(row["matched"])
+                found["otros_trabajos"] = [kind_in_words(work) for work in row["related"] or []]
             else:
                 found["terminos_coincidentes"] = row["matched"]
             return found
@@ -469,14 +519,24 @@ class ChatTools:
         )
         if ranked.height > limit:
             ranked = ranked.filter(pl.col("posicion") <= ranked["posicion"][limit - 1])
-        payload: Payload = {"metrica": metric}
+        payload: Payload = {
+            "metrica": metric,
+            "fuente": "OpenAlex" if metric in OPENALEX_METRICS else "catálogo del CIC",
+            "alcance": "todo el CIC, todos los temas"
+            if lab is None
+            else "ese laboratorio, todos los temas",
+        }
         if since_year is not None:
             payload["desde_anio"] = since_year
         if lab is not None:
             payload["laboratorio"] = lab
         if metric in OPENALEX_METRICS:
             # Not linked is not zero: say how many are left out instead of ranking them last.
-            payload |= {"con_dato": values.height, "sin_dato": scope.height - values.height}
+            payload |= {
+                "personas_consideradas": scope.height,
+                "con_dato": values.height,
+                "sin_dato": scope.height - values.height,
+            }
         payload["ranking"] = [
             {
                 "posicion": r["posicion"],
@@ -497,8 +557,11 @@ class ChatTools:
         lab: str | None = None,
         since_year: int | None = None,
         order: str | None = None,
+        role: str | None = None,
         limit: int = DEFAULT_LIMIT,
     ) -> Payload:
+        if role is not None and (person is None or kind not in LEADING):
+            raise ToolInputError("role solo aplica a los proyectos o las tesis de una persona.")
         if person is not None and lab is not None:
             raise ToolInputError("Usa person o lab, no los dos.")
         if order == "citas" and kind != "openalex":
@@ -513,16 +576,28 @@ class ChatTools:
         if since_year is not None:
             works = works.filter(pl.col("anio") >= since_year)
         payload: Payload = {"tipo_trabajo": kind}
-        if kind in THESIS_KINDS and who is not None:
-            # Directing and sitting on a committee are counted apart (the doctorate trap).
-            directs = pl.col("personas").list.eval(
+        total = works.height
+        if kind in LEADING and who is not None:
+            # Leading and taking part are counted apart (the doctorate trap).
+            leads = pl.col("personas").list.eval(
                 (pl.element().struct.field("nombre") == who)
-                & pl.element().struct.field("rol").is_in(DIRECTING)
+                & pl.element().struct.field("rol").is_in(LEADING[kind])
             )
-            works = works.with_columns(dirige=directs.list.any())
-            directed = int(works["dirige"].sum())
-            payload |= {"total_dirigidas": directed, "total_comite": works.height - directed}
-            works = works.sort(["dirige", "titulo"], descending=[True, False]).drop("dirige")
+            works = works.with_columns(dirige=leads.list.any())
+            led = int(works["dirige"].sum())
+            if kind in THESIS_KINDS:
+                payload |= {"total_dirigidas": led, "total_comite": total - led}
+            else:
+                payload |= {"total_responsable": led, "total_colaboracion": total - led}
+            if role == LEADS:
+                # The count that goes with the list; the other one is not what was asked.
+                works = works.filter("dirige")
+                total = led
+                payload.pop("total_comite", None)
+                payload.pop("total_colaboracion", None)
+                payload["solo_las_que_dirige"] = True
+        if kind in THESIS_KINDS and who is not None:
+            works = works.sort(["dirige", "titulo"], descending=[True, False])
         else:
             by_citations = kind == "openalex" and order != "recientes"
             keys = ["citas", "anio", "titulo"] if by_citations else ["anio", "titulo"]
@@ -532,10 +607,34 @@ class ChatTools:
             payload["persona_consultada"] = who
         if where is not None:
             payload["laboratorio_consultado"] = where
+            # Its works have authors from other labs too.
+            homes = labs_by_person()
         if since_year is not None:
             payload["desde_anio"] = since_year
-        shown = [shown_work(row) for row in works.head(limit).iter_rows(named=True)]
-        payload |= {"total_trabajos": works.height, "trabajos_mostrados": len(shown)}
+        shown = [
+            shown_work(row)
+            for row in works.head(limit).drop("dirige", strict=False).iter_rows(named=True)
+        ]
+        if where is not None:
+            for work in shown:
+                # A thesis of the lab may have nobody in the catalog: no "personas".
+                if "personas" in work:
+                    work["personas"] = [
+                        {**one, "laboratorio": homes.get(one["nombre"])} for one in work["personas"]
+                    ]
+        if kind == "openalex":
+            # Only the 25 most cited per person are stored: called a total, it was told as all
+            # of someone's works («tiene 25 trabajos en OpenAlex», with 459).
+            payload["mas_citados_guardados"] = total
+            if who is not None:
+                payload |= {
+                    key: value
+                    for key, value in openalex_fields(who).items()
+                    if key == "openalex_trabajos"
+                }
+        else:
+            payload["total_trabajos"] = total
+        payload["trabajos_mostrados"] = len(shown)
         payload["trabajos"] = shown
         return payload
 
@@ -581,11 +680,16 @@ class ChatTools:
                     "openalex_citas_suma": int(lab_openalex["cited_by_count"].sum()),
                 }
             )
-        return {"laboratorios": rows}
+        payload: Payload = {"laboratorios": rows}
+        if len(rows) > 1:
+            payload["valores_mas_altos"] = leaders(rows)
+        return payload
 
     def topic_trends(self, years: int = DEFAULT_TREND_YEARS) -> Payload:
         year = current_year()
-        trends = rising_terms(years, TREND_MIN_TITLES, year=year)
+        every = rising_terms(years, 1, year=year)
+        # Few titles say nothing of a trend; the most frequent need no such floor.
+        trends = every.filter(pl.col("recent") + pl.col("before") >= TREND_MIN_TITLES)
 
         def rows(frame: pl.DataFrame) -> list[Payload]:
             return [
@@ -607,13 +711,24 @@ class ChatTools:
                 )
             ),
             "bajan": rows(trends.filter(pl.col("change") < 0).sort(["change", "term"])),
+            # Without these, "what was studied most ten years ago?" got the terms that fell.
+            "mas_frecuentes_reciente": rows(
+                every.sort(["recent", "term"], descending=[True, False])
+            ),
+            "mas_frecuentes_anterior": rows(
+                every.sort(["before", "term"], descending=[True, False])
+            ),
         }
 
-    def collaborations(self, person: str | None = None, lab: str | None = None) -> Payload:
+    def collaborations(
+        self, person: str | None = None, lab: str | None = None, between: str | None = None
+    ) -> Payload:
         if person is not None and lab is not None:
             raise ToolInputError(
                 "Pide las colaboraciones de una persona o de un laboratorio, no de ambos."
             )
+        if between is not None and (person is not None or lab is not None):
+            raise ToolInputError("between compara todo el CIC: úsalo sin person ni lab.")
         pairs = load("person_pairs")
         if person is not None:
             person = person_or_reply(person)
@@ -636,12 +751,27 @@ class ChatTools:
             }
         if lab is not None:
             return lab_links(lab_or_reply(lab))
+        if between == "laboratorios":
+            return {"laboratorios_que_mas_comparten": most_linked_labs()}
         return {
             "parejas": [
                 {"nombre": first, "otra_persona": second, "tesis_compartidas": theses}
                 for first, second, theses in unique_duos(pairs).head(SHOWN_PAIRS).iter_rows()
             ]
         }
+
+
+def leaders(rows: list[Payload]) -> list[Payload]:
+    """Which lab has the highest value of each measure among `rows`, every one on a tie."""
+    found = []
+    for measure, words in LAB_MEASURES.items():
+        highest = max(row[measure] or 0 for row in rows)
+        found += [
+            {"medida": words, "laboratorio": row["laboratorio"], "valor": highest}
+            for row in rows
+            if highest and row[measure] == highest
+        ]
+    return found
 
 
 def metric_values(metric: str, since_year: int | None) -> pl.DataFrame:
@@ -748,8 +878,8 @@ def recent_works(person: str) -> list[Payload]:
     return latest.head(RECENT_WORKS).to_dicts()
 
 
-def lab_links(lab: str) -> Payload:
-    """What `lab` shares with each other lab, by kind of link.
+def lab_link_rows(lab: str) -> pl.DataFrame:
+    """What `lab` shares with each other lab (other, link, items), most first.
 
     Shared articles and projects are stored in both directions (A-B and B-A), so one is
     enough; a co-direction is stored once, from the thesis's lab to the co-director's, and
@@ -764,12 +894,38 @@ def lab_links(lab: str) -> Payload:
             ),
         ]
     )
-    shared = (
+    return (
         links.filter(pl.col("other") != lab)
         .group_by("other", "link")
         .agg(pl.sum("items"))
         .sort(["items", "other", "link"], descending=[True, False, False])
     )
+
+
+def most_linked_labs() -> list[Payload]:
+    """The labs that share the most works with others, by kind of link and in all."""
+    rows = []
+    for lab in load("lab_stats")["lab"]:
+        links = lab_link_rows(lab)
+        by_link = dict(links.group_by("link").agg(pl.sum("items")).iter_rows())
+        rows.append(
+            {
+                "laboratorio": lab,
+                "publicaciones_compartidas": by_link.get(SHARED_OUTPUTS, 0),
+                "proyectos_compartidos": by_link.get(SHARED_PROJECTS, 0),
+                "codirecciones_compartidas": by_link.get(CO_DIRECTION, 0),
+                "total_compartidos": int(links["items"].sum()),
+                "laboratorios_distintos": links["other"].n_unique(),
+            }
+        )
+    rows = [row for row in rows if row["total_compartidos"]]
+    rows.sort(key=lambda row: (-row["total_compartidos"], row["laboratorio"]))
+    return rows[:DEFAULT_LIMIT]
+
+
+def lab_links(lab: str) -> Payload:
+    """What `lab` shares with each other lab, by kind of link."""
+    shared = lab_link_rows(lab)
     return {
         "laboratorio": lab,
         "laboratorios_vinculados": [
@@ -911,4 +1067,14 @@ def openalex_works() -> pl.DataFrame:
 
 def shown_work(row: Payload) -> Payload:
     """A work as the models see it: no empty fields."""
-    return {key: value for key, value in row.items() if value not in (None, "", [])}
+    shown = {key: value for key, value in row.items() if value not in (None, "", [])}
+    if "tipo" in shown:
+        shown["tipo"] = kind_in_words(shown["tipo"])
+    return shown
+
+
+def kind_in_words(work: str) -> str:
+    """The catalog's «Congreso», alone or as «Congreso · título», said as what it is: given
+    just «Congreso», the answers wrote «tiene el congreso» or called it an article."""
+    kind, dot, title = work.partition(" · ")
+    return (CONFERENCE_WORK if kind == "Congreso" else kind) + dot + title

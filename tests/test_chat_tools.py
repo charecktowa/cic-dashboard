@@ -25,8 +25,8 @@ def semantic_results(query: str) -> Results:
             "evidence_title": ["Robots móviles", "Control difuso"],
             "evidence_source": ["Tesis de maestría", "Artículo"],
             "evidence_count": [3, 1],
-            "related": [["Navegación autónoma"], []],
-            "lab": [ROBOTICS, None],
+            "related": [["Congreso · Navegación autónoma"], []],
+            "lab": ["El laboratorio de la tesis", None],
         },
         schema_overrides={"evidence_count": pl.UInt32},
     )
@@ -85,6 +85,8 @@ CALLS = [
     ("collaborations", {"person": "Persona 1"}),
     ("collaborations", {"lab": "ciberseguridad"}),
     ("collaborations", {}),
+    ("collaborations", {"between": "laboratorios"}),
+    ("list_works", {"kind": "proyectos", "person": "Persona 1", "role": "dirige"}),
     ("list_works", {"kind": "publicaciones", "person": "Persona 1"}),
     ("list_works", {"kind": "congresos", "lab": "robótica", "since_year": YEAR - 3}),
     ("list_works", {"kind": "proyectos"}),
@@ -254,6 +256,36 @@ def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
     )
     assert all(row["cambio_puntos"] > 0 for row in payload["crecen"])
     assert all(row["cambio_puntos"] < 0 for row in payload["bajan"])
+    # "What was studied most?" has its own lists, by titles and not by change.
+    for key in ("reciente", "anterior"):
+        titles = [row[f"titulos_periodo_{key}"] for row in payload[f"mas_frecuentes_{key}"]]
+        assert titles == sorted(titles, reverse=True)
+        assert titles[0] >= max(row[f"titulos_periodo_{key}"] for row in payload["crecen"])
+
+
+def test_the_most_frequent_terms_need_no_minimum(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A new term with few titles in all can still be the most used of its period.
+    terms = pl.DataFrame({"term": ["new", "old"], "recent": [7, 1], "before": [0, 9]})
+    counted = terms.with_columns(change=pl.Series([1.0, -1.0]))
+
+    def rising(years: int, least: int, *, year: int) -> pl.DataFrame:
+        return counted.filter(pl.col("recent") + pl.col("before") >= least)
+
+    monkeypatch.setattr(tools, "rising_terms", rising)
+    payload = run(chat, "topic_trends")
+    assert payload["mas_frecuentes_reciente"][0]["termino"] == "new"
+    assert payload["crecen"] == []
+
+
+def test_a_lab_thesis_with_nobody_in_the_catalog_is_listed(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alone = tools.thesis_works(None).head(1).with_columns(personas=pl.col("personas").list.head(0))
+    monkeypatch.setattr(tools, "work_rows", lambda kind, person, lab: alone)
+    (work,) = run(chat, "list_works", kind="tesis", lab="robótica")["trabajos"]
+    assert "personas" not in work
 
 
 def test_a_lab_is_not_its_own_collaborator(chat: ChatTools) -> None:
@@ -277,11 +309,13 @@ def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.Data
     semantic = ChatTools(semantic_results).run("search_works", {"query": "robots"}).payload
     assert semantic["busqueda"] == "semántica"
     first = semantic["asesores_afines"][0]
-    assert (first["trabajo_mas_cercano"], first["trabajos_cercanos"]) == (
-        "Tesis de maestría · Robots móviles",
-        3,
-    )
-    assert semantic["asesores_afines"][1]["laboratorio"] is None
+    assert first["trabajo_mas_cercano"] == "Tesis de maestría · Robots móviles"
+    # How many works are close is not how many are on the topic, so the models never see it.
+    assert 3 not in first.values()
+    # The person's own lab, not the closest work's.
+    homes = dict(tables["people"].select("person", "lab").iter_rows())
+    assert first["laboratorio"] == homes["Persona 1"]
+    assert first["otros_trabajos"] == ["Trabajo de congreso · Navegación autónoma"]
     by_terms = ChatTools(term_results).run("search_works", {"query": "robots"}).payload
     assert by_terms["busqueda"] == "por términos"
     assert by_terms["asesores_afines"][0]["terminos_coincidentes"] == "robots"
@@ -422,6 +456,8 @@ def test_openalex_works_go_by_citations_and_drop_empty_fields(chat: ChatTools) -
         {"kind": "articulos", "order": "citas"},
         {"kind": "tesis", "since_year": YEAR - 3},
         {"kind": "proyectos", "person": "Persona 1", "lab": "robótica"},
+        {"kind": "proyectos", "role": "dirige"},
+        {"kind": "articulos", "person": "Persona 1", "role": "dirige"},
     ],
 )
 def test_list_works_refuses_what_the_catalog_cannot_answer(
@@ -457,3 +493,73 @@ def test_a_thesis_title_keeps_its_inner_quotes(monkeypatch: pytest.MonkeyPatch) 
     )
     monkeypatch.setattr(tools, "load", lambda name: fake)
     assert tools.thesis_works(None)["titulo"].to_list() == ['"A" contra "B"']
+
+
+def test_comparing_labs_says_which_leads_each_measure(chat: ChatTools) -> None:
+    payload = run(chat, "compare_labs")
+    labs = {row["laboratorio"]: row for row in payload["laboratorios"]}
+    assert {row["medida"] for row in payload["valores_mas_altos"]} <= set(
+        tools.LAB_MEASURES.values()
+    )
+    fields = {words: field for field, words in tools.LAB_MEASURES.items()}
+    for row in payload["valores_mas_altos"]:
+        field = fields[row["medida"]]
+        assert row["valor"] == labs[row["laboratorio"]][field]
+        assert row["valor"] == max(lab[field] for lab in labs.values())
+    assert "valores_mas_altos" not in run(chat, "compare_labs", labs=["robótica"])
+
+
+def test_every_lab_on_a_tie_leads() -> None:
+    row = dict.fromkeys(tools.LAB_MEASURES, 0) | {"proyectos": 4}
+    found = tools.leaders([row | {"laboratorio": "A"}, row | {"laboratorio": "B"}])
+    # And a measure nobody has leads no one.
+    assert [(r["medida"], r["laboratorio"]) for r in found] == [
+        ("proyectos", "A"),
+        ("proyectos", "B"),
+    ]
+
+
+def test_stored_openalex_works_are_not_called_a_total(chat: ChatTools) -> None:
+    listed = run(chat, "list_works", kind="openalex", person="Persona 1", limit=1)
+    (profile,) = run(chat, "person_profile", name="Persona 1")["perfil"]
+    assert "total_trabajos" not in listed
+    assert listed["mas_citados_guardados"] > 1
+    assert listed["openalex_trabajos"] == profile["openalex_trabajos"]
+
+
+@pytest.mark.parametrize("extra", [{"person": "Persona 1"}, {"lab": "robótica"}])
+def test_links_between_labs_take_no_person_or_lab(chat: ChatTools, extra: dict[str, str]) -> None:
+    assert "error" in run(chat, "collaborations", between="laboratorios", **extra)
+
+
+def test_projects_someone_leads_are_counted_apart(chat: ChatTools) -> None:
+    listed = run(chat, "list_works", kind="proyectos", person="Persona 1", limit=10)
+    assert listed["total_responsable"] + listed["total_colaboracion"] == listed["total_trabajos"]
+    led = run(chat, "list_works", kind="proyectos", person="Persona 1", role="dirige", limit=10)
+    assert len(led["trabajos"]) == led["total_responsable"] == listed["total_responsable"]
+    # The total is of the works listed, not of all the person takes part in.
+    assert led["total_trabajos"] == led["total_responsable"]
+    assert "total_colaboracion" not in led
+    for work in led["trabajos"]:
+        assert {"nombre": "Persona 1", "rol": "responsabilidad técnica"} in work["personas"]
+
+
+def test_a_ranking_says_what_it_counts(chat: ChatTools) -> None:
+    catalog = run(chat, "rank_people", metric="publicaciones")
+    assert catalog["fuente"] == "catálogo del CIC"
+    assert catalog["alcance"] == "todo el CIC, todos los temas"
+    openalex = run(chat, "rank_people", metric="openalex_h_index", lab="robótica")
+    assert openalex["fuente"] == "OpenAlex"
+    assert openalex["alcance"] == "ese laboratorio, todos los temas"
+    assert openalex["personas_consideradas"] == openalex["con_dato"] + openalex["sin_dato"]
+
+
+def test_labs_are_ranked_by_what_they_share(chat: ChatTools) -> None:
+    rows = run(chat, "collaborations", between="laboratorios")["laboratorios_que_mas_comparten"]
+    totals = [row["total_compartidos"] for row in rows]
+    assert totals == sorted(totals, reverse=True)
+    for row in rows:
+        kinds = ("publicaciones_compartidas", "proyectos_compartidos", "codirecciones_compartidas")
+        assert sum(row[kind] for kind in kinds) == row["total_compartidos"] > 0
+        links = run(chat, "collaborations", lab=row["laboratorio"])["laboratorios_vinculados"]
+        assert row["laboratorios_distintos"] == len({link["laboratorio"] for link in links})

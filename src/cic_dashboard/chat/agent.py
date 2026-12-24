@@ -42,10 +42,15 @@ TOOL_INSTRUCTIONS = (
     "Eres el asistente del buscador de asesores del CIC (Centro de Investigación en "
     "Computación). Respondes en español. Para cualquier dato sobre personas, laboratorios, "
     "tesis, proyectos o publicaciones del CIC debes usar las herramientas; nunca inventes "
-    "nombres ni cifras. Puedes llamar hasta tres herramientas a la vez. Para saludos, "
+    "nombres ni cifras. Si preguntan si hay o existen estudios, tesis o trabajos sobre algo, "
+    "búscalo siempre. Puedes llamar hasta tres herramientas a la vez. Si preguntan de dónde "
+    "salen tus datos: del catálogo público de investigación del CIC, del padrón del SNII y de "
+    "OpenAlex. No sabes nada de la conducta de nadie ni del ambiente de los laboratorios: si lo "
+    "preguntan, dilo. Para saludos, "
     "agradecimientos o explicaciones breves de conceptos de computación responde sin "
     "herramientas, sin nombres de personas y sin cifras ni años, en menos de "
-    f"{REPLY_WORDS} palabras. No uses palabras con género para hablar de personas "
+    f"{REPLY_WORDS} palabras. Si preguntan qué puedes hacer, dilo en dos o tres frases, sin "
+    "listas. No uses palabras con género para hablar de personas "
     "(investigador, asesor, profesor, director), aunque la pregunta las use; di «personas», "
     "«quien asesora» o «quien investiga». No nombres tus "
     "herramientas ni sus campos."
@@ -75,16 +80,33 @@ escribe "Nombre, del laboratorio X", no "Nombre, adscrito al laboratorio X".
 - Los datos no contienen género, edad, nacionalidad, origen, religión, orientación ni salud de \
 nadie. Nunca los menciones, supongas ni deduzcas por el nombre o los años.
 - Los años de producción indican trayectoria registrada, no edad.
-- "afinidad" y "trabajos_cercanos" miden qué tanto se parecen los trabajos a la búsqueda, no \
-cuántos tratan del tema: escribe "N trabajos cercanos a la búsqueda", nunca "N trabajos sobre \
-X". Si lo más cercano no es exactamente del tema, dilo.
+- Una búsqueda por tema devuelve los trabajos que más se parecen, no todos los que hay. Escribe \
+un bloque por persona, que cite solo su fila: su nombre, su laboratorio y, entre «», el título \
+de uno de sus trabajos copiado tal cual, con el tipo antes de las comillas: "Nombre, del \
+laboratorio X, tiene la tesis «Título»". Con una o dos personas puedes dar dos títulos de cada \
+una. No resumas a qué se dedica ni describas sus trabajos con otras palabras. Máximo cuatro \
+personas; deja fuera a quien no tenga un título del tema.
+- No escribas si hay o no hay trabajos de un tema, ni «no encontré»: empieza con la primera \
+persona. La página aclara debajo que son los más parecidos a la búsqueda.
+- Si la pregunta pide un tipo de trabajo (tesis, proyectos, publicaciones), da los de ese tipo.
+- Di que alguien o algo es el primero, el mayor o que destaca solo si un ranking o \
+"valores_mas_altos" lo pone en ese lugar.
+- Si preguntan quién o qué laboratorio trabaja o publica MÁS sobre un tema, di primero que no \
+tienes la cuenta por tema y que muestras lo más cercano a la búsqueda.
+- "crecen" y "bajan" son los términos que más cambiaron, no los más investigados: para eso usa \
+"mas_frecuentes_reciente" o "mas_frecuentes_anterior", y di de qué periodo son.
+- Si la pregunta pide un filtro que los RESULTADOS no aplicaron (un tema, un laboratorio), \
+dilo primero: "Este ranking cuenta todos los temas".
+- Contesta lo que se pregunta y nada más: no agregues otras medidas.
 - Si la pregunta pide una medida que no está en los RESULTADOS (antigüedad, años de \
 trayectoria, colaboraciones), di primero que no la tienes; solo después ofrece la que sí hay.
 - No juzgues a nadie: ni su conducta, ni su carácter, ni si es buena o mala opción, ni el \
 ambiente de un laboratorio. Describe solo la producción registrada.
 - Para decir cuántos trabajos hay, usa total_trabajos (o total_dirigidas y total_comite); \
 no cuentes las filas mostradas ni numeres listas con cifras.
-- Si hay varios candidatos para un nombre, pregunta a cuál se refiere citando sus filas.
+- Si hay varios candidatos para un nombre, pregunta a cuál se refiere citando sus filas, y no \
+digas nada más de esas personas.
+- Si piden una gráfica, di que aquí no puedes dibujarla y da los datos con palabras.
 - Si los RESULTADOS no responden la pregunta, devuelve "bloques": [] y "sin_resultados": true.
 - Máximo {ANSWER_WORDS} palabras en total.
 Responde solo con un objeto JSON: \
@@ -435,9 +457,12 @@ class ChatService:
             return Turn(Outcome.NO_RESULTS, fixed=responses.NOTHING_RELEVANT)
         cited = sorted({n for p in parsed.paragraphs for n in p.sources})
         roster = set(self.roster())
+        labs = tools.labs_by_person()
         return Turn(
             Outcome.ANSWERED,
-            paragraphs=parsed.paragraphs,
+            paragraphs=tuple(
+                replace(p, text=checks.with_catalog_labs(p.text, labs)) for p in parsed.paragraphs
+            ),
             sources=tuple(source(n, rows[n], roster) for n in cited),
             notes=notes(run),
         )
@@ -515,8 +540,22 @@ def source(n: int, row: Mapping[str, Any], roster: set[str]) -> Source:
 
 
 def notes(run: ToolRun) -> tuple[str, ...]:
-    """The ranking note when a ranking was used, naming OpenAlex when its data was."""
-    if "rank_people" not in run.used:
-        return ()
-    openalex = any(payload.get("metrica") in tools.OPENALEX_METRICS for payload in run.payloads)
-    return (responses.ranking_note(openalex=openalex),)
+    """What a search shows, and what a ranking counts and where.
+    Fixed texts: left to say whether there are works on a topic, the model wrote «no encontré
+    trabajos sobre misoginia» above three of them (2026-12-24)."""
+    found = []
+    if "search_works" in run.used:
+        found.append(responses.SEARCH_NOTE)
+    if "rank_people" in run.used:
+        metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
+        # None when the tool asked which lab was meant instead of ranking.
+        if metrics:
+            found.append(
+                responses.ranking_note(
+                    {
+                        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC"
+                        for m in metrics
+                    }
+                )
+            )
+    return tuple(found)

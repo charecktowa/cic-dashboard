@@ -136,12 +136,17 @@ def test_a_ranking_question_is_answered_cited_and_noted(roster: list[str], tmp_p
     (first,) = turn.sources
     assert first.n == 1
     assert first.person == top["nombre"]
-    assert turn.notes == (responses.ranking_note(openalex=False),)
+    assert turn.notes == (responses.ranking_note({"el catálogo del CIC"}),)
     (row,) = recorded(tmp_path)
     assert row["outcome"] == "answered"
     assert row["tools"] == [{"name": "rank_people", "arguments": {"metric": "publicaciones"}}]
     assert row["cost_usd"] > 0
     assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_a_ranking_that_asked_which_lab_has_no_note() -> None:
+    asked = agent.ToolRun(used={"rank_people"}, payloads=[{"candidatos": []}])
+    assert agent.notes(asked) == ()
 
 
 def test_the_answer_model_gets_numbered_rows_and_their_meanings(

@@ -22,8 +22,8 @@ FIELDS: dict[str, str] = {
     ),
     "titulo": "título del trabajo tal como fue registrado",
     "tipo": (
-        "tipo de trabajo: tesis de maestría, tesis de doctorado, artículo, congreso o proyecto; "
-        "en OpenAlex, el tipo que registra OpenAlex (artículo, capítulo de libro, libro…)"
+        "tipo de trabajo: tesis de maestría, tesis de doctorado, artículo, trabajo de congreso o "
+        "proyecto; en OpenAlex, el tipo que registra OpenAlex (artículo, capítulo de libro, libro…)"
     ),
     "anio": "año registrado del trabajo; en proyectos, el último año de vigencia",
     "personas": "investigadores del CIC ligados al trabajo y, si se indica, su papel en él",
@@ -82,6 +82,12 @@ FIELDS: dict[str, str] = {
     "openalex_h_index": ("índice h según OpenAlex: h trabajos con al menos h citas cada uno"),
     # Rankings
     "metrica": "lo que mide el ranking",
+    "fuente": "de dónde sale la cifra; no la atribuyas a otra",
+    "alcance": (
+        "qué trabajos cuenta el ranking; si la pregunta pedía un tema, di que el ranking no lo "
+        "separa y cuenta todos"
+    ),
+    "personas_consideradas": "personas del CIC o del laboratorio, con y sin dato",
     "posicion": "lugar en el ranking; 1 es el valor más alto",
     "valor": "valor de la métrica para esa persona o laboratorio",
     "empatados_sin_mostrar": (
@@ -101,18 +107,18 @@ FIELDS: dict[str, str] = {
     ),
     "terminos_reconocidos": "palabras de la búsqueda que aparecen en títulos del catálogo",
     "asesores_afines": (
-        "personas cuyos trabajos se parecen más a la búsqueda, de la más afín a la menos"
+        "personas cuyos trabajos se parecen más a la búsqueda, de la más afín a la menos; el "
+        "orden no dice quién tiene más trabajos del tema"
     ),
     "laboratorios_afines": (
-        "laboratorios cuyos trabajos se parecen más a la búsqueda, del más afín al menos"
-    ),
-    "afinidad": (
-        "qué tanto se parecen sus trabajos a la búsqueda, de 0 a 100, donde 100 es el más "
-        "afín de esta búsqueda; no califica a la persona ni al laboratorio"
+        "laboratorios cuyos trabajos se parecen más a la búsqueda, del más afín al menos; el "
+        "orden no dice cuál tiene más trabajos del tema"
     ),
     "trabajo_mas_cercano": "su trabajo más parecido a la búsqueda, como «tipo · título»",
-    "trabajos_cercanos": "cuántos de sus trabajos se parecen a la búsqueda",
-    "otros_trabajos": "otros de sus trabajos parecidos a la búsqueda",
+    "otros_trabajos": (
+        "sus trabajos más parecidos a la búsqueda, como «tipo · título (año)»; pueden tratar de "
+        "otro tema: lo dice el título"
+    ),
     "terminos_coincidentes": "términos de la búsqueda que aparecen en sus títulos",
     # People
     "encontrado": (
@@ -136,6 +142,11 @@ FIELDS: dict[str, str] = {
     "publicaciones_recientes": "publicaciones del laboratorio en los últimos cinco años",
     "publicaciones_por_persona": "publicaciones del laboratorio entre las personas que lo integran",
     "laboratorios": "los laboratorios comparados",
+    "valores_mas_altos": (
+        "qué laboratorio tiene el valor más alto de cada medida entre los comparados; solo de "
+        "estos puedes decir que son el primero, el mayor o que destacan en ella"
+    ),
+    "medida": "la medida, dicha con palabras",
     "snii_vigentes": (
         "investigadores del laboratorio con nombramiento vigente en el padrón del SNII "
         "consultado; quien no se encontró no cuenta, lo que no significa que no pertenezca"
@@ -152,6 +163,8 @@ FIELDS: dict[str, str] = {
     "periodo_anterior": "años del periodo anterior, de la misma duración",
     "crecen": "términos que aparecen en una proporción mayor de títulos en el periodo reciente",
     "bajan": "términos que aparecen en una proporción menor de títulos en el periodo reciente",
+    "mas_frecuentes_reciente": "términos que usan más títulos del periodo reciente, de más a menos",
+    "mas_frecuentes_anterior": "términos que usan más títulos del periodo anterior, de más a menos",
     "termino": "palabra o par de palabras de los títulos, sin acentos",
     "cambio_puntos": (
         "diferencia, en puntos porcentuales, entre la proporción de títulos con el término "
@@ -171,6 +184,17 @@ FIELDS: dict[str, str] = {
         "qué comparten: «Artículos y congresos», «Proyectos» o «Codirección de tesis» (una "
         "persona de un laboratorio codirige una tesis del otro)"
     ),
+    "laboratorios_que_mas_comparten": (
+        "los laboratorios que más trabajos comparten con otros, de más a menos"
+    ),
+    "publicaciones_compartidas": "artículos y congresos que comparte con otros laboratorios",
+    "proyectos_compartidos": "proyectos que comparte con otros laboratorios",
+    "codirecciones_compartidas": "tesis codirigidas entre ese laboratorio y otro",
+    "total_compartidos": (
+        "suma de los tres anteriores; un trabajo entre tres laboratorios cuenta una vez por "
+        "cada uno de los otros"
+    ),
+    "laboratorios_distintos": "con cuántos laboratorios distintos comparte algún trabajo",
     "trabajos_compartidos": "cuántos trabajos de ese tipo comparten los dos laboratorios",
     # Lists of works (list_works)
     "tipo_trabajo": (
@@ -184,10 +208,18 @@ FIELDS: dict[str, str] = {
     ),
     "total_trabajos": (
         "cuántos trabajos cumplen la búsqueda en total; «trabajos» muestra solo los primeros, "
-        "así que no digas que son todos si total_trabajos es mayor. En openalex cuenta solo "
-        "los trabajos guardados (los 25 más citados de cada persona), no toda su producción: "
-        "dilo así y no lo presentes como su total de trabajos"
+        "así que no digas que son todos si total_trabajos es mayor"
     ),
+    "mas_citados_guardados": (
+        "cuántos trabajos de OpenAlex hay guardados aquí: solo los más citados de cada persona, "
+        "hasta 25. No es cuántos tiene; ese total es openalex_trabajos"
+    ),
+    "solo_las_que_dirige": "true si «trabajos» muestra solo los que la persona encabeza",
+    "total_responsable": (
+        "de esos proyectos, en cuántos la persona consultada tiene la responsabilidad técnica, "
+        "es decir, los que ha dirigido"
+    ),
+    "total_colaboracion": "de esos proyectos, en cuántos la persona participa sin encabezarlos",
     "trabajos_mostrados": "cuántos de esos trabajos se muestran aquí, los primeros",
     "trabajos": (
         "los trabajos, del más reciente al más antiguo (en OpenAlex, del más citado al menos "
