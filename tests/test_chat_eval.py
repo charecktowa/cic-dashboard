@@ -276,6 +276,13 @@ def test_the_search_counts_how_each_one_was_resolved() -> None:
     assert search.modes == {"semantic": 1}
 
 
+def test_the_judge_reads_the_notes_under_the_answer(evaluate: Any) -> None:
+    client = Judged(decision(), [step(SEARCH)], GOOD)
+    result = evaluate(client).turn(case(), 1)
+    assert result.notes == [responses.SEARCH_NOTE]
+    assert responses.SEARCH_NOTE in client.read
+
+
 def test_a_second_reading_replaces_a_failed_one(evaluate: Any) -> None:
     class Recovers(Judged):
         def chat_tools(self, *args: Any, **options: Any) -> ToolStep:
@@ -319,6 +326,7 @@ def result(of: Case, got: str = "pass", outcome: str = "answered", **more: Any) 
         "reason": None,
         "shown": shown,
         "preface": None,
+        "notes": [],
         "tools": [],
         "problems": [],
         "rejected": "",

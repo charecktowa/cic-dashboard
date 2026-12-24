@@ -30,6 +30,13 @@ with st.container(border=True, key="cic-home-hero"):
             width="stretch",
         )
         st.caption("Encuentra laboratorios y asesores con temas afines.")
+        st.button(
+            "Pregúntale al CIC",
+            icon=":material/forum:",
+            on_click=st.switch_page,
+            args=("ui/pages/chat.py",),
+            width="stretch",
+        )
 
 outputs = load("outputs_by_year").filter(pl.col("lab").is_null())
 per_year = every_year(
@@ -56,9 +63,9 @@ with st.container(horizontal=True, gap="small"):
             st.metric(metric, f"{value:,}", border=True)
 
 st.subheader("¿Por dónde empezar?")
-# The finder already leads the hero, so the cards cover the other data sections (Acerca de
-# stays in the menu): on a phone the
-# top menu folds away, and this grid is how most visitors discover the rest of the site.
+# The finder and the chat already lead the hero, so the cards cover the other data sections
+# (Acerca de stays in the menu): on a phone the top menu folds away, and this grid is how most
+# visitors discover the rest of the site.
 cards = [
     (
         "ui/pages/labs.py",

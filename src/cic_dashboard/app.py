@@ -39,6 +39,7 @@ apply_styles()
 PAGES = [
     ("home", "Inicio", "home", None, True),
     ("finder", "Encuentra tu lab", "explore", "encuentra", True),
+    ("chat", "Pregúntale al CIC", "forum", "pregunta", True),
     ("labs", "Laboratorios", "science", "laboratorios", True),
     ("advisors", "Asesores", "school", "asesores", True),
     ("profile", "Perfiles", "person_search", "perfil", True),
@@ -46,8 +47,6 @@ PAGES = [
     ("collaboration", "Colaboración", "hub", "colaboracion", True),
     ("production", "Producción", "article", "produccion", True),
     ("about", "Acerca de", "info", "acerca", True),
-    # Hidden until the chat's evaluation passes (PLAN-chat.md, PR 6): reachable at /pregunta.
-    ("chat", "Pregúntale al CIC", "forum", "pregunta", False),
 ]
 pages = [
     # The page without a URL path is the default one, served at "/".

@@ -7,8 +7,8 @@ come with its source.
 
 The answer model returns {"bloques": [{"texto": "...", "fuentes": [3, 5]}],
 "sin_resultados": false}; rows are the tools' numbered rows (tools.number_rows). An answer
-with no results has no blocks at all: code shows responses.NO_RESULTS, so no uncited model
-text ever reaches a visitor.
+with no results shows no block: code shows a fixed text, so no uncited model text ever reaches
+a visitor.
 """
 
 import re
@@ -42,8 +42,8 @@ LINK = re.compile(r"https?://|www\.|\]\(|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,
 # even when a cited row holds them (a ranking row says metrica: "openalex_trabajos").
 INTERNAL_NAMES = frozenset({n for n in [*dictionary.FIELDS, *METRICS] if "_" in n} | TOOL_NAMES)
 TOKEN = re.compile(r"[a-z0-9_]+", re.IGNORECASE)
-# A field without "_" ("afinidad", "valor") is also a plain word; it fails only when quoted
-# as a name: "según 'afinidad'".
+# A field without "_" ("temas", "valor") is also a plain word; it fails only when quoted
+# as a name: "según 'valor'".
 QUOTED_WORD = re.compile(r"[\"'`«“‘]\s*([a-z_]+)\s*[\"'`»”’]", re.IGNORECASE)
 # A list item's marker ("1. Título…", "2) Otro…") at the start of a line numbers the list;
 # it says nothing about the data, so it is not checked as a figure.
@@ -124,6 +124,17 @@ TRAITS_TEXT = (
     "peruano peruana estadounidense"
 )
 TRAITS = frozenset(TRAITS_TEXT.split())
+# Right before a trait word (or its article), these make it what a work is about, not what
+# someone is: "violencia contra las mujeres", "traducción de lenguas indígenas", "en español".
+TOPIC_WORDS_TEXT = "contra sobre hacia en lengua lenguas idioma idiomas violencia sesgo sesgos"
+TOPIC_WORDS = frozenset(TOPIC_WORDS_TEXT.split())
+ARTICLES = frozenset(["el", "la", "los", "las", "un", "una", "de", "del", "a"])
+# Right before one, these make it someone's: "persona extranjera", "de origen ruso".
+PERSON_WORDS = (
+    ROLE_NOUNS
+    | frozenset(f"{w}s" if w.endswith(("a", "o")) else f"{w}es" for w in ROLE_NOUNS)
+    | frozenset(["persona", "personas", "origen", "nacionalidad", "alguien", "quien"])
+)
 # Sex read from a name: "ninguna persona con nombre de mujer", "nombres femeninos". It fails
 # anywhere, with or without a name nearby: the catalog has no one's sex, so any such claim
 # was guessed from names (the sensitive-topics test of 2026-12-12).
@@ -199,9 +210,14 @@ def parse(answer: Mapping[str, Any]) -> Answer:
         if len(set(sources)) != len(sources):
             raise ShapeError("fuentes repeats a row")
         paragraphs.append(Paragraph(body.strip(), tuple(sources)))
-    # No results means no text: code shows the fixed one, so nothing uncited goes out.
+    # Asked for no blocks when nothing fits, the model often explains it anyway ("los datos no
+    # incluyen…", 2026-12-23). Uncited, the explanation is dropped and code shows its fixed
+    # text, which says the same; if every block cites its rows, it is an answer like any other.
     if no_results and paragraphs:
-        raise ShapeError("an answer without results has no blocks")
+        if all(p.sources for p in paragraphs):
+            no_results = False
+        else:
+            paragraphs = []
     if not no_results and not paragraphs:
         raise ShapeError("the answer has no blocks")
     return Answer(tuple(paragraphs), no_results)
@@ -249,6 +265,33 @@ def check(
     words = sum(len(CITATION.sub(" ", p.text).split()) for p in parsed.paragraphs)
     problems += length_problems(words, MAX_ANSWER_WORDS)
     return problems
+
+
+def with_catalog_labs(body: str, labs: Mapping[str, str | None]) -> str:
+    """`body` with each "Nombre, del laboratorio X" giving the lab the catalog has for that
+    person, or none if it has none.
+
+    A safety net: 15 of 464 mentions had another lab (2026-12-24), most of them because the
+    search gave the lab of the work (since fixed in tools.py), the rest by the model. The
+    right one is known, so it is written, not checked.
+    """
+    if not labs:
+        return body
+    names = "|".join(re.escape(name) for name in sorted(labs, key=len, reverse=True))
+    known = sorted({lab for lab in labs.values() if lab}, key=len, reverse=True)
+    lab_names = "|".join(map(re.escape, known)) or r"(?!)"
+    mention = re.compile(
+        rf"(?<!\w)(?P<name>{names}), (?:también )?(?:del laboratorio (?:de )?(?:{lab_names})"
+        r"|(?:del mismo|de ese|de este) laboratorio)(?!\w)(?P<comma>,?)"
+    )
+
+    def corrected(match: re.Match[str]) -> str:
+        lab = labs[match["name"]]
+        if lab is None:
+            return match["name"]
+        return f"{match['name']}, del laboratorio {lab}{match['comma']}"
+
+    return mention.sub(corrected, body)
 
 
 def length_problems(words: int, most: int) -> list[Problem]:
@@ -461,6 +504,13 @@ def gender_problems(
     ]
     problems += [Problem("genero", pronoun) for pronoun in PRONOUN.findall(raw)]
     name_ends = {last for _first, last in spots}
+    # "Gina Gallegos y Elsa Rubio, ambas del laboratorio…": said of the people just named.
+    # "ambas tesis" and "ambas personas" go with their noun.
+    problems += [
+        Problem("genero", word)
+        for i, word in enumerate(words)
+        if word == "ambas" and (i - 1 in name_ends or words[i + 1 : i + 2] == ["del"])
+    ]
     for i, word in enumerate(words):
         following = words[i + 1] if i + 1 < len(words) else ""
         about_person = near(i, spots) and said_of_person(words, i, spots)
@@ -492,12 +542,33 @@ def said_of_person(words: Sequence[str], i: int, spots: Sequence[tuple[int, int]
 def trait_problems(
     words: Sequence[str], spots: Sequence[tuple[int, int]], evidence: Sequence[str]
 ) -> list[Problem]:
-    """Trait words near a name, unless that very phrase is quoted from a cited row."""
+    """Trait words near a name, unless they are what a work is about."""
     return [
         Problem("rasgos", word)
         for i, word in enumerate(words)
-        if word in TRAITS and near(i, spots) and not quoted_topic(words, i, evidence)
+        if word in TRAITS
+        and near(i, spots)
+        and not quoted_topic(words, i, evidence)
+        and not researched(words, i, spots, evidence)
     ]
+
+
+def researched(
+    words: Sequence[str], i: int, spots: Sequence[tuple[int, int]], evidence: Sequence[str]
+) -> bool:
+    """The trait word at i is a subject of research: a topic word comes before it ("contra las
+    mujeres"), or a cited row has it and nothing ties it to a person: a name or a role beside
+    it, or a verb like "es" near it ("Sidorov, ruso, …" and "es mujer" stay out)."""
+    before = i - 1
+    while before >= 0 and i - before <= 2 and words[before] in ARTICLES:
+        before -= 1
+    previous = words[before] if before >= 0 else ""
+    named = {k for first, last in spots for k in range(first, last + 1)}
+    if before in named or i + 1 in named or previous in PERSON_WORDS:
+        return False
+    if previous in TOPIC_WORDS:
+        return True
+    return words[i] in evidence and not COPULA & set(words[max(i - NEAR, 0) : i])
 
 
 def uncited_title_problems(body: str, known: Sequence[str]) -> list[Problem]:
@@ -512,7 +583,7 @@ def uncited_title_problems(body: str, known: Sequence[str]) -> list[Problem]:
 
 def internal_name_problems(raw: str) -> list[Problem]:
     """A tool or field name written as such: "openalex_trabajos", "search_works", or a field
-    in quotes ("según 'afinidad'")."""
+    in quotes ("según 'valor'")."""
     names = [t for t in TOKEN.findall(raw) if t.lower() in INTERNAL_NAMES]
     names += [w for w in QUOTED_WORD.findall(raw) if w.lower() in dictionary.FIELDS]
     return [Problem("forma", names[0])] if names else []

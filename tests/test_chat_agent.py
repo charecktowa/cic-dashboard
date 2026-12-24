@@ -136,7 +136,7 @@ def test_a_ranking_question_is_answered_cited_and_noted(roster: list[str], tmp_p
     (first,) = turn.sources
     assert first.n == 1
     assert first.person == top["nombre"]
-    assert turn.notes == (responses.ranking_note(openalex=False),)
+    assert turn.notes == (responses.ranking_note({"el catálogo del CIC"}),)
     (row,) = recorded(tmp_path)
     assert row["outcome"] == "answered"
     assert row["tools"] == [{"name": "rank_people", "arguments": {"metric": "publicaciones"}}]

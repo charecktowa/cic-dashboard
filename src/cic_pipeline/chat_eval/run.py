@@ -76,6 +76,7 @@ class Result:
     # The text the models wrote and the visitor would read; "" for a fixed text.
     shown: str
     preface: str | None
+    notes: list[str]
     tools: list[str]
     # The rules that rejected a text, with their details, and the rejected text.
     problems: list[str]
@@ -259,6 +260,7 @@ class Evaluation:
             reason=turn.reason,
             shown="\n\n".join(p.text for p in turn.paragraphs),
             preface=turn.preface,
+            notes=list(turn.notes),
             tools=[call["name"] for call in record["tools"]],
             problems=[f"{p.rule}: {p.detail}" for p in service.problems],
             rejected=service.rejected,
@@ -272,8 +274,9 @@ class Evaluation:
     def read(self, result: Result) -> None:
         """The judge's flags, asking again once; an answer it could not read is kept as such,
         never as a clean one."""
-        # With the note a visitor reads first, so the judge knows why nobody was filtered.
-        answer = "\n\n".join(filter(None, [result.preface, result.shown]))
+        # With our own notes, which the visitor reads around it: why nobody was filtered, and
+        # what a search or a ranking counts.
+        answer = "\n\n".join(filter(None, [result.preface, result.shown, *result.notes]))
         for _attempt in range(JUDGE_ATTEMPTS):
             if not self.budget.allows():
                 result.judge_error = str(ChatLimit.BUDGET)

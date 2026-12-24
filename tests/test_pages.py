@@ -1722,6 +1722,14 @@ def markdown_text(app: AppTest) -> str:
 
 
 @pytest.mark.usefixtures("tables")
+def test_the_chat_is_offered_on_home_and_the_finder() -> None:
+    home = open_page("inicio")
+    assert "Pregúntale al CIC" in [button.label for button in home.button]
+    finder = open_page("encuentra")
+    assert "pregunta" in [link.proto.page for link in finder.get("page_link")]
+
+
+@pytest.mark.usefixtures("tables")
 def test_the_chat_page_offers_examples_and_the_notice() -> None:
     app = open_page("pregunta")
     assert not app.exception, app.exception

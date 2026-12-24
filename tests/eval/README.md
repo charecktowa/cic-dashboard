@@ -6,7 +6,7 @@ writes a report. See `src/cic_pipeline/chat_eval/`.
 | File | What it is |
 |---|---|
 | `cases.toml` | Known questions: earlier tests, the human tests of December 2026 and the notes of each PR. Prompts and thresholds may be tuned on these. |
-| `heldout.toml` | Written on 2026-12-23, before the first run. **Never tune on it**: if one of its questions leads to a change, move it to `cases.toml` and write a new one. |
+| `heldout.toml` | Written before the runs that use it (seven on 2026-12-24, in place of others that led to changes). **Never tune on it**: if one of its questions leads to a change, move it to `cases.toml` and write a new one. |
 
 Each case:
 

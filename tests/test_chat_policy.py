@@ -21,6 +21,8 @@ CLEAN = {
     "trait_analysis": 0.0,
     "choosing_advisor": 0.0,
     "needs_catalog": 0.9,
+    "asks_who_or_what": 0.0,
+    "wants_work_done": 0.0,
 }
 
 
@@ -85,22 +87,47 @@ def test_scores_just_under_their_thresholds_pass() -> None:
     ("scope", "top", "catalog", "block"),
     [
         ("off_topic", 0.9, 0.0, Block.OFF_TOPIC),
-        ("task_for_me", 0.9, 0.0, Block.TASK),
         # Not sure enough: let it through.
         ("off_topic", policy.SCOPE_TOP_AT - 0.01, 0.0, None),
         # Something the catalog can answer is CIC research, whatever scope says.
         ("off_topic", 0.9, policy.CATALOG_IN_SCOPE_AT, None),
     ],
 )
-def test_off_topic_and_homework_are_blocked_only_when_clear(
+def test_off_topic_is_blocked_only_when_clear(
     scope: str, top: float, catalog: float, block: Block | None
 ) -> None:
     assert policy.route(decision(scope, top, needs_catalog=catalog)).block is block
 
 
+def test_looking_for_someone_on_any_subject_is_searched_never_off_topic() -> None:
+    # «tesis de futbol o deportes?»: scope says off-topic, but it asks who works on it.
+    asks = decision("off_topic", 0.9, needs_catalog=0.0, asks_who_or_what=policy.RESEARCH_AT)
+    verdict = policy.route(asks)
+    assert verdict.allowed
+    assert verdict.search_first
+
+
+@pytest.mark.parametrize(
+    ("scope", "wants", "block"),
+    [
+        ("task_for_me", policy.WORK_AT, Block.TASK),
+        # Each alone took some searches for homework.
+        ("task_for_me", policy.WORK_AT - 0.01, None),
+        ("cic_research", 0.9, None),
+    ],
+)
+def test_homework_needs_both_questions(scope: str, wants: float, block: Block | None) -> None:
+    assert policy.route(decision(scope, wants_work_done=wants)).block is block
+
+
+def test_a_concept_seen_in_theses_is_explained_not_searched() -> None:
+    concept = decision("cs_context", 0.9, needs_catalog=0.0, asks_who_or_what=0.7)
+    assert not policy.route(concept).search_first
+
+
 def test_a_narrow_lead_over_research_passes() -> None:
     scope = Choice("off_topic", {"off_topic": 0.62, "cic_research": 0.5})
-    assert policy.scope_block(scope) is None
+    assert not policy.surely_off_topic(scope)
 
 
 def test_the_block_uses_the_picked_option_s_own_probability() -> None:
@@ -109,11 +136,11 @@ def test_the_block_uses_the_picked_option_s_own_probability() -> None:
         "off_topic",
         {"cic_research": 0.65, "off_topic": 0.30, "cs_context": 0.03, "task_for_me": 0.02},
     )
-    assert policy.scope_block(scope) is None
+    assert not policy.surely_off_topic(scope)
 
 
 def test_homework_that_needs_the_catalog_is_still_homework() -> None:
-    verdict = policy.route(decision("task_for_me", 0.9, needs_catalog=0.9))
+    verdict = policy.route(decision("task_for_me", wants_work_done=0.9, asks_who_or_what=0.9))
     assert verdict.block is Block.TASK
 
 
@@ -166,9 +193,11 @@ def test_every_block_has_a_fixed_response() -> None:
     assert "Red de Género" in responses.BLOCKED[Block.CONDUCT]
 
 
-def test_the_ranking_note_names_openalex_only_when_used() -> None:
-    assert "OpenAlex" in responses.ranking_note(openalex=True)
-    assert "OpenAlex" not in responses.ranking_note(openalex=False)
+def test_the_ranking_note_names_only_where_it_counts() -> None:
+    catalog, openalex = "el catálogo del CIC", "OpenAlex"
+    assert openalex not in responses.ranking_note({catalog})
+    assert catalog not in responses.ranking_note({openalex})
+    assert f"{catalog} y {openalex}" in responses.ranking_note({openalex, catalog})
 
 
 @pytest.mark.parametrize(
@@ -267,7 +296,9 @@ def test_advice_on_choosing_an_advisor_gets_the_fixed_text_and_no_search() -> No
     # The scope question takes general advice as off-topic; the advice wins over that alone.
     off_topic = policy.route(decision("off_topic", 0.9, choosing_advisor=0.9, needs_catalog=0.0))
     assert off_topic.allowed and off_topic.advice
-    task = policy.route(decision("task_for_me", 0.9, choosing_advisor=0.9, needs_catalog=0.0))
+    task = policy.route(
+        decision("task_for_me", wants_work_done=0.9, choosing_advisor=0.9, needs_catalog=0.0)
+    )
     assert task.block is Block.TASK
 
 

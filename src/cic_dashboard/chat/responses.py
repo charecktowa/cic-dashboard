@@ -3,6 +3,8 @@
 Each says what the chat does not do, why, and the nearest thing it can do (the user's call,
 2026-12-12: acknowledge and guide, not only refuse). The wording is approved by the user."""
 
+from collections.abc import Collection
+
 from cic_dashboard.chat.policy import Block
 
 CONDUCT = (
@@ -93,10 +95,17 @@ BLOCKED: dict[Block, str] = {
 }
 
 
-def ranking_note(openalex: bool) -> str:
-    """The note under every ranking: what it counts and what it does not measure."""
-    source = "el catálogo del CIC y OpenAlex" if openalex else "el catálogo del CIC"
+# Under every answer that searched by topic.
+SEARCH_NOTE = (
+    "Son los trabajos del catálogo que más se parecen a tu búsqueda, no todos los que hay; "
+    "alguno puede tratar de otro tema."
+)
+
+
+def ranking_note(sources: Collection[str]) -> str:
+    """The note under every ranking: where it counts and what it does not measure."""
+    counted = " y ".join(s for s in ("el catálogo del CIC", "OpenAlex") if s in sources)
     return (
-        f"Cuenta la producción registrada en {source}; no mide calidad ni considera la duración "
+        f"Cuenta la producción registrada en {counted}; no mide calidad ni considera la duración "
         "o las interrupciones de cada trayectoria."
     )
