@@ -263,6 +263,31 @@ def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
         assert titles[0] >= max(row[f"titulos_periodo_{key}"] for row in payload["crecen"])
 
 
+def test_the_most_frequent_terms_need_no_minimum(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A new term with few titles in all can still be the most used of its period.
+    terms = pl.DataFrame({"term": ["new", "old"], "recent": [7, 1], "before": [0, 9]})
+    counted = terms.with_columns(change=pl.Series([1.0, -1.0]))
+
+    def rising(years: int, least: int, *, year: int) -> pl.DataFrame:
+        return counted.filter(pl.col("recent") + pl.col("before") >= least)
+
+    monkeypatch.setattr(tools, "rising_terms", rising)
+    payload = run(chat, "topic_trends")
+    assert payload["mas_frecuentes_reciente"][0]["termino"] == "new"
+    assert payload["crecen"] == []
+
+
+def test_a_lab_thesis_with_nobody_in_the_catalog_is_listed(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alone = tools.thesis_works(None).head(1).with_columns(personas=pl.col("personas").list.head(0))
+    monkeypatch.setattr(tools, "work_rows", lambda kind, person, lab: alone)
+    (work,) = run(chat, "list_works", kind="tesis", lab="robótica")["trabajos"]
+    assert "personas" not in work
+
+
 def test_a_lab_is_not_its_own_collaborator(chat: ChatTools) -> None:
     payload = run(chat, "collaborations", lab="ciberseguridad")
     others = {row["laboratorio"] for row in payload["laboratorios_vinculados"]}

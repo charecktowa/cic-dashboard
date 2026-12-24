@@ -548,12 +548,14 @@ def notes(run: ToolRun) -> tuple[str, ...]:
         found.append(responses.SEARCH_NOTE)
     if "rank_people" in run.used:
         metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
-        found.append(
-            responses.ranking_note(
-                {
-                    "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC"
-                    for m in metrics
-                }
+        # None when the tool asked which lab was meant instead of ranking.
+        if metrics:
+            found.append(
+                responses.ranking_note(
+                    {
+                        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC"
+                        for m in metrics
+                    }
+                )
             )
-        )
     return tuple(found)

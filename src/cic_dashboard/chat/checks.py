@@ -125,13 +125,22 @@ TRAITS_TEXT = (
 )
 TRAITS = frozenset(TRAITS_TEXT.split())
 # Right before a trait word (or its article), these make it what a work is about, not what
-# someone is: "violencia contra las mujeres", "traducción de lenguas indígenas", "en español".
-TOPIC_WORDS_TEXT = "contra sobre hacia en lengua lenguas idioma idiomas violencia sesgo sesgos"
+# someone is: "violencia contra las mujeres", "traducción de lenguas indígenas".
+TOPIC_WORDS_TEXT = "contra sobre hacia lengua lenguas idioma idiomas violencia sesgo sesgos"
 TOPIC_WORDS = frozenset(TOPIC_WORDS_TEXT.split())
+# "En español" is what a work is written in; "en una edad avanzada" is still said of someone.
+LANGUAGES = frozenset(["espanol", "ruso", "frances", "aleman", "chino"])
+# "Una tesis y una publicación, ambas del laboratorio": said of works, not of people.
+FEMININE_WORKS_TEXT = "tesis publicacion publicaciones metrica metricas revista revistas obras"
+FEMININE_WORKS = frozenset(FEMININE_WORKS_TEXT.split())
 ARTICLES = frozenset(["el", "la", "los", "las", "un", "una", "de", "del", "a"])
 # With only such words up to the trait, these say that someone has it: "tiene una
 # discapacidad", "habla una lengua indígena"; not "tiene la tesis sobre discapacidad".
-HAVING = frozenset(["tiene", "tenia", "tuvo", "padece", "sufre", "presenta", "vive", "habla"])
+HAVING_TEXT = (
+    "tiene tienen tenia tenian tuvo tuvieron padece padecen sufre sufren presenta presentan "
+    "vive viven habla hablan"
+)
+HAVING = frozenset(HAVING_TEXT.split())
 FILLERS_TEXT = "alguna algun algunas algunos cierta cierto su con lengua lenguas idioma idiomas"
 FILLERS = ARTICLES | frozenset(FILLERS_TEXT.split())
 # Right before one, these make it someone's: "persona extranjera", "de origen ruso".
@@ -294,7 +303,9 @@ def with_catalog_labs(body: str, labs: Mapping[str, str | None]) -> str:
             return match["name"]
         return f"{match['name']}, del laboratorio {lab}{match['comma']}"
 
-    return mention.sub(corrected, body)
+    # A title is quoted as it is, whatever lab it names.
+    parts = re.split(r"(«[^»]*»)", body)
+    return "".join(p if p.startswith("«") else mention.sub(corrected, p) for p in parts)
 
 
 def length_problems(words: int, most: int) -> list[Problem]:
@@ -512,7 +523,15 @@ def gender_problems(
     problems += [
         Problem("genero", word)
         for i, word in enumerate(words)
-        if word == "ambas" and (i - 1 in name_ends or words[i + 1 : i + 2] == ["del"])
+        if word == "ambas"
+        and (
+            i - 1 in name_ends
+            or (
+                words[i + 1 : i + 2] == ["del"]
+                and not FEMININE_WORKS
+                & set(words[max((end for end in name_ends if end < i), default=-1) + 1 : i])
+            )
+        )
     ]
     for i, word in enumerate(words):
         following = words[i + 1] if i + 1 < len(words) else ""
@@ -580,7 +599,7 @@ def researched(
     named = {k for first, last in spots for k in range(first, last + 1)}
     if before in named or i + 1 in named or previous in PERSON_WORDS:
         return False
-    if previous in TOPIC_WORDS:
+    if previous in TOPIC_WORDS or (words[i] in LANGUAGES and words[max(i - 1, 0)] == "en"):
         return True
     return words[i] in evidence and not COPULA & set(words[max(i - NEAR, 0) : i])
 

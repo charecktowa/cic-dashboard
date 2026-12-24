@@ -617,9 +617,11 @@ class ChatTools:
         ]
         if where is not None:
             for work in shown:
-                work["personas"] = [
-                    {**one, "laboratorio": homes.get(one["nombre"])} for one in work["personas"]
-                ]
+                # A thesis of the lab may have nobody in the catalog: no "personas".
+                if "personas" in work:
+                    work["personas"] = [
+                        {**one, "laboratorio": homes.get(one["nombre"])} for one in work["personas"]
+                    ]
         if kind == "openalex":
             # Only the 25 most cited per person are stored: called a total, it was told as all
             # of someone's works («tiene 25 trabajos en OpenAlex», with 459).
@@ -685,7 +687,9 @@ class ChatTools:
 
     def topic_trends(self, years: int = DEFAULT_TREND_YEARS) -> Payload:
         year = current_year()
-        trends = rising_terms(years, TREND_MIN_TITLES, year=year)
+        every = rising_terms(years, 1, year=year)
+        # Few titles say nothing of a trend; the most frequent need no such floor.
+        trends = every.filter(pl.col("recent") + pl.col("before") >= TREND_MIN_TITLES)
 
         def rows(frame: pl.DataFrame) -> list[Payload]:
             return [
@@ -709,10 +713,10 @@ class ChatTools:
             "bajan": rows(trends.filter(pl.col("change") < 0).sort(["change", "term"])),
             # Without these, "what was studied most ten years ago?" got the terms that fell.
             "mas_frecuentes_reciente": rows(
-                trends.sort(["recent", "term"], descending=[True, False])
+                every.sort(["recent", "term"], descending=[True, False])
             ),
             "mas_frecuentes_anterior": rows(
-                trends.sort(["before", "term"], descending=[True, False])
+                every.sort(["before", "term"], descending=[True, False])
             ),
         }
 

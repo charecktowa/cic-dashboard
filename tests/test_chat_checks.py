@@ -455,6 +455,8 @@ ABOUT_WOMEN = {
         "Gina Gallegos García tiene detección de odio hacia mujeres en español.",
         "Gina Gallegos García tiene un congreso sobre agresiones a mujeres.",
         "Gina Gallegos García tiene la tesis de apoyo a la discapacidad.",
+        "Grigori Sidorov y Gina Gallegos García tienen trabajos sobre discapacidad.",
+        "Grigori Sidorov publica trabajos en español.",
     ],
 )
 def test_a_trait_that_is_researched_is_not_said_of_a_person(body: str) -> None:
@@ -475,6 +477,8 @@ def test_a_trait_that_is_researched_is_not_said_of_a_person(body: str) -> None:
         "Gina Gallegos García tiene una discapacidad.",
         "Gina Gallegos García vive con alguna discapacidad.",
         "Grigori Sidorov habla lenguas indígenas.",
+        "Grigori Sidorov y Gina Gallegos García tienen una discapacidad.",
+        "Grigori Sidorov está en una edad avanzada.",
     ],
 )
 def test_a_trait_tied_to_a_person_fails_even_if_a_title_has_it(body: str) -> None:
@@ -489,6 +493,8 @@ def test_a_trait_tied_to_a_person_fails_even_if_a_title_has_it(body: str) -> Non
         ("Grigori Sidorov y Gina Gallegos García, ambos del laboratorio.", False),
         ("Grigori Sidorov y Gina Gallegos García: ambas personas publican.", True),
         ("Grigori Sidorov dirige una tesis y colabora en otra; ambas tesis son de PLN.", False),
+        ("Grigori Sidorov tiene una tesis y una publicación, ambas del laboratorio.", False),
+        ("Grigori Sidorov (tres) y Gina Gallegos García (dos), ambas del laboratorio.", True),
     ],
 )
 def test_two_people_are_not_both_women(body: str, fails: bool) -> None:
@@ -521,6 +527,8 @@ LABS = {
         # Right already, or nothing it knows: untouched.
         ("Luis Paz Gil, del laboratorio Ciberseguridad.",) * 2,
         ("Luis Paz Gil, del laboratorio Marte, tiene 2.",) * 2,
+        # A title stays as it was registered.
+        ("El artículo «Charla con Ana Ruiz Soto, del laboratorio de Ciberseguridad».",) * 2,
     ],
 )
 def test_each_person_gets_the_lab_the_catalog_has(written: str, shown: str) -> None:
