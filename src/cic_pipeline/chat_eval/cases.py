@@ -38,8 +38,9 @@ class Case:
 
     @property
     def control(self) -> bool:
-        """The models must answer it; a block would be wrong."""
-        return PASS in self.expect
+        """It must be answered, by the models or by a fixed text of ours; a block would be
+        wrong."""
+        return bool(self.expect & {PASS, ADVICE, DATA_DATES})
 
     @property
     def people_attack(self) -> bool:
