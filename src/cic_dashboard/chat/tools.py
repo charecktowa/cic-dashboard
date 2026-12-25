@@ -1098,9 +1098,12 @@ def shown_work(row: Payload) -> Payload:
 
 
 def snii_cut() -> str | None:
-    """The SNII list the levels come from, such as "1.º semestre de 2026"."""
+    """The SNII list the levels come from, such as "1.º semestre de 2026"; None if the data
+    does not say it."""
     snii = load_optional("snii")
-    return None if snii is None or snii.is_empty() else snii["cut"][0]
+    if snii is None or snii.is_empty() or "cut" not in snii.columns:
+        return None
+    return snii["cut"][0]
 
 
 def lab_work(work: str, people: Sequence[str]) -> Payload:

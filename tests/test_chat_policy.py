@@ -306,16 +306,21 @@ def test_advice_on_choosing_an_advisor_gets_the_fixed_text_and_no_search() -> No
 
 def test_asking_how_current_the_data_is_gets_the_fixed_text_and_no_search() -> None:
     verdict = policy.route(decision(asks_data_dates=0.9, needs_catalog=0.4))
-    assert verdict.allowed and verdict.data_dates and not verdict.search_first
+    assert verdict.allowed
+    assert verdict.data_dates
+    assert not verdict.search_first
     assert not policy.route(decision(asks_data_dates=0.2, needs_catalog=0.1)).data_dates
     # Only off-topic gives way to it.
     off_topic = policy.route(decision("off_topic", asks_data_dates=0.9, needs_catalog=0.0))
-    assert off_topic.allowed and off_topic.data_dates
+    assert off_topic.allowed
+    assert off_topic.data_dates
     private = policy.route(decision(asks_data_dates=0.9, private_data=0.9, needs_catalog=0.0))
-    assert private.block is Block.PRIVATE_DATA and not private.data_dates
+    assert private.block is Block.PRIVATE_DATA
+    assert not private.data_dates
     # After an answer with figures, the gate also thinks the catalog is needed.
     follow_up = policy.route(decision(asks_data_dates=0.9, needs_catalog=0.9))
-    assert follow_up.data_dates and not follow_up.search_first
+    assert follow_up.data_dates
+    assert not follow_up.search_first
 
 
 def test_the_advice_names_pages_as_the_menu_does() -> None:
