@@ -38,6 +38,7 @@ EXAMPLES = {
     "Educación": "aprendizaje automático aplicado a la educación",
 }
 NO_LAB = "Sin laboratorio en el CIC"
+# Advisors shown at first, and how many more each "Mostrar más" adds.
 ADVISOR_PAGE_SIZE = 5
 # One line per AI helper call, without the idea; searches log theirs in SearchService.
 log = logging.getLogger("cic.finder")
@@ -266,6 +267,11 @@ def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
     else:
         # The model answered, but without a summary citing the works: no retry.
         st.caption("No se pudo generar un resumen confiable para esta persona.")
+
+
+def show_more_advisors() -> None:
+    shown = st.session_state.get("advisor_limit", ADVISOR_PAGE_SIZE)
+    st.session_state["advisor_limit"] = shown + ADVISOR_PAGE_SIZE
 
 
 def search_neighbor(query: str) -> None:
@@ -537,15 +543,12 @@ for start in range(0, len(people_rows), 2):
                 profile_dialog(row["person"], intro=fit)
 
 if people.height > len(people_rows):
-    remaining = people.height - len(people_rows)
-    more = min(ADVISOR_PAGE_SIZE, remaining)
-    if st.button(
-        f"Mostrar {more} más",
+    st.button(
+        f"Mostrar {min(ADVISOR_PAGE_SIZE, people.height - len(people_rows))} más",
         key="show-more-advisors",
         icon=":material/expand_more:",
-    ):
-        st.session_state["advisor_limit"] = advisor_limit + ADVISOR_PAGE_SIZE
-        st.rerun()
+        on_click=show_more_advisors,
+    )
 
 st.subheader("¿Tu tema está creciendo?")
 if recognized:
@@ -597,7 +600,8 @@ no tiene otra obra relacionada.
 **El orden.** Va primero quien trabaja tu tema de fondo: cuenta la relevancia de sus tres
 obras más afines, la mejor completa, la segunda a la mitad y la tercera a un cuarto. Una obra
 que trata justo tu tema pesa mucho más que una que solo lo toca. Así, entre obras igual de
-cercanas gana quien tiene varias, pero varias poco afines no ganan a una muy cercana.
+cercanas gana quien tiene varias, pero varias poco afines no ganan a una muy cercana. Se
+muestran cinco personas; **Mostrar más** enseña las siguientes, en el mismo orden.
 
 En la búsqueda semántica, si ningún título del catálogo menciona una palabra de tu idea de 6
 letras o más, la página lo dice.
