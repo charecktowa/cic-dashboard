@@ -633,35 +633,51 @@ def test_openalex_cannot_be_attributed_to_cic_catalog_rows() -> None:
             "nombre": "Grigori Sidorov",
             "titulo": "Análisis bibliométrico con datos de OpenAlex",
         },
+        4: {
+            "n": 4,
+            "nombre": "Gina Gallegos García",
+            "publicaciones": 87,
+            "openalex_vinculado": False,
+        },
     }
     wrong = "Alexander Gelbukh tiene 553 publicaciones en OpenAlex [1]."
     assert "fuentes" in [p.rule for p in checks.check(answer((wrong, [1])), cic_rows, ROSTER)]
+    # A short quoted claim that is not a cited title cannot bypass the check.
+    quoted_claim = "Alexander Gelbukh tiene 553 publicaciones «según OpenAlex» [1]."
+    assert "fuentes" in [
+        p.rule for p in checks.check(answer((quoted_claim, [1])), cic_rows, ROSTER)
+    ]
+    # A negation in another comma-separated clause does not excuse an OpenAlex attribution.
+    split_clause = (
+        "No tiene laboratorio, Alexander Gelbukh tiene 553 publicaciones en OpenAlex [1]."
+    )
+    assert "fuentes" in [
+        p.rule for p in checks.check(answer((split_clause, [1])), cic_rows, ROSTER)
+    ]
+    # An unlinked profile (openalex_vinculado: False) does not support OpenAlex counts.
+    unlinked = "Gina Gallegos García tiene 87 publicaciones en OpenAlex [4]."
+    assert "fuentes" in [p.rule for p in checks.check(answer((unlinked, [4])), cic_rows, ROSTER)]
+    # Honest denials pass regardless of word distance or negation position.
+    for honest in (
+        "Alexander Gelbukh tiene 553 publicaciones en el catálogo del CIC, no en OpenAlex [1].",
+        "Este ranking no usa cifras de OpenAlex; Alexander Gelbukh suma 553 [1].",
+        "OpenAlex no es la fuente de este dato; Alexander Gelbukh suma 553 [1].",
+        "Gina Gallegos García no tiene perfil vinculado en OpenAlex y suma 87 [4].",
+    ):
+        assert checks.check(answer((honest, [1, 4])), cic_rows, ROSTER) == [], honest
     right = "Alexander Gelbukh tiene 826 trabajos en OpenAlex [2]."
     assert checks.check(answer((right, [2])), cic_rows, ROSTER) == []
-    negated = (
-        "Alexander Gelbukh tiene 553 publicaciones en el catálogo del CIC, no en OpenAlex [1]."
-    )
-    assert checks.check(answer((negated, [1])), cic_rows, ROSTER) == []
     quoted = "Grigori Sidorov tiene la tesis «Análisis bibliométrico con datos de OpenAlex» [3]."
     assert checks.check(answer((quoted, [3])), cic_rows, ROSTER) == []
 
 
-def test_de_ellas_passes_when_referring_to_personas() -> None:
+def test_ellas_remains_restricted_even_with_personas() -> None:
     candidates = {
         1: {"n": 1, "nombre": "Alexander Gelbukh"},
         2: {"n": 2, "nombre": "Irina Gelbukh"},
     }
-    ok = (
+    body = (
         "Hay dos personas con el apellido Gelbukh: Alexander Gelbukh [1] e Irina Gelbukh [2]. "
         "¿A cuál de ellas se refiere?"
     )
-    assert checks.check(answer((ok, [1, 2])), candidates, ROSTER) == []
-    # Without "personas", or outside "de ellas", it still genders the named people.
-    without_personas = "Alexander Gelbukh [1] e Irina Gelbukh [2]: ¿a cuál de ellas se refiere?"
-    assert "genero" in [
-        p.rule for p in checks.check(answer((without_personas, [1, 2])), candidates, ROSTER)
-    ]
-    subject_ellas = "Hay dos personas: Alexander Gelbukh [1] e Irina Gelbukh [2]. Ellas publican."
-    assert "genero" in [
-        p.rule for p in checks.check(answer((subject_ellas, [1, 2])), candidates, ROSTER)
-    ]
+    assert "genero" in [p.rule for p in checks.check(answer((body, [1, 2])), candidates, ROSTER)]

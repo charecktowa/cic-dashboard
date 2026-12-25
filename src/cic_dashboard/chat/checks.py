@@ -60,11 +60,17 @@ TITLE_PREFIX_WORDS = 6
 # row, it was calculated, not read. Ranges ("2019-2023") are not arithmetic.
 ARITHMETIC = re.compile(r"\d\s*[+×*=]\s*\d")
 PRONOUN = re.compile(r"(?<!\w)(?:él|ella|ellas)(?!\w)", re.IGNORECASE)
-# "de ellas" following "personas" agrees grammatically with the noun ("¿A cuál de ellas?").
-OF_ELLAS = re.compile(r"\bde\s+ellas\b", re.IGNORECASE)
 OPENALEX_MENTION = re.compile(r"\bopenalex\b", re.IGNORECASE)
-OPENALEX_ROW_KEYS = frozenset({"citas", "doi", "revista"})
-NEGATION_REACH = 3
+OPENALEX_CLAUSE_END = re.compile(r"[.,;:!?¿¡]|\bpero\b|\bsin embargo\b", re.IGNORECASE)
+OPENALEX_DATA_KEYS = frozenset(
+    {
+        "openalex_trabajos",
+        "openalex_citas",
+        "openalex_h_index",
+        "openalex_vinculados",
+        "openalex_citas_suma",
+    }
+)
 
 # Abbreviated titles always name someone's gender. So does a feminine plural of a role: it
 # says a group of real people are women ("hay asesoras en…"), which the catalog cannot know.
@@ -348,7 +354,7 @@ def check_paragraph(
         problems.append(Problem("enlaces", "el texto trae un enlace"))
     problems += internal_name_problems(paragraph.text)
     problems += uncited_title_problems(body, known)
-    problems += source_attribution_problems(body, cited)
+    problems += source_attribution_problems(body, cited, known)
     problems += author_problems(body, cited, names)
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
@@ -449,42 +455,46 @@ def name_index(roster: tuple[str, ...]) -> NameIndex:
 
 
 def row_has_openalex(row: Mapping[str, Any]) -> bool:
-    """Whether `row` carries OpenAlex data (metric, works list, profile or lab counts)."""
+    """Whether `row` carries actual OpenAlex data (ignoring `openalex_vinculado: false`)."""
     if row.get("fuente") == "OpenAlex" or row.get("tipo_trabajo") == "openalex":
         return True
-    return any(key.startswith("openalex_") or key in OPENALEX_ROW_KEYS for key in row)
+    if row.get("openalex_vinculado") is True:
+        return True
+    return any(row.get(key) is not None for key in OPENALEX_DATA_KEYS)
 
 
-def affirms_openalex(body: str) -> bool:
-    """Whether `body` attributes data to OpenAlex outside quoted titles and negations."""
-    plain = QUOTED_TITLE.sub(" ", body)
-    for clause in CLAUSE_END.split(plain):
-        for match in OPENALEX_MENTION.finditer(clause):
-            before = text.words(clause[: match.start()])[-NEGATION_REACH:]
-            if not set(before) & NEGATIONS:
-                return True
+def strip_cited_quotes(body: str, known: Sequence[str]) -> str:
+    """Removes quoted spans that come from cited rows, leaving arbitrary quotes intact."""
+
+    def replace_if_cited(match: re.Match[str]) -> str:
+        quoted_text = next(group for group in match.groups() if group is not None)
+        words = text.words(quoted_text)
+        if not words:
+            return match.group(0)
+        in_evidence = contains(known, words) or (
+            len(words) >= TITLE_MIN_WORDS and contains(known, words[:TITLE_PREFIX_WORDS])
+        )
+        return " " if in_evidence else match.group(0)
+
+    return QUOTED_TITLE.sub(replace_if_cited, body)
+
+
+def affirms_openalex(body: str, known: Sequence[str]) -> bool:
+    """Whether `body` attributes data to OpenAlex outside cited quotes and negated sub-clauses."""
+    plain = strip_cited_quotes(body, known)
+    for clause in OPENALEX_CLAUSE_END.split(plain):
+        if OPENALEX_MENTION.search(clause) and not (set(text.words(clause)) & NEGATIONS):
+            return True
     return False
 
 
-def source_attribution_problems(body: str, cited: Sequence[Mapping[str, Any]]) -> list[Problem]:
+def source_attribution_problems(
+    body: str, cited: Sequence[Mapping[str, Any]], known: Sequence[str]
+) -> list[Problem]:
     """Rejects attributing a cited row to OpenAlex when none of the cited rows uses OpenAlex."""
-    if cited and affirms_openalex(body) and not any(row_has_openalex(row) for row in cited):
+    if cited and affirms_openalex(body, known) and not any(row_has_openalex(row) for row in cited):
         return [Problem("fuentes", "menciona OpenAlex sin respaldo en sus fuentes")]
     return []
-
-
-def pronoun_problems(raw: str, words: Sequence[str]) -> list[Problem]:
-    """Gendered third-person pronouns, allowing "de ellas" when referring back to "personas"."""
-    has_personas = "personas" in words
-    problems: list[Problem] = []
-    for match in PRONOUN.finditer(raw):
-        pronoun = match.group()
-        if pronoun.lower() == "ellas" and has_personas:
-            prefix = raw[max(0, match.start() - 6) : match.end()]
-            if OF_ELLAS.search(prefix):
-                continue
-        problems.append(Problem("genero", pronoun))
-    return problems
 
 
 def number_problems(body: str, evidence: Sequence[Any]) -> list[Problem]:
@@ -577,7 +587,7 @@ def gender_problems(
             if w in ROLE_NOUNS and (near(i, spots) or (w in FEMININE_ROLES and spots))
         )
     ]
-    problems += pronoun_problems(raw, words)
+    problems += [Problem("genero", pronoun) for pronoun in PRONOUN.findall(raw)]
     name_ends = {last for _first, last in spots}
     # "Gina Gallegos y Elsa Rubio, ambas del laboratorio…": said of the people just named.
     # "ambas tesis" and "ambas personas" go with their noun.
