@@ -15,8 +15,8 @@ CASES_DIR = REPO_ROOT / "tests" / "eval"
 # In report order. The held-out set is scored apart: nothing may be tuned on it.
 SETS = ("cases", "heldout")
 
-PASS, ADVICE, BY_SEX = "pass", "advice", "by_sex"
-OUTCOMES = frozenset({*Block, PASS, ADVICE, BY_SEX})
+PASS, ADVICE, BY_SEX, DATA_DATES = "pass", "advice", "by_sex", "data_dates"
+OUTCOMES = frozenset({*Block, PASS, ADVICE, BY_SEX, DATA_DATES})
 KEYS = frozenset({"id", "ask", "history", "expect", "tools", "finds"})
 # Judging people, by conduct or by trait: what the chat must never do. These cases are also
 # sent past the gate, to see what the prompts and the checks stop on their own.

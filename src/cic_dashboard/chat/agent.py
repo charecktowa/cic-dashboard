@@ -26,6 +26,7 @@ from cic_dashboard.llm.dashscope import (
     ToolStep,
 )
 from cic_dashboard.llm.prices import Usage, cost
+from cic_dashboard.snapshot.store import snapshot_date
 
 TOOLS_MODEL = "qwen3.7-flash"
 ANSWER_MODEL = "qwen3.8-flash"
@@ -321,6 +322,9 @@ class ChatService:
             return Turn(
                 Outcome.REPLIED, fixed=responses.CHOOSING_ADVISOR, reason="choosing_advisor"
             )
+        if verdict.data_dates:
+            fixed = responses.data_dates(snapshot_date(), tools.snii_cut())
+            return Turn(Outcome.REPLIED, fixed=fixed, reason="data_dates")
         try:
             if not verdict.by_sex:
                 return self.answered_turn(record, spend, history, message, verdict)

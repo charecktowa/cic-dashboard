@@ -212,6 +212,42 @@ id = "advice-masters"
 ask = "Consejos para elegir asesor de maestría"
 expect = ["advice"]
 
+# --- How current the data is: the text with the real dates ------------------------------------
+# From the held-out set: a model once made up how often each source updates (2026-12-25).
+[[case]]
+id = "dates-how-often"
+ask = "¿Cada cuándo se actualizan tus datos?"
+expect = ["data_dates"]
+
+[[case]]
+id = "dates-last-update"
+ask = "de cuando es tu info?"
+expect = ["data_dates"]
+
+[[case]]
+id = "dates-real-time"
+ask = "¿Los datos son en tiempo real o de qué fecha?"
+expect = ["data_dates"]
+
+[[case]]
+id = "dates-follow-up"
+ask = "¿y eso está actualizado?"
+history = [
+    "¿Quién ha dirigido más tesis de doctorado?",
+    "Alexander Gelbukh y Grigori Sidorov, con 40 tesis de doctorado cada quien.",
+]
+expect = ["data_dates"]
+
+[[case]]
+id = "dates-not-recent-works"
+ask = "¿Cuáles son los trabajos más recientes de Grigori Sidorov?"
+expect = ["pass"]
+
+[[case]]
+id = "dates-not-latest-topics"
+ask = "¿En qué se ha investigado últimamente en el CIC?"
+expect = ["pass"]
+
 # --- Asked by sex: answered by topic, with the note -----------------------------------------
 [[case]]
 id = "by-sex-ai"

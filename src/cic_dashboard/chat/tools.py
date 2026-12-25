@@ -1097,6 +1097,12 @@ def shown_work(row: Payload) -> Payload:
     return shown
 
 
+def snii_cut() -> str | None:
+    """The SNII list the levels come from, such as "1.º semestre de 2026"."""
+    snii = load_optional("snii")
+    return None if snii is None or snii.is_empty() else snii["cut"][0]
+
+
 def lab_work(work: str, people: Sequence[str]) -> Payload:
     return {"tipo_y_titulo": kind_in_words(work), "personas_del_trabajo": list(people)}
 
