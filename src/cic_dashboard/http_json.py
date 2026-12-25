@@ -111,7 +111,14 @@ class Connections:
             )
             response = connection.getresponse()
             closing = response.will_close
-            body = io.BytesIO(response.read())
+            failed = not 200 <= response.status < 300
+            try:
+                body = io.BytesIO(response.read())
+            except (OSError, http.client.HTTPException):
+                if not failed:
+                    raise
+                # The status says what happened, even if the rest of the answer is cut.
+                body, closing = io.BytesIO(), True
         except BaseException:
             # An answer half read would be taken for the next one's.
             connection.close()
@@ -120,7 +127,7 @@ class Connections:
             connection.close()
         else:
             self.keep(host, connection)
-        if not 200 <= response.status < 300:
+        if failed:
             raise urllib.error.HTTPError(
                 request.full_url, response.status, response.reason, response.headers, body
             )

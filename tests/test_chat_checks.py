@@ -570,6 +570,11 @@ SEARCH_ROWS: dict[int, dict[str, Any]] = {
         "trabajo_mas_cercano": "Tesis · Prototype Robotic Arm Assisted by Vision for Welding",
         "otros_trabajos": [],
     },
+    5: {
+        "n": 5,
+        "titulo": ARM,
+        "personas": [{"nombre": "Grigori Sidorov", "rol": "en el comité"}],
+    },
 }
 
 
@@ -594,6 +599,9 @@ SEARCH_ROWS: dict[int, dict[str, Any]] = {
         # Row 3 has the title and does not say whose it is; row 2 does.
         (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 2, 3], ["autoria"]),
         (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 3], []),
+        # A listed thesis also names its committee.
+        (f"Grigori Sidorov está en el comité de «{ARM}».", [2, 5], []),
+        (f"Alexander Gelbukh está en el comité de «{ARM}».", [2, 4, 5], ["autoria"]),
         # Two works that start alike: the whole title says which one.
         (f"Alexander Gelbukh tiene «{ARM}».", [2, 4], ["autoria"]),
         ("Alexander Gelbukh tiene «Prototype Robotic Arm Assisted by Vision…».", [2, 4], []),

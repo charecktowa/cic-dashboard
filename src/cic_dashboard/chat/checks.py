@@ -650,8 +650,9 @@ def people_of(title: Sequence[str], cited: Sequence[Mapping[str, Any]]) -> list[
     """The names of who did the work with that title, as words_of() gives them; none if the
     cited rows do not say it.
 
-    A lab's works name everyone who took part. A person's row only says it is theirs: with
-    another row that has the title and not its people, someone else may have done it too.
+    A lab's works name who did them, and a listed work everyone on it. A person's row only
+    says it is theirs: with another row that has the title and not its people, someone else
+    may have done it too.
     """
     if len(title) < TITLE_MIN_WORDS:
         return []
@@ -669,7 +670,10 @@ def people_of(title: Sequence[str], cited: Sequence[Mapping[str, Any]]) -> list[
         for work in works:
             if isinstance(work, Mapping) and contains(words_of(leaves(work)), title):
                 everyone += work["personas_del_trabajo"]
-        if not any(works):
+        if row.get("personas"):
+            # A thesis, article or project from list_works, with its committee if it has one.
+            everyone += [person["nombre"] for person in row["personas"]]
+        elif not any(works):
             unknown = True
         elif "nombre" in row:
             owners.append(row["nombre"])

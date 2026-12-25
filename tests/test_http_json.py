@@ -24,22 +24,29 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         answer = b'{"code": "Throttling"}' if self.path == "/busy" else b'{"ok": true}'
-        self.send_response(429 if self.path == "/busy" else 200)
-        self.send_header("Content-Length", str(len(answer)))
+        cut = self.path in {"/cut", "/cut-error"}
+        status = {"/busy": 429, "/cut-error": 401}.get(self.path, 200)
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(answer) + (50 if cut else 0)))
         if self.path == "/last":
             self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(answer)
         # Closed without a word, as a server does with a connection idle for too long.
-        self.close_connection = self.path in {"/last", "/drops"}
+        self.close_connection = cut or self.path in {"/last", "/drops"}
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
 
+class Server(ThreadingHTTPServer):
+    # With the default of 5 waiting, macOS resets some of the connections opened at once.
+    request_queue_size = 128
+
+
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
-    running: Any = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    running: Any = Server(("127.0.0.1", 0), Handler)
     running.seen, running.release, running.now = [], threading.Event(), 0.0
     monkeypatch.setattr(
         http_json,
@@ -84,6 +91,19 @@ def test_an_error_answer_keeps_its_code_and_the_connection(server: Any) -> None:
     )
     post(server)
     assert connections_used(server) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "transient"), [("/cut-error", 401, False), ("/cut", None, True)]
+)
+def test_a_cut_answer_keeps_its_status_only_if_it_is_an_error(
+    server: Any, path: str, status: int | None, transient: bool
+) -> None:
+    with pytest.raises(HttpError) as error:
+        post(server, path)
+    assert (error.value.status, error.value.transient) == (status, transient)
+    assert post(server) == {"ok": True}
+    assert connections_used(server) == 2
 
 
 @pytest.mark.parametrize("path", ["/drops", "/last"])
