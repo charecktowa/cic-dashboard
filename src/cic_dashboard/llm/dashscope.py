@@ -43,6 +43,8 @@ QUESTION_TYPES = ("choice", "noul")
 # The chat's answers: structured JSON of a few paragraphs; tool choice: a few short calls.
 STRUCTURED_MAX_TOKENS = 700
 TOOLS_MAX_TOKENS = 400
+# Deterministic tool selection: avoids drifting tool names or arguments across runs.
+TOOLS_TEMPERATURE = 0.0
 # What chat_tools lets the model do: answer in text, or call at least one tool.
 ToolChoice = Literal["auto", "required"]
 DIMENSION = 1024
@@ -59,8 +61,11 @@ RERANK_INSTRUCTION = (
 )
 TextType = Literal["query", "document"]
 # A 429 or a 5xx usually clears on its own. Building the index is worth waiting and
-# retrying for; a visitor is not: better the term search right away.
+# retrying for; a finder search falls back to terms right away. Chat calls have no local
+# fallback, so they get one short retry on transient failures.
 DOCUMENT_RETRIES = len(http_json.BACKOFF)
+LIVE_RETRIES = 1
+LIVE_BACKOFF: tuple[float, ...] = (0.3,)
 # Failures go to the server log (docker logs) with their code, never with the key or the
 # idea: that tells an expired or unfunded key apart from a passing outage.
 log = logging.getLogger("cic.dashscope")
@@ -206,6 +211,7 @@ class DashScopeClient:
         body: dict[str, Any],
         *,
         retries: int = 0,
+        backoff: Sequence[float] = http_json.BACKOFF,
         base: str = BASE_URL,
         timeout: float = REQUEST_TIMEOUT,
     ) -> dict[str, Any]:
@@ -220,6 +226,7 @@ class DashScopeClient:
                     f"{base}/{path}", body, headers=headers, timeout=timeout
                 ),
                 retries=retries,
+                backoff=backoff,
                 sleep=self._sleep,
                 # Each failure that is retried goes to the log too, like the final one.
                 on_retry=lambda error: log.warning(
@@ -308,7 +315,14 @@ class DashScopeClient:
         price_of(DECISION_MODEL)
         body = {"model": DECISION_MODEL, "state": dict(state), "questions": dict(questions)}
         try:
-            reply = self.post(DECISION_PATH, body, base=CHAT_URL, timeout=DECISION_TIMEOUT)
+            reply = self.post(
+                DECISION_PATH,
+                body,
+                retries=LIVE_RETRIES,
+                backoff=LIVE_BACKOFF,
+                base=CHAT_URL,
+                timeout=DECISION_TIMEOUT,
+            )
         except ApiError as error:
             raise DecisionError(str(error)) from None
         return parse_decision(reply, questions)
@@ -371,6 +385,7 @@ class DashScopeClient:
             "tools": list(tools),
             "tool_choice": tool_choice,
             "enable_thinking": False,
+            "temperature": TOOLS_TEMPERATURE,
             "max_tokens": max_tokens,
         }
         reply = self.complete(body)
@@ -380,9 +395,15 @@ class DashScopeClient:
         return ToolStep(calls=calls, text=text, usage=usage)
 
     def complete(self, body: dict[str, Any]) -> dict[str, Any]:
-        """A chat/completions call; API failures become ChatError."""
+        """A chat/completions call with one short retry on transient failures."""
         try:
-            return self.post(CHAT_PATH, body, base=CHAT_URL)
+            return self.post(
+                CHAT_PATH,
+                body,
+                retries=LIVE_RETRIES,
+                backoff=LIVE_BACKOFF,
+                base=CHAT_URL,
+            )
         except ApiError as error:
             raise ChatError(str(error)) from None
 

@@ -140,3 +140,43 @@ def test_threads_never_share_a_connection_at_once(server: Any) -> None:
         call.join()
     assert len(server.seen) == 3 * MAX_IDLE
     assert all(len(idle) <= MAX_IDLE for idle in http_json.CONNECTIONS._idle.values())
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({}, None),
+        ({"retry-after": "0.5"}, 0.5),
+        ({"retry-after": " 10 "}, http_json.MAX_RETRY_AFTER),
+        ({"retry-after": "-1"}, None),
+        ({"retry-after": "nan"}, None),
+        ({"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}, None),
+    ],
+)
+def test_retry_after_seconds_parses_and_caps_numeric_values(
+    headers: dict[str, str], expected: float | None
+) -> None:
+    assert http_json.retry_after_seconds(headers) == expected
+
+
+def test_with_retries_uses_retry_after_and_custom_backoff() -> None:
+    attempts = 0
+    waits: list[float] = []
+
+    def flaky() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise HttpError(status=429, transient=True, headers={"retry-after": "0.5"})
+        if attempts == 2:
+            raise HttpError(status=503, transient=True)
+        return "ok"
+
+    result = http_json.with_retries(flaky, retries=2, backoff=(0.2, 0.4), sleep=waits.append)
+    assert result == "ok"
+    assert waits == [0.5, 0.4]
+
+
+def test_with_retries_rejects_empty_backoff_when_retrying() -> None:
+    with pytest.raises(ValueError, match="backoff"):
+        http_json.with_retries(lambda: "ok", retries=1, backoff=())
