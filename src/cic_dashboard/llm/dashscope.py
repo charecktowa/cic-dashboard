@@ -212,10 +212,11 @@ class DashScopeClient:
         *,
         retries: int = 0,
         backoff: Sequence[float] = http_json.BACKOFF,
+        retry_on: Callable[[http_json.HttpError], bool] | None = None,
         base: str = BASE_URL,
         timeout: float = REQUEST_TIMEOUT,
     ) -> dict[str, Any]:
-        """A JSON POST to DashScope, with up to `retries` retries if the failure is transient.
+        """A JSON POST to DashScope, with up to `retries` retries if `retry_on` holds.
 
         The key goes in the header, never in the URL or an error.
         """
@@ -227,6 +228,7 @@ class DashScopeClient:
                 ),
                 retries=retries,
                 backoff=backoff,
+                retry_on=retry_on,
                 sleep=self._sleep,
                 # Each failure that is retried goes to the log too, like the final one.
                 on_retry=lambda error: log.warning(
@@ -320,6 +322,7 @@ class DashScopeClient:
                 body,
                 retries=LIVE_RETRIES,
                 backoff=LIVE_BACKOFF,
+                retry_on=http_json.is_retryable_status,
                 base=CHAT_URL,
                 timeout=DECISION_TIMEOUT,
             )
@@ -395,13 +398,14 @@ class DashScopeClient:
         return ToolStep(calls=calls, text=text, usage=usage)
 
     def complete(self, body: dict[str, Any]) -> dict[str, Any]:
-        """A chat/completions call with one short retry on transient failures."""
+        """A chat/completions call with one short retry on explicit HTTP 429/5xx rejections."""
         try:
             return self.post(
                 CHAT_PATH,
                 body,
                 retries=LIVE_RETRIES,
                 backoff=LIVE_BACKOFF,
+                retry_on=http_json.is_retryable_status,
                 base=CHAT_URL,
             )
         except ApiError as error:

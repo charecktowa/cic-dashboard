@@ -9,7 +9,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -28,6 +28,7 @@ class FakePost:
         self.calls: list[tuple[str, dict[str, Any], str]] = []
         self.retries: list[int] = []
         self.backoffs: list[Sequence[float]] = []
+        self.retry_ons: list[Callable[[http_json.HttpError], bool] | None] = []
         self.bases: list[str] = []
         self.timeouts: list[float] = []
 
@@ -39,12 +40,14 @@ class FakePost:
         *,
         retries: int = 0,
         backoff: Sequence[float] = http_json.BACKOFF,
+        retry_on: Callable[[http_json.HttpError], bool] | None = None,
         base: str = dashscope.BASE_URL,
         timeout: float = dashscope.REQUEST_TIMEOUT,
     ) -> dict[str, Any]:
         self.calls.append((path, body, client._api_key))
         self.retries.append(retries)
         self.backoffs.append(backoff)
+        self.retry_ons.append(retry_on)
         self.bases.append(base)
         self.timeouts.append(timeout)
         if isinstance(self.reply, Exception):
@@ -445,13 +448,14 @@ def test_decide_asks_the_decision_model_with_a_short_timeout(api: FakePost) -> N
     api.reply = decision_reply()
     decision = CLIENT.decide({"message": "¿Quién trabaja en visión?"}, QUESTIONS)
     ((path, body, key),) = api.calls
-    assert (path, key, api.bases, api.timeouts, api.retries, api.backoffs) == (
+    assert (path, key, api.bases, api.timeouts, api.retries, api.backoffs, api.retry_ons) == (
         "systemone",
         KEY,
         [dashscope.CHAT_URL],
         [dashscope.DECISION_TIMEOUT],
         [dashscope.LIVE_RETRIES],
         [dashscope.LIVE_BACKOFF],
+        [http_json.is_retryable_status],
     )
     assert body == {
         "model": "decision-model",
@@ -587,11 +591,12 @@ def test_chat_structured_returns_the_object_and_its_usage(api: FakePost) -> None
     assert answer == {"respuesta": "..."}
     assert used == dashscope.Usage("qwen3.8-flash", 1200, 150, cached_tokens=1000)
     ((path, body, _),) = api.calls
-    assert (path, api.bases, api.retries, api.backoffs) == (
+    assert (path, api.bases, api.retries, api.backoffs, api.retry_ons) == (
         "chat/completions",
         [dashscope.CHAT_URL],
         [dashscope.LIVE_RETRIES],
         [dashscope.LIVE_BACKOFF],
+        [http_json.is_retryable_status],
     )
     assert body["model"] == "qwen3.8-flash"
     assert body["messages"] == [{"role": "system", "content": "Responde en JSON."}, *MESSAGES]
