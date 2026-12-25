@@ -42,6 +42,7 @@ SHARED_PROJECTS = "Proyectos"
 # How much each tool shows: enough to answer, short enough to read.
 SHOWN_PEOPLE = 5
 SHOWN_LABS = 3
+SHOWN_OTHER_WORKS = 3
 SHOWN_TOPICS = 5
 RECENT_WORKS = 5
 SHOWN_TERMS = 5
@@ -205,9 +206,10 @@ def definitions() -> list[Payload]:
                 # the topic went from 77% to 87% of those who could be.
                 "english": text
                 | {
-                    "description": "Un título breve en inglés, como el que tendría un artículo "
-                    "sobre ese tema, porque la mitad de los títulos está en inglés. Sin métodos "
-                    "que la pregunta no mencione. Por ejemplo, para «adultos mayores»: "
+                    "description": "Una frase o título breve en inglés sobre el tema exacto, "
+                    "porque la mitad de los títulos está en inglés. No agregues métodos ni "
+                    "palabras genéricas que la pregunta no mencione (como analytics, science o "
+                    "deep learning). Por ejemplo, para «adultos mayores»: "
                     "«Assistive technology for older adults». Escríbelo siempre."
                 },
             },
@@ -468,15 +470,14 @@ class ChatTools:
                 found["terminos_coincidentes"] = row["matched"]
             elif key == "nombre":
                 found["trabajo_mas_cercano"] = kind_in_words(row["matched"])
-                found["otros_trabajos"] = [kind_in_words(work) for work in row["related"] or []]
+                found["otros_trabajos"] = other_person_works(row["matched"], row["related"] or [])
             else:
                 # With who took part: without it, the answers gave a lab's work to whoever
                 # they were naming from that lab.
                 found["trabajo_mas_cercano"] = lab_work(row["matched"], row["evidence_people"])
-                found["otros_trabajos"] = [
-                    lab_work(work, people)
-                    for work, people in zip(row["related"], row["related_people"], strict=True)
-                ]
+                found["otros_trabajos"] = other_lab_works(
+                    row["matched"], row["related"] or [], row["related_people"] or []
+                )
             return found
 
         return {
@@ -629,6 +630,8 @@ class ChatTools:
             works = works.sort(keys, descending=descending, nulls_last=True)
         if who is not None:
             payload["persona_consultada"] = who
+            # Always include the person's catalog lab so the answer model never guesses it.
+            payload["laboratorio"] = labs_by_person().get(who)
         if where is not None:
             payload["laboratorio_consultado"] = where
             # Its works have authors from other labs too.
@@ -1106,7 +1109,31 @@ def snii_cut() -> str | None:
     return snii["cut"][0]
 
 
+def same_work(work: str, closest: str) -> bool:
+    """Whether `work` ("Tipo · título (año)") names the same work as `closest` ("Tipo · título")."""
+    return work == closest or work.startswith(f"{closest} (")
+
+
+def other_person_works(closest: str, related: Sequence[str]) -> list[str]:
+    """Up to SHOWN_OTHER_WORKS related works for a person, skipping the closest work repeat."""
+    return [kind_in_words(work) for work in related if not same_work(work, closest)][
+        :SHOWN_OTHER_WORKS
+    ]
+
+
+def other_lab_works(
+    closest: str, related: Sequence[str], related_people: Sequence[Sequence[str]]
+) -> list[Payload]:
+    """Up to SHOWN_OTHER_WORKS related works for a lab, skipping the closest work repeat."""
+    return [
+        lab_work(work, people)
+        for work, people in zip(related, related_people, strict=True)
+        if not same_work(work, closest)
+    ][:SHOWN_OTHER_WORKS]
+
+
 def lab_work(work: str, people: Sequence[str]) -> Payload:
+    """A lab's work with its kind in words and the people who took part in it."""
     return {"tipo_y_titulo": kind_in_words(work), "personas_del_trabajo": list(people)}
 
 
