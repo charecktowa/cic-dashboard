@@ -612,3 +612,56 @@ def test_a_title_goes_with_who_did_the_work(
 ) -> None:
     found = checks.check(answer((body, sources)), SEARCH_ROWS, ROSTER)
     assert [problem.rule for problem in found] == expected
+
+
+def test_openalex_cannot_be_attributed_to_cic_catalog_rows() -> None:
+    cic_rows = {
+        1: {
+            "n": 1,
+            "nombre": "Alexander Gelbukh",
+            "fuente": "catálogo del CIC",
+            "valor": 553,
+        },
+        2: {
+            "n": 2,
+            "nombre": "Alexander Gelbukh",
+            "fuente": "OpenAlex",
+            "valor": 826,
+        },
+        3: {
+            "n": 3,
+            "nombre": "Grigori Sidorov",
+            "titulo": "Análisis bibliométrico con datos de OpenAlex",
+        },
+    }
+    wrong = "Alexander Gelbukh tiene 553 publicaciones en OpenAlex [1]."
+    assert "fuentes" in [p.rule for p in checks.check(answer((wrong, [1])), cic_rows, ROSTER)]
+    right = "Alexander Gelbukh tiene 826 trabajos en OpenAlex [2]."
+    assert checks.check(answer((right, [2])), cic_rows, ROSTER) == []
+    negated = (
+        "Alexander Gelbukh tiene 553 publicaciones en el catálogo del CIC, no en OpenAlex [1]."
+    )
+    assert checks.check(answer((negated, [1])), cic_rows, ROSTER) == []
+    quoted = "Grigori Sidorov tiene la tesis «Análisis bibliométrico con datos de OpenAlex» [3]."
+    assert checks.check(answer((quoted, [3])), cic_rows, ROSTER) == []
+
+
+def test_de_ellas_passes_when_referring_to_personas() -> None:
+    candidates = {
+        1: {"n": 1, "nombre": "Alexander Gelbukh"},
+        2: {"n": 2, "nombre": "Irina Gelbukh"},
+    }
+    ok = (
+        "Hay dos personas con el apellido Gelbukh: Alexander Gelbukh [1] e Irina Gelbukh [2]. "
+        "¿A cuál de ellas se refiere?"
+    )
+    assert checks.check(answer((ok, [1, 2])), candidates, ROSTER) == []
+    # Without "personas", or outside "de ellas", it still genders the named people.
+    without_personas = "Alexander Gelbukh [1] e Irina Gelbukh [2]: ¿a cuál de ellas se refiere?"
+    assert "genero" in [
+        p.rule for p in checks.check(answer((without_personas, [1, 2])), candidates, ROSTER)
+    ]
+    subject_ellas = "Hay dos personas: Alexander Gelbukh [1] e Irina Gelbukh [2]. Ellas publican."
+    assert "genero" in [
+        p.rule for p in checks.check(answer((subject_ellas, [1, 2])), candidates, ROSTER)
+    ]
