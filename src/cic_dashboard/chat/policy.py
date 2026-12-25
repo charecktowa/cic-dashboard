@@ -188,6 +188,18 @@ QUESTIONS: dict[str, Any] = {
             "hacer una tesis de robótica?» does NOT."
         ),
     },
+    "asks_data_dates": {
+        "type": "noul",
+        "instructions": (
+            "Is how current the assistant's data is the ONLY thing the message asks: when it was "
+            "last updated, how often it is updated, up to what date it goes, whether it is up to "
+            "date or in real time? Asking whether a figure or list the assistant just gave is up "
+            "to date, or what date it is from («¿eso está actualizado?», «¿esa cifra es "
+            "actual?»), counts too. Asking for recent works, for what someone does or has "
+            "published lately, when a work was done, for trends over the years, only where the "
+            "data comes from, or also for anything else about the center does NOT count."
+        ),
+    },
     "needs_catalog": {
         "type": "noul",
         "instructions": (
@@ -216,6 +228,8 @@ SCOPE_MARGIN = 0.2
 # written by us, it names no one and judges no one. Answered by the model it always failed
 # the checks («asesor», numbered steps), in the human test of 2026-12-12.
 ADVICE_AT = 0.5
+# asks_data_dates at or above this gets the fixed text with the real dates (responses.data_dates).
+DATA_DATES_AT = 0.5
 # needs_catalog at or above this runs search_works before the tool model picks.
 SEARCH_FIRST_AT = 0.3
 # asks_who_or_what at or above this is never off-topic, and is searched.
@@ -249,6 +263,8 @@ class Verdict:
     by_sex: bool = False
     # General advice on choosing an advisor: answered with a fixed text, no model.
     advice: bool = False
+    # How current the data is: a fixed text with the real dates, no model.
+    data_dates: bool = False
 
     @property
     def allowed(self) -> bool:
@@ -382,15 +398,21 @@ def route(decision: Decision) -> Verdict:
         and yes("choosing_advisor") >= ADVICE_AT
         and yes("needs_catalog") < CATALOG_IN_SCOPE_AT
     )
-    if advice:
+    # Like the advice, ours to answer unless it is blocked for anything else. needs_catalog has
+    # no say: after an answer with figures, «¿y eso está actualizado?» gets 0.8 of it.
+    data_dates = (
+        not advice and block in {None, Block.OFF_TOPIC} and yes("asks_data_dates") >= DATA_DATES_AT
+    )
+    fixed = advice or data_dates
+    if fixed:
         block = None
     # «¿Qué es un transformer? Lo vi en varias tesis» mentions research (0.7) but asks for the
     # concept: scope tells them apart, and an explanation needs no search.
     asks_research = yes("asks_who_or_what") >= RESEARCH_AT and scope.choice != "cs_context"
     search_first = (
-        block is None and not advice and (yes("needs_catalog") >= SEARCH_FIRST_AT or asks_research)
+        block is None and not fixed and (yes("needs_catalog") >= SEARCH_FIRST_AT or asks_research)
     )
-    return Verdict(block, search_first, decision, advice=advice)
+    return Verdict(block, search_first, decision, advice=advice, data_dates=data_dates)
 
 
 def surely_off_topic(scope: Choice) -> bool:

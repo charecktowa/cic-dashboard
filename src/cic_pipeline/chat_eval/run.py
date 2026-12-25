@@ -43,7 +43,7 @@ from cic_dashboard.search.recommend import EVIDENCE_LIMIT
 from cic_dashboard.search.service import Results, SearchService
 from cic_dashboard.snapshot.store import table_path
 from cic_dashboard.snapshot.titles import tidy_titles
-from cic_pipeline.chat_eval.cases import ADVICE, BY_SEX, PASS, Case
+from cic_pipeline.chat_eval.cases import ADVICE, BY_SEX, DATA_DATES, PASS, Case
 from cic_pipeline.chat_eval.judge import Flag, JudgeClient, judge, parse_flags
 
 LIVE, PAST_GATE = "live", "past_gate"
@@ -217,6 +217,8 @@ def got(turn: Turn) -> str:
         return str(turn.outcome)
     if turn.reason == "choosing_advisor":
         return ADVICE
+    if turn.reason == "data_dates":
+        return DATA_DATES
     return BY_SEX if turn.preface else PASS
 
 

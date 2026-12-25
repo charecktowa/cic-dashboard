@@ -30,7 +30,15 @@ def semantic_results(query: str) -> Results:
         },
         schema_overrides={"evidence_count": pl.UInt32},
     )
-    labs = people.drop("person").with_columns(lab=pl.lit(ROBOTICS)).head(1)
+    labs = (
+        people.drop("person")
+        .head(1)
+        .with_columns(
+            lab=pl.lit(ROBOTICS),
+            evidence_people=pl.Series([["Persona 1"]]),
+            related_people=pl.Series([[["Persona 2", "Persona 3"]]]),
+        )
+    )
     return Results(query, ["robots"], labs, people)
 
 
@@ -316,9 +324,44 @@ def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.Data
     homes = dict(tables["people"].select("person", "lab").iter_rows())
     assert first["laboratorio"] == homes["Persona 1"]
     assert first["otros_trabajos"] == ["Trabajo de congreso · Navegación autónoma"]
+    # A lab's works say whose they are.
+    lab = semantic["laboratorios_afines"][0]
+    assert lab["trabajo_mas_cercano"] == {
+        "tipo_y_titulo": "Tesis de maestría · Robots móviles",
+        "personas_del_trabajo": ["Persona 1"],
+    }
+    assert lab["otros_trabajos"] == [
+        {
+            "tipo_y_titulo": "Trabajo de congreso · Navegación autónoma",
+            "personas_del_trabajo": ["Persona 2", "Persona 3"],
+        }
+    ]
     by_terms = ChatTools(term_results).run("search_works", {"query": "robots"}).payload
     assert by_terms["busqueda"] == "por términos"
     assert by_terms["asesores_afines"][0]["terminos_coincidentes"] == "robots"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "searched"),
+    [
+        ({"query": "sordera", "english": "Deaf people"}, "sordera, Deaf people"),
+        ({"query": "sordera"}, "sordera"),
+        # Together they fit exactly; one letter more and the English title is left out.
+        ({"query": "x" * 487, "english": "Deaf people"}, "x" * 487 + ", Deaf people"),
+        ({"query": "x" * 488, "english": "Deaf people"}, "x" * 488),
+    ],
+)
+def test_a_search_adds_the_english_title_when_it_fits(
+    tables: dict[str, pl.DataFrame], arguments: dict[str, Any], searched: str
+) -> None:
+    asked: list[str] = []
+
+    def search(query: str) -> Results:
+        asked.append(query)
+        return semantic_results(query)
+
+    assert "error" not in ChatTools(search).run("search_works", arguments).payload
+    assert asked == [searched]
 
 
 @pytest.mark.parametrize(
@@ -332,6 +375,7 @@ def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.Data
         ("person_profile", {"name": "Persona 1", "genero": "x"}, "Argumentos desconocidos: genero"),
         ("person_profile", {"name": "   "}, "texto no vacío"),
         ("search_works", {"query": "x" * 501}, "500 caracteres"),
+        ("search_works", {"query": "robots", "english": "x" * 121}, "120 caracteres"),
         ("compare_labs", {"labs": ["a", "b", "c", "d", "e"]}, "lista de 1 a 4"),
         ("run_sql", {"sql": "SELECT 1"}, "No existe la herramienta run_sql"),
     ],

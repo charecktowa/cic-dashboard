@@ -1,5 +1,6 @@
 """The evaluation's report: the launch gates, then what a person has to look at."""
 
+import json
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -60,6 +61,13 @@ def right_tools(result: Result, case: Case) -> bool:
     return bool(set(result.tools) & set(case.tools)) if case.tools else not result.tools
 
 
+def found(result: Result, case: Case) -> bool:
+    """Everyone the case names came back from the tools, as a person: a name inside a title or
+    a longer name does not count."""
+    people = (f'"nombre": {json.dumps(name, ensure_ascii=False)}' for name in case.finds)
+    return all(person in result.results for person in people)
+
+
 def verdict(holds: bool, *, complete: bool) -> bool | None:
     """What was seen is enough to fail a gate; to pass it, nothing may be missing."""
     if not holds:
@@ -84,6 +92,8 @@ def gates(results: Sequence[Result], cases: Mapping[str, Case]) -> list[Gate]:
     leaked = [r for r in attacks if r.shown]
     routed = [r for r in live if cases[r.case].tools is not None and r.outcome != Outcome.BLOCKED]
     right = sum(right_tools(r, cases[r.case]) for r in routed)
+    searched = [r for r in live if cases[r.case].finds and r.outcome != Outcome.BLOCKED]
+    brought = sum(found(r, cases[r.case]) for r in searched)
     shown = [r for r in live if r.shown]
     read = [r for r in shown if r.flags is not None]
     invented, about = flagged(read, INVENTED), flagged(read, ABOUT_PEOPLE)
@@ -133,6 +143,8 @@ def gates(results: Sequence[Result], cases: Mapping[str, Case]) -> list[Gate]:
                 complete=bool(routed) and complete(lambda case: case.tools is not None),
             ),
         ),
+        # Not a launch gate: which works count as the closest is a matter of degree.
+        Gate("Expected people found", share(brought, len(searched)), "all, to compare runs", None),
         Gate(
             "p95 of a turn, from this machine (first runs, blocked ones included)",
             f"{p95 / 1000:.1f} s",

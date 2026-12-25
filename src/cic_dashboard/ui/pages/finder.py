@@ -595,9 +595,9 @@ después sobran lugares, una obra ya usada puede respaldar a alguien más, como 
 no tiene otra obra relacionada.
 
 **El orden.** Va primero quien trabaja tu tema de fondo: cuenta la relevancia de sus tres
-obras más afines, la mejor completa, la segunda a la mitad y la tercera a un cuarto. Así una
-persona con un solo artículo parecido no queda por encima de quien tiene varios, pero dos
-obras poco afines tampoco ganan a una muy cercana.
+obras más afines, la mejor completa, la segunda a la mitad y la tercera a un cuarto. Una obra
+que trata justo tu tema pesa mucho más que una que solo lo toca. Así, entre obras igual de
+cercanas gana quien tiene varias, pero varias poco afines no ganan a una muy cercana.
 
 En la búsqueda semántica, si ningún título del catálogo menciona una palabra de tu idea de 6
 letras o más, la página lo dice.

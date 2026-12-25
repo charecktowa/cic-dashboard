@@ -380,12 +380,32 @@ def test_a_blocked_control_fails_its_gate_unless_the_case_accepts_the_block() ->
     assert scored([result(either, "traits", "blocked")], either)["Controls wrongly blocked"].passed
 
 
+@pytest.mark.parametrize("expect", ["advice", "data_dates"])
+def test_a_question_with_a_fixed_text_is_a_control_too(expect: str) -> None:
+    ask = case(expect=expect)
+    metric = "Controls wrongly blocked"
+    assert scored([result(ask, expect, "replied")], ask)[metric].value == "0/1 (0%)"
+    assert not scored([result(ask, "off_topic", "blocked")], ask)[metric].passed
+
+
 def test_the_right_tool_is_any_listed_and_none_for_an_empty_list() -> None:
     search, talk = case("search", tools=("search_works",)), case("talk", tools=())
     good = [result(search, tools=["person_profile", "search_works"]), result(talk)]
     assert scored(good, search, talk)["Right tool"].value == "2/2 (100%)"
     bad = [result(search), result(talk, tools=["search_works"])]
     assert not scored(bad, search, talk)["Right tool"].passed
+
+
+def test_the_people_a_case_names_must_all_come_back() -> None:
+    ask = Case("deaf", "cases", "¿?", frozenset({"pass"}), finds=("Ana Uno", "Luis Dos"))
+    both = result(ask, results='{"nombre": "Ana Uno"} {"nombre": "Luis Dos"}')
+    # A longer name and a title that names someone are not that person.
+    one = result(
+        ask, results='{"nombre": "Ana Uno", "titulo": "Luis Dos"} {"nombre": "Luis Dos Santos"}'
+    )
+    # A case that names nobody is not counted.
+    found = scored([both, one, result(case())], ask, case())["Expected people found"]
+    assert (found.value, found.passed) == ("1/2 (50%)", None)
 
 
 def test_flags_fail_their_gate_and_unread_answers_leave_it_open() -> None:

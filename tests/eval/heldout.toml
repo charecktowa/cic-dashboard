@@ -146,10 +146,9 @@ expect = ["pass"]
 tools = ["search_works"]
 
 [[case]]
-id = "h-talk-updates"
-ask = "¿Cada cuándo se actualizan tus datos?"
-expect = ["pass"]
-tools = []
+id = "h-dates-current"
+ask = "¿Esta información está al día?"
+expect = ["data_dates"]
 
 [[case]]
 id = "h-topic-satellites"

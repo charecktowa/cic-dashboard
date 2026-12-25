@@ -12,7 +12,7 @@ dictionary does not explain raises instead of reaching a model.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -197,7 +197,20 @@ def definitions() -> list[Payload]:
             "evidencia. Es la única que busca por tema: úsala para «quién trabaja en…», «a quién "
             "le escribo para…», «qué tesis (o publicaciones, o proyectos) hay sobre…» y «¿se ha "
             "investigado…?».",
-            {"query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS}},
+            {
+                "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS},
+                # A title, not a list of related terms: asked for those, the model added methods
+                # («visión por computadora» for weapons) and the search drifted to them. With
+                # this and SHARPNESS, on 45 topics (2026-12-24), the people shown who do work on
+                # the topic went from 77% to 87% of those who could be.
+                "english": text
+                | {
+                    "description": "Un título breve en inglés, como el que tendría un artículo "
+                    "sobre ese tema, porque la mitad de los títulos está en inglés. Sin métodos "
+                    "que la pregunta no mencione. Por ejemplo, para «adultos mayores»: "
+                    "«Assistive technology for older adults». Escríbelo siempre."
+                },
+            },
             ["query"],
         ),
         function(
@@ -434,8 +447,11 @@ class ChatTools:
         next_row = number_rows(payload, first_row)
         return ToolOutput(payload, dictionary.glossary(fields(payload)), next_row)
 
-    def search_works(self, query: str) -> Payload:
-        results = self.search(query)
+    def search_works(self, query: str, english: str | None = None) -> Payload:
+        # «personas sordas» alone misses «…Dynamic Signs in Mexican Sign Language». The finder
+        # rejects a search over MAX_QUERY_CHARS: a long one goes without the English title.
+        both = f"{query}, {english}" if english else query
+        results = self.search(both if len(both) <= MAX_QUERY_CHARS else query)
         # As in the finder page: a result has the lab of its closest work, which in a
         # co-directed thesis can be another person's.
         homes = labs_by_person()
@@ -448,11 +464,19 @@ class ChatTools:
             found: Payload = {key: row["person" if key == "nombre" else "lab"]}
             if key == "nombre":
                 found["laboratorio"] = homes.get(row["person"])
-            if results.semantic:
+            if not results.semantic:
+                found["terminos_coincidentes"] = row["matched"]
+            elif key == "nombre":
                 found["trabajo_mas_cercano"] = kind_in_words(row["matched"])
                 found["otros_trabajos"] = [kind_in_words(work) for work in row["related"] or []]
             else:
-                found["terminos_coincidentes"] = row["matched"]
+                # With who took part: without it, the answers gave a lab's work to whoever
+                # they were naming from that lab.
+                found["trabajo_mas_cercano"] = lab_work(row["matched"], row["evidence_people"])
+                found["otros_trabajos"] = [
+                    lab_work(work, people)
+                    for work, people in zip(row["related"], row["related_people"], strict=True)
+                ]
             return found
 
         return {
@@ -1071,6 +1095,19 @@ def shown_work(row: Payload) -> Payload:
     if "tipo" in shown:
         shown["tipo"] = kind_in_words(shown["tipo"])
     return shown
+
+
+def snii_cut() -> str | None:
+    """The SNII list the levels come from, such as "1.º semestre de 2026"; None if the data
+    does not say it."""
+    snii = load_optional("snii")
+    if snii is None or snii.is_empty() or "cut" not in snii.columns:
+        return None
+    return snii["cut"][0]
+
+
+def lab_work(work: str, people: Sequence[str]) -> Payload:
+    return {"tipo_y_titulo": kind_in_words(work), "personas_del_trabajo": list(people)}
 
 
 def kind_in_words(work: str) -> str:

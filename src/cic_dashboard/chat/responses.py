@@ -3,6 +3,7 @@
 Each says what the chat does not do, why, and the nearest thing it can do (the user's call,
 2026-12-12: acknowledge and guide, not only refuse). The wording is approved by the user."""
 
+import datetime
 from collections.abc import Collection
 
 from cic_dashboard.chat.policy import Block
@@ -100,6 +101,18 @@ SEARCH_NOTE = (
     "Son los trabajos del catálogo que más se parecen a tu búsqueda, no todos los que hay; "
     "alguno puede tratar de otro tema."
 )
+
+
+def data_dates(consulted: datetime.date, snii_cut: str | None) -> str:
+    """How current the chat's data is (policy.DATA_DATES_AT). Left to the model, which has no
+    dates, it once made up how often each source updates (2026-12-25)."""
+    snii = f" y la del SNII corresponde al {snii_cut}" if snii_cut else ""
+    return (
+        "Mis datos no cambian solos: son una copia que se actualiza a mano, sin una frecuencia "
+        f"fija. La información del CIC se consultó el {consulted:%d/%m/%Y}{snii}. Las cifras de "
+        "OpenAlex también son una copia, no datos en tiempo real. Lo que se haya publicado "
+        "después puede no aparecer aquí. En **Acerca de** puedes ver de dónde sale cada dato."
+    )
 
 
 def ranking_note(sources: Collection[str]) -> str:

@@ -1,5 +1,6 @@
 """The chat turn end to end with a scripted client: every outcome, and what it records."""
 
+import datetime
 import json
 import sqlite3
 from collections.abc import Mapping, Sequence
@@ -9,7 +10,7 @@ from typing import Any
 import polars as pl
 import pytest
 
-from cic_dashboard.chat import agent, checks, responses
+from cic_dashboard.chat import agent, checks, responses, tools
 from cic_dashboard.chat.agent import ChatService, Outcome
 from cic_dashboard.chat.limits import ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.policy import Block
@@ -562,3 +563,28 @@ def test_advice_on_choosing_an_advisor_is_the_fixed_text_without_models(
     assert turn.reason == "choosing_advisor"
     # The gate, once, and no other model.
     assert client.calls == ["decide"]
+
+
+def test_how_current_the_data_is_comes_from_the_data_without_models(
+    roster: list[str], tables: dict[str, pl.DataFrame], tmp_path: Path
+) -> None:
+    client = Client(decision(asks_data_dates=0.9, needs_catalog=0.1), [])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Cada cuándo se actualizan tus datos?")
+    assert turn.outcome is Outcome.REPLIED
+    assert turn.reason == "data_dates"
+    assert turn.fixed is not None
+    assert f"{tables['meta']['snapshot'][0]:%d/%m/%Y}" in turn.fixed
+    assert "corresponde al 2.º semestre de 2025" in turn.fixed
+    assert client.calls == ["decide"]
+
+
+@pytest.mark.parametrize(
+    "snii", [None, pl.DataFrame({"cut": []}), pl.DataFrame({"person": ["Persona 1"]})]
+)
+def test_the_data_dates_leave_out_the_snii_without_its_cut(
+    snii: pl.DataFrame | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "load_optional", lambda name: snii)
+    assert tools.snii_cut() is None
+    assert "SNII" not in responses.data_dates(datetime.date(2026, 12, 5), None)
