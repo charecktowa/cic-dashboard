@@ -62,6 +62,12 @@ ARITHMETIC = re.compile(r"\d\s*[+×*=]\s*\d")
 PRONOUN = re.compile(r"(?<!\w)(?:él|ella|ellas)(?!\w)", re.IGNORECASE)
 OPENALEX_MENTION = re.compile(r"\bopenalex\b", re.IGNORECASE)
 OPENALEX_CLAUSE_END = re.compile(r"[.,;:!?¿¡]|\bpero\b|\bsin embargo\b", re.IGNORECASE)
+# Explicit absence-of-source phrases ("sin datos de OpenAlex", "sin perfil en OpenAlex").
+OPENALEX_WITHOUT = re.compile(
+    r"\bsin\s+(?:(?:datos?|cifras?|perfil(?:es)?|informaci[oó]n|registro|respaldo|v[ií]nculo)"
+    r"\s+(?:de|en)\s+)?openalex\b",
+    re.IGNORECASE,
+)
 OPENALEX_DATA_KEYS = frozenset(
     {
         "openalex_trabajos",
@@ -483,7 +489,11 @@ def affirms_openalex(body: str, known: Sequence[str]) -> bool:
     """Whether `body` attributes data to OpenAlex outside cited quotes and negated sub-clauses."""
     plain = strip_cited_quotes(body, known)
     for clause in OPENALEX_CLAUSE_END.split(plain):
-        if OPENALEX_MENTION.search(clause) and not (set(text.words(clause)) & NEGATIONS):
+        if (
+            OPENALEX_MENTION.search(clause)
+            and not OPENALEX_WITHOUT.search(clause)
+            and not (set(text.words(clause)) & NEGATIONS)
+        ):
             return True
     return False
 

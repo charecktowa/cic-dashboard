@@ -29,8 +29,10 @@ def summary(turns: Sequence[dict[str, Any]]) -> list[str]:
     answered = [t["total_ms"] for t in turns if t["outcome"] == "answered"]
     rated = [t["feedback"] for t in turns if t["feedback"] is not None]
     cost = sum(t["cost_usd"] or 0 for t in turns)
-    total_input = sum(t["input_tokens"] or 0 for t in turns)
-    total_cached = sum(t.get("cached_tokens") or 0 for t in turns)
+    # Exclude pre-migration rows (cached_tokens IS NULL) from both numerator and denominator.
+    measured_cache = [t for t in turns if t.get("cached_tokens") is not None]
+    total_input = sum(t["input_tokens"] or 0 for t in measured_cache)
+    total_cached = sum(t["cached_tokens"] for t in measured_cache)
     lines = [
         f"  mensajes {len(turns)}  costo ${cost:.4f}",
         "  resultados " + ", ".join(f"{k} {v}" for k, v in outcomes.most_common()),

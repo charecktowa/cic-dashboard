@@ -165,9 +165,11 @@ def test_retry_after_seconds_parses_http_date_headers() -> None:
     soon = {"retry-after": "Wed, 21 Oct 2026 07:28:01 GMT"}
     later = {"retry-after": "Wed, 21 Oct 2026 07:28:30 GMT"}
     past = {"retry-after": "Wed, 21 Oct 2026 07:27:55 GMT"}
+    overflow = {"retry-after": f"Wed, 21 Oct {'9' * 25} 07:28:00 GMT"}
     assert http_json.retry_after_seconds(soon, now=lambda: now) == 1.0
     assert http_json.retry_after_seconds(later, now=lambda: now) == http_json.MAX_RETRY_AFTER
     assert http_json.retry_after_seconds(past, now=lambda: now) == 0.0
+    assert http_json.retry_after_seconds(overflow, now=lambda: now) is None
 
 
 def test_with_retries_uses_retry_after_and_custom_backoff() -> None:

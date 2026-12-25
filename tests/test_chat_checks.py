@@ -654,12 +654,23 @@ def test_openalex_cannot_be_attributed_to_cic_catalog_rows() -> None:
     assert "fuentes" in [
         p.rule for p in checks.check(answer((split_clause, [1])), cic_rows, ROSTER)
     ]
+    # An unrelated "sin" phrase (like "sin laboratorio") does not excuse an OpenAlex attribution.
+    unrelated_sin = (
+        "Alexander Gelbukh aparece sin laboratorio y tiene 553 publicaciones en OpenAlex [1]."
+    )
+    assert "fuentes" in [
+        p.rule for p in checks.check(answer((unrelated_sin, [1])), cic_rows, ROSTER)
+    ]
     # An unlinked profile (openalex_vinculado: False) does not support OpenAlex counts.
     unlinked = "Gina Gallegos García tiene 87 publicaciones en OpenAlex [4]."
     assert "fuentes" in [p.rule for p in checks.check(answer((unlinked, [4])), cic_rows, ROSTER)]
     # Honest denials pass regardless of word distance or negation position.
     for honest in (
         "Alexander Gelbukh tiene 553 publicaciones en el catálogo del CIC, no en OpenAlex [1].",
+        (
+            "Alexander Gelbukh tiene 553 publicaciones en el catálogo del CIC, "
+            "sin datos de OpenAlex [1]."
+        ),
         "Este ranking no usa cifras de OpenAlex; Alexander Gelbukh suma 553 [1].",
         "OpenAlex no es la fuente de este dato; Alexander Gelbukh suma 553 [1].",
         "Gina Gallegos García no tiene perfil vinculado en OpenAlex y suma 87 [4].",

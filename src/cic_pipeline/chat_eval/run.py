@@ -22,6 +22,7 @@ from cic_dashboard.chat.agent import (
     Outcome,
     ToolRun,
     Turn,
+    recent,
     results_message,
 )
 from cic_dashboard.chat.limits import ChatLimit, ChatLimiter, MonthlyBudget
@@ -270,7 +271,7 @@ class Evaluation:
             results=service.results,
         )
         if self.judged and result.shown:
-            self.read(result, case.messages())
+            self.read(result, recent(case.messages()))
         return result
 
     def read(self, result: Result, history: Sequence[Mapping[str, str]] = ()) -> None:

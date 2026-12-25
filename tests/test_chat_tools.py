@@ -660,3 +660,11 @@ def test_list_works_for_a_person_includes_their_catalog_lab(
     listed = run(chat, "list_works", kind="proyectos", person="Persona 1", role="dirige")
     assert listed["persona_consultada"] == "Persona 1"
     assert listed["laboratorio"] == homes["Persona 1"]
+
+
+def test_same_work_matches_exact_title_or_year_suffix_only() -> None:
+    closest = "Artículo · Control difuso"
+    assert tools.same_work("Artículo · Control difuso", closest)
+    assert tools.same_work("Artículo · Control difuso (2024)", closest)
+    assert not tools.same_work("Artículo · Control difuso (revisión) (2024)", closest)
+    assert not tools.same_work("Artículo · Control difuso (revisión)", closest)

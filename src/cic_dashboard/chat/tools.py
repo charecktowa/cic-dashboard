@@ -1111,7 +1111,10 @@ def snii_cut() -> str | None:
 
 def same_work(work: str, closest: str) -> bool:
     """Whether `work` ("Tipo · título (año)") names the same work as `closest` ("Tipo · título")."""
-    return work == closest or work.startswith(f"{closest} (")
+    if work == closest:
+        return True
+    prefix = f"{closest} ("
+    return work.startswith(prefix) and work.endswith(")") and work[len(prefix) : -1].isdigit()
 
 
 def other_person_works(closest: str, related: Sequence[str]) -> list[str]:

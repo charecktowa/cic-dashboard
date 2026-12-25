@@ -149,12 +149,20 @@ def test_existing_database_is_migrated_with_cached_tokens(tmp_path: Path) -> Non
             "failed_checks TEXT, error TEXT, feedback INTEGER)"
         )
     clock = Clock()
+    with sqlite3.connect(db_path) as db:
+        # Legacy row written before cached_tokens existed (NULL after migration).
+        db.execute(
+            "INSERT INTO turns (ts, session, turn, outcome, input_tokens, output_tokens, "
+            "cost_usd, total_ms) VALUES (?, 's0', 1, 'answered', 2000, 100, 0.001, 1000)",
+            (clock.now,),
+        )
     telemetry = Telemetry(db_path, clock=clock)
     telemetry.record(
         TurnRecord("s1", 1, "answered", input_tokens=2000, cached_tokens=1500, total_ms=1000)
     )
-    (row,) = telemetry.turns_since(0)
-    assert row["cached_tokens"] == 1500
+    rows = telemetry.turns_since(0)
+    assert [row["cached_tokens"] for row in rows] == [None, 1500]
+    # The legacy NULL row is excluded from the measured cache percentage denominator.
     text = stats.report(telemetry, days=1, now=clock.now + 1)
     assert "caché de entrada 1,500/2,000 (75%)" in text
 
