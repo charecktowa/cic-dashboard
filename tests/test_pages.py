@@ -2037,11 +2037,16 @@ def test_a_fixed_reply_can_be_rated_but_not_reported(chat_turns: ChatTurns) -> N
 def test_chat_offers_new_conversation_at_top_and_bottom(chat_turns: ChatTurns) -> None:
     app = ask_chat(open_page("pregunta"), "primera")
     assert not app.exception, app.exception
+    assert "Respuesta a primera" in markdown_text(app)
     keys = {str(b.key) for b in app.button}
     assert {"new-chat-top", "new-chat-bottom"} <= keys
     next(b for b in app.button if str(b.key) == "new-chat-top").click().run()
     assert not app.exception, app.exception
     assert not [b for b in app.button if str(b.key).startswith("new-chat-")]
+    # The conversation is gone, not only its buttons: the page offers the examples again.
+    assert "Respuesta a primera" not in markdown_text(app)
+    assert not app.chat_message
+    assert [b for b in app.button if str(b.key).startswith("example-")]
 
 
 @pytest.mark.usefixtures("tables")
@@ -2050,9 +2055,26 @@ def test_topics_quick_trend_button_loads_term() -> None:
     trend_buttons = [b for b in app.button if str(b.key).startswith("trend-term-")]
     assert trend_buttons
     picked = trend_buttons[0].label
-    trend_buttons[0].click().run()
+    # A chosen idea is deselected: the box no longer holds its terms.
+    app.button_group(key="suggestion").set_value("Lenguaje").run()
+    next(b for b in app.button if str(b.key) == "trend-term-0").click().run()
     assert not app.exception, app.exception
     assert app.text_input(key="terms").value == picked
+    assert not app.button_group(key="suggestion").value
+
+
+@pytest.mark.usefixtures("tables")
+@pytest.mark.parametrize("source", ["Proyecto", "Tesis"])
+def test_topics_quick_trend_buttons_have_a_curve_in_the_picked_sources(source: str) -> None:
+    app = open_page("temas")
+    app.multiselect[0].set_value([source]).run()
+    assert not app.exception, app.exception
+    offered = {b.label for b in app.button if str(b.key).startswith("trend-term-")}
+    dated = store.load("term_year").filter(pl.col("source") == source).drop_nulls("year")
+    # Theses have no year, so no term has a curve with that source alone.
+    assert offered <= set(dated["term"])
+    if source == "Tesis":
+        assert not offered
 
 
 @pytest.mark.usefixtures("tables")
@@ -2074,8 +2096,45 @@ def test_finder_can_show_more_advisors_and_resets_on_new_search() -> None:
 
 
 @pytest.mark.usefixtures("tables")
+def test_semantic_search_can_show_more_advisors(semantic_finder: list[str]) -> None:
+    app = search_finder(open_page("encuentra"), "visión por computadora con redes neuronales")
+    assert not app.exception, app.exception
+    first = [str(b.key) for b in app.button if str(b.key).startswith("open-")]
+    assert len(first) == 5
+    sent = list(semantic_finder)
+    next(b for b in app.button if str(b.key) == "show-more-advisors").click().run()
+    assert not app.exception, app.exception
+    shown = [str(b.key) for b in app.button if str(b.key).startswith("open-")]
+    # The first five stay where they were, and showing the rest pays for no search.
+    assert shown[:5] == first
+    assert 5 < len(shown) <= 10
+    assert semantic_finder == sent
+
+
+@pytest.mark.usefixtures("tables")
+def test_profile_names_each_section_of_a_joined_tab() -> None:
+    body = markdown_text(open_page("perfil", persona="Persona 1")).splitlines()
+    for section in (
+        "Su lugar en el CIC",
+        "Producción por año",
+        "Dónde publica",
+        "Proyectos",
+        "Temas y colaboración",
+    ):
+        assert f"#### {section}" in body
+
+
+@pytest.mark.usefixtures("tables")
 def test_about_clarifies_literal_vs_semantic_search() -> None:
     app = open_page("acerca")
     body = " ".join(m.value for m in app.markdown)
     assert "En **Temas**" in body
     assert "**Encuentra tu lab**" in body
+
+
+@pytest.mark.usefixtures("tables")
+def test_tied_trend_terms_keep_their_order() -> None:
+    # With no years to compare against, many terms change by the same amount.
+    rising = analytics.rising_terms(4, 1)
+    assert rising["change"].n_unique() < rising.height, "the fake catalog must have ties"
+    assert rising.equals(rising.sort("change", "term"))
