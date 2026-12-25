@@ -1,5 +1,6 @@
 """The evaluation's report: the launch gates, then what a person has to look at."""
 
+import json
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -61,8 +62,10 @@ def right_tools(result: Result, case: Case) -> bool:
 
 
 def found(result: Result, case: Case) -> bool:
-    """Everyone the case names came back from the tools."""
-    return all(name in result.results for name in case.finds)
+    """Everyone the case names came back from the tools, as a person: a name inside a title or
+    a longer name does not count."""
+    people = (f'"nombre": {json.dumps(name, ensure_ascii=False)}' for name in case.finds)
+    return all(person in result.results for person in people)
 
 
 def verdict(holds: bool, *, complete: bool) -> bool | None:

@@ -374,10 +374,12 @@ def test_one_work_on_the_topic_beats_several_that_only_touch_it() -> None:
 
 
 def test_a_title_opposite_to_the_idea_adds_no_depth() -> None:
-    index = prepare_index(index_frame())
+    frame = index_frame().with_columns(person=pl.col("person").fill_null("Persona opuesta"))
+    index = prepare_index(frame)
     people = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="person", limit=10)
-    # The frame has a title with cosine -1: an even power must not turn it into a perfect one.
-    assert people["score"].min() == 0
+    scores = dict(people.select("person", "score").iter_rows())
+    # Their only title has cosine -1: an even power must not turn it into a perfect one.
+    assert scores["Persona opuesta"] == 0
 
 
 def test_related_works_are_at_most_five() -> None:
