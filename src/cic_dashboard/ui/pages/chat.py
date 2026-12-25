@@ -43,7 +43,7 @@ EXAMPLES = [
     "¿Quién trabaja en visión por computadora?",
     "¿Quién ha dirigido más tesis de doctorado?",
     "¿Qué temas están creciendo en el CIC?",
-    "¿Qué es el aprendizaje por refuerzo?",
+    "¿Qué laboratorios colaboran más entre sí?",
 ]
 # Answers the visitor can report: the ones a model wrote. Fixed texts are ours.
 REPORTABLE = {Outcome.ANSWERED, Outcome.REPLIED}
@@ -275,11 +275,22 @@ def pick_example(question: str) -> None:
     st.session_state["pending"] = question
 
 
-st.title("Pregúntale al CIC")
-st.caption(NOTICE)
-
 chat = conversation()
 exchanges: list[Exchange] = chat["exchanges"]
+if exchanges:
+    heading, reset = st.columns([4, 1], vertical_alignment="bottom")
+    heading.title("Pregúntale al CIC")
+    reset.button(
+        "Nueva conversación",
+        icon=":material/add_comment:",
+        key="new-chat-top",
+        on_click=new_conversation,
+        width="stretch",
+    )
+else:
+    st.title("Pregúntale al CIC")
+st.caption(NOTICE)
+
 for exchange in exchanges:
     draw_exchange(chat["id"], exchange)
 
@@ -298,5 +309,10 @@ if pending:
     st.rerun()
 
 if exchanges:
-    st.button("Nueva conversación", icon=":material/add_comment:", on_click=new_conversation)
+    st.button(
+        "Nueva conversación",
+        icon=":material/add_comment:",
+        key="new-chat-bottom",
+        on_click=new_conversation,
+    )
 footer()

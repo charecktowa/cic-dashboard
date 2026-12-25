@@ -34,32 +34,29 @@ def render_profile(person: str) -> None:
     st.caption(profile["lab"] or "Sin laboratorio en el CIC (participa como persona externa)")
     render_snii(person)
     render_cards(profile, per_year)
-    overview, theses, by_year, venues, projects, topics, standing, publications = st.tabs(
+    overview, theses, production, projects_and_topics, publications = st.tabs(
         [
             "Panorama",
             "Tesis",
-            "Producción por año",
-            "Dónde publica",
-            "Proyectos",
-            "Temas y colaboración",
-            "Su lugar en el CIC",
+            "Producción y revistas",
+            "Proyectos y temas",
             "Publicaciones (OpenAlex)",
         ]
     )
     with overview:
         render_overview(person, profile)
+        st.divider()
+        render_standing(person, profile)
     with theses:
         render_theses(person)
-    with by_year:
+    with production:
         render_by_year(person, per_year)
-    with venues:
+        st.divider()
         render_venues(person)
-    with projects:
+    with projects_and_topics:
         render_projects(person)
-    with topics:
+        st.divider()
         render_topics(person)
-    with standing:
-        render_standing(person, profile)
     with publications:
         render_openalex(person)
     explain(

@@ -54,9 +54,10 @@ cita su origen en cada página y no tiene fines de lucro.
 
 - **Una tesis pertenece al laboratorio de su Director 1.** Si el Director 1 no tiene perfil
   en el CIC, la tesis no tiene laboratorio.
-- **Los temas salen de los títulos**, no de resúmenes ni del texto completo. Se buscan
-  palabras, no significados: *“aprendizaje profundo”* y *“deep learning”* son términos
-  distintos.
+- **Los temas salen de los títulos**, no de resúmenes ni del texto completo. En **Temas**
+  se cuentan palabras y pares de palabras, no significados: *“aprendizaje profundo”* y
+  *“deep learning”* son términos distintos (en cambio, **Encuentra tu lab** sí compara
+  significados entre español e inglés cuando la búsqueda semántica está activa).
 - **El catálogo no está completo ni es perfecto.** Puede haber homónimos, nombres escritos de
   varias formas o publicaciones que el sitio no registra. El año en curso siempre es parcial.
 

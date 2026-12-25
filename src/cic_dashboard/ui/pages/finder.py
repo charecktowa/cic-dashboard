@@ -38,6 +38,7 @@ EXAMPLES = {
     "Educación": "aprendizaje automático aplicado a la educación",
 }
 NO_LAB = "Sin laboratorio en el CIC"
+ADVISOR_PAGE_SIZE = 5
 # One line per AI helper call, without the idea; searches log theirs in SearchService.
 log = logging.getLogger("cic.finder")
 
@@ -327,8 +328,10 @@ if submitted:
         footer()
         st.stop()
     st.session_state["results"] = search(idea.strip())
+    st.session_state["advisor_limit"] = ADVISOR_PAGE_SIZE
 elif pending:
     st.session_state["results"] = search(pending)
+    st.session_state["advisor_limit"] = ADVISOR_PAGE_SIZE
 
 results: Results | None = st.session_state.get("results")
 if results is None:
@@ -455,21 +458,20 @@ with left:
         fig.update_layout(coloraxis_showscale=False, height=60 * top_labs.height + 60)
         fig.update_xaxes(range=[0, 105])
         show(fig)
+advisor_limit = st.session_state.get("advisor_limit", ADVISOR_PAGE_SIZE)
+visible_people = people.head(advisor_limit)
+
 with right:
     st.subheader("Personas afines")
     # The color is the person's home lab, the one on the card below and in the rest of the
     # app. recommend() brings the closest work's lab, which in a co-directed thesis can be
     # another. Without a lab, a label: Plotly Express drops bars with a null color.
     home = dict(profiles.select("person", "lab").iter_rows())
-    top_people = (
-        people.head(5)
-        .with_columns(
-            lab=pl.col("person")
-            .replace_strict(home, default=None, return_dtype=pl.String)
-            .fill_null(NO_LAB)
-        )
-        .sort("affinity")
-    )
+    top_people = visible_people.with_columns(
+        lab=pl.col("person")
+        .replace_strict(home, default=None, return_dtype=pl.String)
+        .fill_null(NO_LAB)
+    ).sort("affinity")
     if top_people.is_empty():
         st.info("No hay asesores con títulos relacionados.")
     else:
@@ -482,7 +484,7 @@ with right:
             color_discrete_map=lab_colors(),
             hover_data={"lab": True, "matched": True, "affinity": True},
             labels=chart_labels,
-            category_orders={"person": people.head(5)["person"].to_list()},
+            category_orders={"person": visible_people["person"].to_list()},
         )
         # The legend goes on top: at the bottom it overlapped the axis title, and a negative "y"
         # does not work for every height, since it is a fraction of a chart that grows per person.
@@ -493,8 +495,8 @@ with right:
         fig.update_xaxes(range=[0, 105])
         show(fig)
 
-st.subheader("Cinco asesores y las obras relacionadas")
-people_rows = list(people.head(5).iter_rows(named=True))
+st.subheader("Asesores y obras relacionadas")
+people_rows = list(visible_people.iter_rows(named=True))
 for start in range(0, len(people_rows), 2):
     columns = st.columns(2, gap="large")
     for column, row in zip(columns, people_rows[start : start + 2], strict=False):
@@ -533,6 +535,17 @@ for start in range(0, len(people_rows), 2):
                     else None
                 )
                 profile_dialog(row["person"], intro=fit)
+
+if people.height > len(people_rows):
+    remaining = people.height - len(people_rows)
+    more = min(ADVISOR_PAGE_SIZE, remaining)
+    if st.button(
+        f"Mostrar {more} más",
+        key="show-more-advisors",
+        icon=":material/expand_more:",
+    ):
+        st.session_state["advisor_limit"] = advisor_limit + ADVISOR_PAGE_SIZE
+        st.rerun()
 
 st.subheader("¿Tu tema está creciendo?")
 if recognized:

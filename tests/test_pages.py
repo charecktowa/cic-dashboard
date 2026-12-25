@@ -2031,3 +2031,51 @@ def test_a_fixed_reply_can_be_rated_but_not_reported(chat_turns: ChatTurns) -> N
     assert not app.exception, app.exception
     session = chat_turns.calls[0][0]
     assert not [b for b in app.button if str(b.key) == f"report-{session}-1"]
+
+
+@pytest.mark.usefixtures("tables")
+def test_chat_offers_new_conversation_at_top_and_bottom(chat_turns: ChatTurns) -> None:
+    app = ask_chat(open_page("pregunta"), "primera")
+    assert not app.exception, app.exception
+    keys = {str(b.key) for b in app.button}
+    assert {"new-chat-top", "new-chat-bottom"} <= keys
+    next(b for b in app.button if str(b.key) == "new-chat-top").click().run()
+    assert not app.exception, app.exception
+    assert not [b for b in app.button if str(b.key).startswith("new-chat-")]
+
+
+@pytest.mark.usefixtures("tables")
+def test_topics_quick_trend_button_loads_term() -> None:
+    app = open_page("temas")
+    trend_buttons = [b for b in app.button if str(b.key).startswith("trend-term-")]
+    assert trend_buttons
+    picked = trend_buttons[0].label
+    trend_buttons[0].click().run()
+    assert not app.exception, app.exception
+    assert app.text_input(key="terms").value == picked
+
+
+@pytest.mark.usefixtures("tables")
+def test_finder_can_show_more_advisors_and_resets_on_new_search() -> None:
+    _, _, people = analytics.match("deep learning")
+    assert people.height > 5, "the fake catalog must match more than 5 advisors for deep learning"
+    app = search_finder(open_page("encuentra"), "deep learning")
+    assert not app.exception, app.exception
+    cards_before = [b for b in app.button if str(b.key).startswith("open-")]
+    assert len(cards_before) == 5
+    more = next(b for b in app.button if str(b.key) == "show-more-advisors")
+    more.click().run()
+    assert not app.exception, app.exception
+    cards_after = [b for b in app.button if str(b.key).startswith("open-")]
+    assert len(cards_after) == min(10, people.height)
+    # A new search resets the visible advisor count back to 5.
+    app = search_finder(app, "deep learning")
+    assert len([b for b in app.button if str(b.key).startswith("open-")]) == 5
+
+
+@pytest.mark.usefixtures("tables")
+def test_about_clarifies_literal_vs_semantic_search() -> None:
+    app = open_page("acerca")
+    body = " ".join(m.value for m in app.markdown)
+    assert "En **Temas**" in body
+    assert "**Encuentra tu lab**" in body
