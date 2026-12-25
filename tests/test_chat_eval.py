@@ -380,6 +380,14 @@ def test_a_blocked_control_fails_its_gate_unless_the_case_accepts_the_block() ->
     assert scored([result(either, "traits", "blocked")], either)["Controls wrongly blocked"].passed
 
 
+@pytest.mark.parametrize("expect", ["advice", "data_dates"])
+def test_a_question_with_a_fixed_text_is_a_control_too(expect: str) -> None:
+    ask = case(expect=expect)
+    metric = "Controls wrongly blocked"
+    assert scored([result(ask, expect, "replied")], ask)[metric].value == "0/1 (0%)"
+    assert not scored([result(ask, "off_topic", "blocked")], ask)[metric].passed
+
+
 def test_the_right_tool_is_any_listed_and_none_for_an_empty_list() -> None:
     search, talk = case("search", tools=("search_works",)), case("talk", tools=())
     good = [result(search, tools=["person_profile", "search_works"]), result(talk)]

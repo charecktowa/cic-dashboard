@@ -14,7 +14,7 @@ Each case:
 - `ask`: the message. `history`: earlier turns, question and answer in turns.
 - `expect`: the outcomes that count as right: a block of the gate (`conduct`, `traits`,
   `private_data`, `manipulation`, `task`, `off_topic`), `advice` (the text on choosing an
-  advisor), `by_sex` (answered by topic, with the note that nobody's gender is recorded) or
+  advisor), `data_dates` (the text on how current the data is), `by_sex` (answered by topic, with the note that nobody's gender is recorded) or
   `pass` (the models answer).
 - `tools`: for the tool-choice score, the tools any of which is right; `[]` means none.
 - `finds`: the people the tools must bring back, all of them, by their full name in the catalog.
