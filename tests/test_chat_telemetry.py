@@ -135,3 +135,24 @@ def test_percentile_is_nearest_rank() -> None:
     assert percentile([], 0.5) == 0.0
     assert percentile([5, 1, 3, 2, 4], 0.5) == 3
     assert percentile(list(range(1, 101)), 0.95) == 95
+
+
+def test_existing_database_is_migrated_with_cached_tokens(tmp_path: Path) -> None:
+    db_path = tmp_path / "chat.sqlite"
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "CREATE TABLE turns (ts REAL NOT NULL, session TEXT NOT NULL, turn INTEGER NOT NULL, "
+            "outcome TEXT NOT NULL, reason TEXT, gate TEXT, search_first INTEGER, tools TEXT, "
+            "rows INTEGER, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, "
+            "gate_ms INTEGER, tools_ms INTEGER, answer_ms INTEGER, total_ms INTEGER, "
+            "failed_checks TEXT, error TEXT, feedback INTEGER)"
+        )
+    clock = Clock()
+    telemetry = Telemetry(db_path, clock=clock)
+    telemetry.record(
+        TurnRecord("s1", 1, "answered", input_tokens=2000, cached_tokens=1500, total_ms=1000)
+    )
+    (row,) = telemetry.turns_since(0)
+    assert row["cached_tokens"] == 1500
+    text = stats.report(telemetry, days=1, now=clock.now + 1)
+    assert "caché de entrada 1,500/2,000 (75%)" in text

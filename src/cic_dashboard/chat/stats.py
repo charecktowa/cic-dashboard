@@ -29,12 +29,19 @@ def summary(turns: Sequence[dict[str, Any]]) -> list[str]:
     answered = [t["total_ms"] for t in turns if t["outcome"] == "answered"]
     rated = [t["feedback"] for t in turns if t["feedback"] is not None]
     cost = sum(t["cost_usd"] or 0 for t in turns)
+    total_input = sum(t["input_tokens"] or 0 for t in turns)
+    total_cached = sum(t.get("cached_tokens") or 0 for t in turns)
     lines = [
         f"  mensajes {len(turns)}  costo ${cost:.4f}",
         "  resultados " + ", ".join(f"{k} {v}" for k, v in outcomes.most_common()),
         f"  latencia de respuestas p50 {percentile(answered, 0.5) / 1000:.1f} s  "
         f"p95 {percentile(answered, 0.95) / 1000:.1f} s",
     ]
+    if total_input > 0 and total_cached > 0:
+        lines.append(
+            f"  caché de entrada {total_cached:,}/{total_input:,} "
+            f"({total_cached / total_input:.0%})"
+        )
     if tools:
         lines.append("  herramientas " + ", ".join(f"{k} {v}" for k, v in tools.most_common()))
     if checks:

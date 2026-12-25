@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS turns (
     tools TEXT,
     rows INTEGER,
     input_tokens INTEGER,
+    cached_tokens INTEGER,
     output_tokens INTEGER,
     cost_usd REAL,
     gate_ms INTEGER,
@@ -82,6 +83,7 @@ class TurnRecord:
     tools: list[dict[str, Any]] = field(default_factory=list)
     rows: int = 0
     input_tokens: int = 0
+    cached_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
     gate_ms: int = 0
@@ -136,6 +138,7 @@ class Telemetry:
                 if not self._ready:
                     db.execute("PRAGMA journal_mode=WAL")
                     db.executescript(SCHEMA)
+                    ensure_columns(db)
                     self._ready = True
                 with db:
                     yield db
@@ -205,6 +208,13 @@ class Telemetry:
             for column in ("gate", "tools", "failed_checks"):
                 row[column] = json.loads(row[column] or "null")
         return rows
+
+
+def ensure_columns(db: sqlite3.Connection) -> None:
+    """Adds columns introduced after initial deployment to an existing SQLite database."""
+    columns = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
+    if "cached_tokens" not in columns:
+        db.execute("ALTER TABLE turns ADD COLUMN cached_tokens INTEGER")
 
 
 def expire(db: sqlite3.Connection, now: float) -> int:
