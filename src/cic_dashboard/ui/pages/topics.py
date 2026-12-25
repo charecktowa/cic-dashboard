@@ -29,6 +29,13 @@ def use_suggestion() -> None:
         st.session_state["terms"] = SUGGESTIONS[picked]
 
 
+def follow_term(term: str) -> None:
+    st.session_state["terms"] = term
+    # The search box no longer holds the chosen idea: left selected, clicking it again would
+    # only deselect it, without bringing its terms back.
+    st.session_state["suggestion"] = None
+
+
 st.title("Temas")
 st.markdown(
     "Todos los títulos del CIC (tesis, artículos, congresos y proyectos) partidos en palabras "
@@ -126,7 +133,8 @@ Las tesis no tienen año en el catálogo, así que solo aparecen en la gráfica 
 st.subheader("¿Qué temas crecen y cuáles van a la baja?")
 st.markdown(
     "Compara qué tanto aparece cada término en los títulos recientes contra la ventana "
-    "anterior del mismo tamaño. Copia un término en el buscador de arriba para ver su curva."
+    "anterior del mismo tamaño. Elige un término abajo o escríbelo en el buscador de arriba "
+    "para ver su curva."
 )
 left, right, note = st.columns([2, 2, 1])
 window = left.slider("Ventana (años)", 2, 8, 4)
@@ -161,6 +169,25 @@ fig = px.bar(
 fig.update_yaxes(categoryorder="total ascending")
 fig.update_layout(height=18 * shown.height + 140, legend={"orientation": "h", "y": 1.05})
 show(fig)
+# Only terms with a curve in the sources picked above: the comparison reads every source, and
+# a term without dated titles in the picked ones would lead to an empty chart.
+with_curve = term_year.filter(pl.col("source").is_in(picked)).drop_nulls("year")["term"].unique()
+followable = rising.filter(pl.col("term").is_in(with_curve.to_list()))
+quick_terms = (
+    followable.filter(pl.col("change") > 0).tail(4)["term"].reverse().to_list()
+    + followable.filter(pl.col("change") < 0).head(4)["term"].to_list()
+)
+if quick_terms:
+    st.caption("Ver la curva de un término arriba:")
+    with st.container(horizontal=True, gap="small"):
+        for idx, term in enumerate(quick_terms):
+            st.button(
+                term,
+                key=f"trend-term-{idx}",
+                icon=":material/show_chart:",
+                on_click=follow_term,
+                args=(term,),
+            )
 explain(
     """
 Para cada término se calcula qué porcentaje de los títulos fechados (artículos, congresos y

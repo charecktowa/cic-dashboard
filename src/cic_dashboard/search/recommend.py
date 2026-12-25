@@ -36,6 +36,7 @@ def recommend(
     *,
     group_by: str,
     limit: int = 5,
+    pool: int | None = None,
 ) -> pl.DataFrame:
     """Groups the most relevant titles by person or by lab.
 
@@ -49,11 +50,18 @@ def recommend(
     candidate stays as evidence, and their RELATED_SHOWN closest works go in `related`. A lab's
     works also say who took part, from any lab and the most direct role first:
     `evidence_people` and, for each work in `related`, `related_people`.
+
+    `pool` is how many candidates compete, twice `limit` unless given. It decides who comes
+    first, so a longer list is asked for with the same pool: raising `limit` alone would also
+    change its first rows.
     """
     if group_by not in {"person", "lab"}:
         raise ValueError("group_by must be 'person' or 'lab'")
     if limit < 1:
         raise ValueError("limit must be positive")
+    if pool is None:
+        # Twice as many candidates as are shown: depth decides who stays.
+        pool = 2 * limit
     if ranked.is_empty() or index.links.is_empty():
         return empty_result(group_by)
 
@@ -77,8 +85,7 @@ def recommend(
     if links.is_empty():
         return empty_result(group_by)
 
-    # Twice as many candidates as are shown: depth decides who stays.
-    chosen = pick_candidates(links, group_by, pool=2 * limit)
+    chosen = pick_candidates(links, group_by, pool=pool)
     order = {key: position for position, key in enumerate(chosen)}
     stats = depth_stats(links, group_by)
     evidence = pl.DataFrame(

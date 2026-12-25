@@ -34,6 +34,11 @@ from cic_dashboard.snapshot.store import load, snapshot_date, snapshot_generatio
 # One line per search, without the idea: how many there are and how each was resolved.
 log = logging.getLogger("cic.finder")
 
+# Every advisor who competes for the five the finder shows first, so "Mostrar más" has more to
+# show. The pool stays at ten, as for a list of five: with a larger one, the first five were
+# others in up to a third of 60 searches (2026-12-25).
+ADVISOR_POOL = 10
+
 
 class Fallback(StrEnum):
     """Why a search used the term match instead of the semantic index.
@@ -197,7 +202,9 @@ class SearchService:
                 hybrid = self.backend.ranking(query, version, index)
                 ranked, reranked = self.reranked(query, hybrid)
                 labs = recommend.recommend(index, ranked, group_by="lab")
-                people = recommend.recommend(index, ranked, group_by="person")
+                people = recommend.recommend(
+                    index, ranked, group_by="person", limit=ADVISOR_POOL, pool=ADVISOR_POOL
+                )
         except QuotaExceededError as exceeded:
             return term_results(query, Fallback.QUOTA, exceeded.reason)
         except DashScopeError:

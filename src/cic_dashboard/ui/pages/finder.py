@@ -38,6 +38,8 @@ EXAMPLES = {
     "Educación": "aprendizaje automático aplicado a la educación",
 }
 NO_LAB = "Sin laboratorio en el CIC"
+# Advisors shown at first, and how many more each "Mostrar más" adds.
+ADVISOR_PAGE_SIZE = 5
 # One line per AI helper call, without the idea; searches log theirs in SearchService.
 log = logging.getLogger("cic.finder")
 
@@ -267,6 +269,11 @@ def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
         st.caption("No se pudo generar un resumen confiable para esta persona.")
 
 
+def show_more_advisors() -> None:
+    shown = st.session_state.get("advisor_limit", ADVISOR_PAGE_SIZE)
+    st.session_state["advisor_limit"] = shown + ADVISOR_PAGE_SIZE
+
+
 def search_neighbor(query: str) -> None:
     """Runs a nearby area's search as if the visitor had typed it."""
     set_idea(query)
@@ -327,8 +334,10 @@ if submitted:
         footer()
         st.stop()
     st.session_state["results"] = search(idea.strip())
+    st.session_state["advisor_limit"] = ADVISOR_PAGE_SIZE
 elif pending:
     st.session_state["results"] = search(pending)
+    st.session_state["advisor_limit"] = ADVISOR_PAGE_SIZE
 
 results: Results | None = st.session_state.get("results")
 if results is None:
@@ -455,21 +464,20 @@ with left:
         fig.update_layout(coloraxis_showscale=False, height=60 * top_labs.height + 60)
         fig.update_xaxes(range=[0, 105])
         show(fig)
+advisor_limit = st.session_state.get("advisor_limit", ADVISOR_PAGE_SIZE)
+visible_people = people.head(advisor_limit)
+
 with right:
     st.subheader("Personas afines")
     # The color is the person's home lab, the one on the card below and in the rest of the
     # app. recommend() brings the closest work's lab, which in a co-directed thesis can be
     # another. Without a lab, a label: Plotly Express drops bars with a null color.
     home = dict(profiles.select("person", "lab").iter_rows())
-    top_people = (
-        people.head(5)
-        .with_columns(
-            lab=pl.col("person")
-            .replace_strict(home, default=None, return_dtype=pl.String)
-            .fill_null(NO_LAB)
-        )
-        .sort("affinity")
-    )
+    top_people = visible_people.with_columns(
+        lab=pl.col("person")
+        .replace_strict(home, default=None, return_dtype=pl.String)
+        .fill_null(NO_LAB)
+    ).sort("affinity")
     if top_people.is_empty():
         st.info("No hay asesores con títulos relacionados.")
     else:
@@ -482,7 +490,7 @@ with right:
             color_discrete_map=lab_colors(),
             hover_data={"lab": True, "matched": True, "affinity": True},
             labels=chart_labels,
-            category_orders={"person": people.head(5)["person"].to_list()},
+            category_orders={"person": visible_people["person"].to_list()},
         )
         # The legend goes on top: at the bottom it overlapped the axis title, and a negative "y"
         # does not work for every height, since it is a fraction of a chart that grows per person.
@@ -493,8 +501,8 @@ with right:
         fig.update_xaxes(range=[0, 105])
         show(fig)
 
-st.subheader("Cinco asesores y las obras relacionadas")
-people_rows = list(people.head(5).iter_rows(named=True))
+st.subheader("Asesores y obras relacionadas")
+people_rows = list(visible_people.iter_rows(named=True))
 for start in range(0, len(people_rows), 2):
     columns = st.columns(2, gap="large")
     for column, row in zip(columns, people_rows[start : start + 2], strict=False):
@@ -533,6 +541,14 @@ for start in range(0, len(people_rows), 2):
                     else None
                 )
                 profile_dialog(row["person"], intro=fit)
+
+if people.height > len(people_rows):
+    st.button(
+        f"Mostrar {min(ADVISOR_PAGE_SIZE, people.height - len(people_rows))} más",
+        key="show-more-advisors",
+        icon=":material/expand_more:",
+        on_click=show_more_advisors,
+    )
 
 st.subheader("¿Tu tema está creciendo?")
 if recognized:
@@ -584,7 +600,8 @@ no tiene otra obra relacionada.
 **El orden.** Va primero quien trabaja tu tema de fondo: cuenta la relevancia de sus tres
 obras más afines, la mejor completa, la segunda a la mitad y la tercera a un cuarto. Una obra
 que trata justo tu tema pesa mucho más que una que solo lo toca. Así, entre obras igual de
-cercanas gana quien tiene varias, pero varias poco afines no ganan a una muy cercana.
+cercanas gana quien tiene varias, pero varias poco afines no ganan a una muy cercana. Se
+muestran cinco personas; **Mostrar más** enseña las siguientes, en el mismo orden.
 
 En la búsqueda semántica, si ningún título del catálogo menciona una palabra de tu idea de 6
 letras o más, la página lo dice.

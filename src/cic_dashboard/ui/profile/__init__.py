@@ -1,6 +1,6 @@
 """A person's advisor profile. Perfiles, Asesores, Laboratorios and the finder use it.
 
-render_profile() draws the header and one tab per module of this package.
+render_profile() draws the header and the tabs; a tab can join several sections.
 """
 
 from collections.abc import Callable
@@ -34,32 +34,34 @@ def render_profile(person: str) -> None:
     st.caption(profile["lab"] or "Sin laboratorio en el CIC (participa como persona externa)")
     render_snii(person)
     render_cards(profile, per_year)
-    overview, theses, by_year, venues, projects, topics, standing, publications = st.tabs(
+    overview, theses, production, projects_and_topics, publications = st.tabs(
         [
             "Panorama",
             "Tesis",
-            "Producción por año",
-            "Dónde publica",
-            "Proyectos",
-            "Temas y colaboración",
-            "Su lugar en el CIC",
+            "Producción y revistas",
+            "Proyectos y temas",
             "Publicaciones (OpenAlex)",
         ]
     )
     with overview:
         render_overview(person, profile)
+        st.divider()
+        st.markdown("#### Su lugar en el CIC")
+        render_standing(person, profile)
     with theses:
         render_theses(person)
-    with by_year:
+    with production:
+        st.markdown("#### Producción por año")
         render_by_year(person, per_year)
-    with venues:
+        st.divider()
+        st.markdown("#### Dónde publica")
         render_venues(person)
-    with projects:
+    with projects_and_topics:
+        st.markdown("#### Proyectos")
         render_projects(person)
-    with topics:
+        st.divider()
+        st.markdown("#### Temas y colaboración")
         render_topics(person)
-    with standing:
-        render_standing(person, profile)
     with publications:
         render_openalex(person)
     explain(

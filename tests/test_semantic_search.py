@@ -103,6 +103,30 @@ def test_one_work_backs_one_person_the_most_direct_role() -> None:
     assert people["affinity"].n_unique() == 3
 
 
+def test_a_longer_list_with_the_same_pool_keeps_the_first_rows() -> None:
+    # P0..P5 have one work each, from closest to farthest. Deep's three works come after them:
+    # less close, but together they weigh more than any single one.
+    singles = [(f"s{i}", f"Obra {i}", f"P{i}", [1.0, 0.01 * i]) for i in range(6)]
+    deep = [(f"d{i}", f"Fondo {i}", "Deep", [1.0, 0.1 + 0.01 * i]) for i in range(3)]
+    frame = pl.DataFrame(
+        singles + deep, schema=["title_id", "title", "person", "embedding"], orient="row"
+    ).with_columns(
+        source=pl.lit("Artículo"),
+        lab=pl.col("person"),
+        model=pl.lit("qwen3.7-text-embedding"),
+        dimension=pl.lit(1024),
+    )
+    index = prepare_index(frame)
+    ranked = rank_titles(index, [1.0, 0.0])
+    short = recommend(index, ranked, group_by="person", limit=3)
+    longer = recommend(index, ranked, group_by="person", limit=6, pool=6)
+    assert short["person"].to_list() == ["P0", "P1", "P2"]
+    assert longer.head(3).equals(short)
+    assert longer["affinity"].is_sorted(descending=True)
+    # Raising only the limit lets Deep compete, and it takes the first place.
+    assert recommend(index, ranked, group_by="person", limit=6)["person"][0] == "Deep"
+
+
 def test_one_work_backs_one_lab() -> None:
     index = prepare_index(shared_work_frame())
     labs = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="lab", limit=3)

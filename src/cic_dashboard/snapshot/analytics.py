@@ -90,7 +90,9 @@ def rising_terms(window: int, min_titles: int, *, year: int | None = None) -> pl
             )
             * 100
         )
-        .sort("change")
+        # Tied terms go by name: group_by() returns them in any order, and the page's buttons
+        # changed places from one rerun to the next.
+        .sort("change", "term")
     )
 
 
