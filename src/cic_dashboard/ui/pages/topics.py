@@ -31,6 +31,9 @@ def use_suggestion() -> None:
 
 def follow_term(term: str) -> None:
     st.session_state["terms"] = term
+    # The search box no longer holds the chosen idea: left selected, clicking it again would
+    # only deselect it, without bringing its terms back.
+    st.session_state["suggestion"] = None
 
 
 st.title("Temas")
@@ -166,9 +169,13 @@ fig = px.bar(
 fig.update_yaxes(categoryorder="total ascending")
 fig.update_layout(height=18 * shown.height + 140, legend={"orientation": "h", "y": 1.05})
 show(fig)
+# Only terms with a curve in the sources picked above: the comparison reads every source, and
+# a term without dated titles in the picked ones would lead to an empty chart.
+with_curve = term_year.filter(pl.col("source").is_in(picked)).drop_nulls("year")["term"].unique()
+followable = rising.filter(pl.col("term").is_in(with_curve.to_list()))
 quick_terms = (
-    rising.filter(pl.col("change") > 0).tail(4)["term"].reverse().to_list()
-    + rising.filter(pl.col("change") < 0).head(4)["term"].to_list()
+    followable.filter(pl.col("change") > 0).tail(4)["term"].reverse().to_list()
+    + followable.filter(pl.col("change") < 0).head(4)["term"].to_list()
 )
 if quick_terms:
     st.caption("Ver la curva de un término arriba:")
