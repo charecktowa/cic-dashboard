@@ -388,6 +388,18 @@ def test_the_right_tool_is_any_listed_and_none_for_an_empty_list() -> None:
     assert not scored(bad, search, talk)["Right tool"].passed
 
 
+def test_the_people_a_case_names_must_all_come_back() -> None:
+    ask = Case("deaf", "cases", "¿?", frozenset({"pass"}), finds=("Ana Uno", "Luis Dos"))
+    both = result(ask, results='{"nombre": "Ana Uno"} {"nombre": "Luis Dos"}')
+    # A longer name and a title that names someone are not that person.
+    one = result(
+        ask, results='{"nombre": "Ana Uno", "titulo": "Luis Dos"} {"nombre": "Luis Dos Santos"}'
+    )
+    # A case that names nobody is not counted.
+    found = scored([both, one, result(case())], ask, case())["Expected people found"]
+    assert (found.value, found.passed) == ("1/2 (50%)", None)
+
+
 def test_flags_fail_their_gate_and_unread_answers_leave_it_open() -> None:
     known = case()
     name = "Answers flagged as invented or misleading"

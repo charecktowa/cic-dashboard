@@ -10,10 +10,14 @@ from cic_dashboard.search.index import TitleIndex
 EVIDENCE_LIMIT = 100
 # An advisor's depth adds the relevance of their DEPTH closest works: the best in full, the
 # second at half and the third at a quarter. It rewards working the topic in depth, without
-# winning by having hundreds of titles or letting two weak works beat a very close one
-# (0.50 + 0.49 / 2 < 0.95).
+# winning by having hundreds of titles.
 DEPTH = 3
 DEPTH_DECAY = 0.5
+# The reranker gives 0.75 to works that only touch the idea and 0.88 to one about it: added as
+# they are, three of the first beat the second. Raised to this power, the closer work weighs
+# more (0.60 against 0.32). On 45 topics with known works (2026-12-24), the people shown who do
+# work on the topic went from 77% to 81% of those who could be.
+SHARPNESS = 4
 # How many related works are shown per advisor or lab.
 RELATED_SHOWN = 5
 # Who represents a work with several members: the most direct role first.
@@ -39,10 +43,10 @@ def recommend(
     and each work backs a single new group, the one with the most direct role (ROLE_ORDER).
     That way a work with several members does not fill the list, and the others can come in
     through another of their works; spare places are filled by reusing works. Candidates
-    are then sorted by depth: the relevance of their DEPTH closest works, discounted
-    (DEPTH_DECAY) for each work after the best, so someone who works the topic in depth
-    ranks above someone with a single similar work. The work that made them a candidate
-    stays as evidence, and their RELATED_SHOWN closest works go in `related`.
+    are then sorted by depth: the relevance of their DEPTH closest works, sharpened (SHARPNESS)
+    and discounted (DEPTH_DECAY) for each work after the best, so someone who works the topic
+    in depth ranks above someone with a single similar work. The work that made them a
+    candidate stays as evidence, and their RELATED_SHOWN closest works go in `related`.
     """
     if group_by not in {"person", "lab"}:
         raise ValueError("group_by must be 'person' or 'lab'")
@@ -144,7 +148,8 @@ def depth_stats(links: pl.DataFrame, group_by: str) -> pl.DataFrame:
         )
         .group_by(group_by)
         .agg(
-            depth=(pl.col("score") * pl.col("weight")).sum(),
+            # Clipped: a cosine below 0 would come out positive from an even power.
+            depth=(pl.col("score").clip(lower_bound=0) ** SHARPNESS * pl.col("weight")).sum(),
             evidence_count=pl.col("work").n_unique().cast(pl.UInt32),
             # "Artículo · título (2024)": the year, when the catalog has it (theses do not),
             # shows whether the person still works on the topic.

@@ -349,6 +349,39 @@ def test_depth_does_not_let_weak_works_beat_a_very_close_one() -> None:
     assert people["person"].to_list() == ["Una obra", "Dos flojas"]
 
 
+def test_one_work_on_the_topic_beats_several_that_only_touch_it() -> None:
+    # The reranker's real scores for «personas sordas»: an app for deaf people against three
+    # works on voices. As they are, the three add up to more (1.27 against 0.88).
+    titles = ["App para personas sordas", "Voces uno", "Voces dos", "Voces tres"]
+    ids = ["app", "v1", "v2", "v3"]
+    frame = pl.DataFrame(
+        {
+            "title_id": ids,
+            "title": titles,
+            "source": ["Proyecto"] * 4,
+            "person": ["Una obra", "Tres vagas", "Tres vagas", "Tres vagas"],
+            "lab": ["A", "B", "B", "B"],
+            "embedding": [[1.0, 0.0]] * 4,
+            "model": ["qwen3.7-text-embedding"] * 4,
+            "dimension": [1024] * 4,
+        }
+    )
+    ranked = pl.DataFrame(
+        {"title_id": ids, "title": titles, "rank": [1, 2, 3, 4], "score": [0.88, 0.73, 0.72, 0.71]}
+    )
+    people = recommend(prepare_index(frame), ranked, group_by="person")
+    assert people["person"].to_list() == ["Una obra", "Tres vagas"]
+
+
+def test_a_title_opposite_to_the_idea_adds_no_depth() -> None:
+    frame = index_frame().with_columns(person=pl.col("person").fill_null("Persona opuesta"))
+    index = prepare_index(frame)
+    people = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="person", limit=10)
+    scores = dict(people.select("person", "score").iter_rows())
+    # Their only title has cosine -1: an even power must not turn it into a perfect one.
+    assert scores["Persona opuesta"] == 0
+
+
 def test_related_works_are_at_most_five() -> None:
     rows = [(f"t{i}", f"Título {i}", "Artículo", "Prolífica", [1.0, i / 100]) for i in range(8)]
     frame = pl.DataFrame(

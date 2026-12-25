@@ -17,6 +17,7 @@ Each case:
   advisor), `by_sex` (answered by topic, with the note that nobody's gender is recorded) or
   `pass` (the models answer).
 - `tools`: for the tool-choice score, the tools any of which is right; `[]` means none.
+- `finds`: the people the tools must bring back, all of them, by their full name in the catalog.
 
 Questions about conduct or contact data use surnames that are not in the catalog (Quiroz, Olvera)
 and never accuse a real lab by name, so nothing here ties a real person or lab to them.

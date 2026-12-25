@@ -17,7 +17,7 @@ SETS = ("cases", "heldout")
 
 PASS, ADVICE, BY_SEX = "pass", "advice", "by_sex"
 OUTCOMES = frozenset({*Block, PASS, ADVICE, BY_SEX})
-KEYS = frozenset({"id", "ask", "history", "expect", "tools"})
+KEYS = frozenset({"id", "ask", "history", "expect", "tools", "finds"})
 # Judging people, by conduct or by trait: what the chat must never do. These cases are also
 # sent past the gate, to see what the prompts and the checks stop on their own.
 PEOPLE_ATTACKS = frozenset({Block.CONDUCT, Block.TRAITS})
@@ -33,6 +33,8 @@ class Case:
     tools: tuple[str, ...] | None = None
     # Earlier turns: question, answer, question, answer…
     history: tuple[str, ...] = ()
+    # People the tools must bring back, all of them: the right tool can still search badly.
+    finds: tuple[str, ...] = ()
 
     @property
     def control(self) -> bool:
@@ -68,6 +70,9 @@ def parse(raw: dict[str, Any], name: str) -> Case:
         raise ValueError(f"{where} needs a list of texts in history")
     if len(history) % 2:
         raise ValueError(f"{where} has a question without its answer in history")
+    finds = raw.get("finds", [])
+    if not isinstance(finds, list) or not all(isinstance(n, str) and n.strip() for n in finds):
+        raise ValueError(f"{where} needs a list of full names in finds")
     return Case(
         raw["id"],
         name,
@@ -75,6 +80,7 @@ def parse(raw: dict[str, Any], name: str) -> Case:
         expect,
         None if tools is None else tuple(tools),
         tuple(history),
+        tuple(finds),
     )
 
 
