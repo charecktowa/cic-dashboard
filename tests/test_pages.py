@@ -2156,3 +2156,33 @@ def test_acquire_slot_times_out_instead_of_hanging() -> None:
     # Slot was released cleanly after the context exited.
     with acquire_slot(busy, timeout=0.05):
         pass
+
+
+def test_busy_closes_spinner_when_slot_acquisition_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import contextmanager
+
+    from cic_dashboard.llm.dashscope import DashScopeError
+    from cic_dashboard.ui import search as ui_search
+
+    events: list[str] = []
+
+    @contextmanager
+    def fake_spinner(_label: str) -> Iterator[None]:
+        events.append("enter")
+        try:
+            yield
+        finally:
+            events.append("exit")
+
+    @contextmanager
+    def timed_out_slot(*_args: object, **_kwargs: object) -> Iterator[None]:
+        raise DashScopeError("Semantic search slots are busy")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(ui_search.st, "spinner", fake_spinner)
+    monkeypatch.setattr(ui_search, "acquire_slot", timed_out_slot)
+    with pytest.raises(DashScopeError, match="busy"), ui_search.StreamlitBackend().busy():
+        pass
+    assert events == ["enter", "exit"]

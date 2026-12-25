@@ -191,7 +191,8 @@ def test_the_judge_sees_prior_conversation_on_follow_ups(evaluate: Any) -> None:
     )
     evaluate(client).turn(follow_up, 1)
     assert "CONVERSACIÓN PREVIA:" in client.read
-    assert "Persona 1 trabaja en robots." in client.read
+    assert "Usuario: ¿Quién trabaja en robots?" in client.read
+    assert "Asistente: Persona 1 trabaja en robots." in client.read
 
 
 @pytest.mark.parametrize(

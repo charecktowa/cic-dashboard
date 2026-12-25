@@ -637,8 +637,20 @@ def test_search_skips_the_closest_work_in_other_works_and_caps_the_list(
         "Proyecto · Drones ligeros (2020)",
     ]
     lab_others = payload["laboratorios_afines"][0]["otros_trabajos"]
-    assert len(lab_others) == tools.SHOWN_OTHER_WORKS
-    assert all("Robots móviles" not in w["tipo_y_titulo"] for w in lab_others)
+    assert lab_others == [
+        {
+            "tipo_y_titulo": "Trabajo de congreso · Navegación autónoma (2022)",
+            "personas_del_trabajo": ["Persona 1"],
+        },
+        {
+            "tipo_y_titulo": "Artículo · Visión estéreo (2021)",
+            "personas_del_trabajo": ["Persona 1"],
+        },
+        {
+            "tipo_y_titulo": "Proyecto · Drones ligeros (2020)",
+            "personas_del_trabajo": ["Persona 1"],
+        },
+    ]
 
 
 def test_list_works_for_a_person_includes_their_catalog_lab(

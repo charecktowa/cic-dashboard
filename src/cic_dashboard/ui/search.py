@@ -7,7 +7,7 @@ against the same per-visitor and global limits, and a repeated idea is paid for 
 
 import threading
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager
 
 import polars as pl
 import streamlit as st
@@ -141,14 +141,15 @@ class StreamlitBackend:
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
         return cached_title_rerank(query, titles)
 
-    def busy(self) -> AbstractContextManager[object]:
+    @contextmanager
+    def busy(self) -> Iterator[None]:
         """Holds a bounded search slot, one billed action, and an optional UI spinner."""
-        stack = ExitStack()
-        if self.show_spinner:
-            stack.enter_context(st.spinner("Buscando títulos relacionados…"))
-        stack.enter_context(acquire_slot(search_slots()))
-        stack.enter_context(billed_action())
-        return stack
+        with ExitStack() as stack:
+            if self.show_spinner:
+                stack.enter_context(st.spinner("Buscando títulos relacionados…"))
+            stack.enter_context(acquire_slot(search_slots()))
+            stack.enter_context(billed_action())
+            yield
 
 
 def search(query: str, *, show_spinner: bool = True) -> Results:

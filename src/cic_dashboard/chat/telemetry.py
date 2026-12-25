@@ -211,10 +211,16 @@ class Telemetry:
 
 
 def ensure_columns(db: sqlite3.Connection) -> None:
-    """Adds columns introduced after initial deployment to an existing SQLite database."""
+    """Adds columns introduced after initial deployment, tolerating a concurrent migration."""
     columns = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
-    if "cached_tokens" not in columns:
+    if "cached_tokens" in columns:
+        return
+    try:
         db.execute("ALTER TABLE turns ADD COLUMN cached_tokens INTEGER")
+    except sqlite3.OperationalError:
+        updated = {row[1] for row in db.execute("PRAGMA table_info(turns)")}
+        if "cached_tokens" not in updated:
+            raise
 
 
 def expire(db: sqlite3.Connection, now: float) -> int:

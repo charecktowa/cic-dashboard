@@ -2,6 +2,7 @@
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from cic_dashboard.chat import stats
 from cic_dashboard.chat.telemetry import (
@@ -156,3 +157,30 @@ def test_existing_database_is_migrated_with_cached_tokens(tmp_path: Path) -> Non
     assert row["cached_tokens"] == 1500
     text = stats.report(telemetry, days=1, now=clock.now + 1)
     assert "caché de entrada 1,500/2,000 (75%)" in text
+
+
+def test_concurrent_migration_race_is_tolerated(tmp_path: Path) -> None:
+    from cic_dashboard.chat.telemetry import ensure_columns
+
+    db_path = tmp_path / "chat.sqlite"
+    with sqlite3.connect(db_path) as db:
+        db.execute("CREATE TABLE turns (ts REAL NOT NULL)")
+        # Simulate another process adding the column between PRAGMA and ALTER TABLE.
+        original = db.execute
+
+        class RacedConnection:
+            def __init__(self) -> None:
+                self.checked = 0
+
+            def execute(self, sql: str) -> Any:
+                if sql.startswith("PRAGMA"):
+                    self.checked += 1
+                    if self.checked == 1:
+                        return [(0, "ts")]
+                    return [(0, "ts"), (1, "cached_tokens")]
+                if sql.startswith("ALTER TABLE"):
+                    original("ALTER TABLE turns ADD COLUMN cached_tokens INTEGER")
+                    raise sqlite3.OperationalError("duplicate column name: cached_tokens")
+                return original(sql)
+
+        ensure_columns(RacedConnection())  # type: ignore[arg-type]
