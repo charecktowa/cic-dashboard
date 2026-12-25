@@ -30,7 +30,15 @@ def semantic_results(query: str) -> Results:
         },
         schema_overrides={"evidence_count": pl.UInt32},
     )
-    labs = people.drop("person").with_columns(lab=pl.lit(ROBOTICS)).head(1)
+    labs = (
+        people.drop("person")
+        .head(1)
+        .with_columns(
+            lab=pl.lit(ROBOTICS),
+            evidence_people=pl.Series([["Persona 1"]]),
+            related_people=pl.Series([[["Persona 2", "Persona 3"]]]),
+        )
+    )
     return Results(query, ["robots"], labs, people)
 
 
@@ -316,6 +324,18 @@ def test_search_shows_evidence_or_the_terms_it_matched(tables: dict[str, pl.Data
     homes = dict(tables["people"].select("person", "lab").iter_rows())
     assert first["laboratorio"] == homes["Persona 1"]
     assert first["otros_trabajos"] == ["Trabajo de congreso · Navegación autónoma"]
+    # A lab's works say whose they are.
+    lab = semantic["laboratorios_afines"][0]
+    assert lab["trabajo_mas_cercano"] == {
+        "tipo_y_titulo": "Tesis de maestría · Robots móviles",
+        "personas_del_trabajo": ["Persona 1"],
+    }
+    assert lab["otros_trabajos"] == [
+        {
+            "tipo_y_titulo": "Trabajo de congreso · Navegación autónoma",
+            "personas_del_trabajo": ["Persona 2", "Persona 3"],
+        }
+    ]
     by_terms = ChatTools(term_results).run("search_works", {"query": "robots"}).payload
     assert by_terms["busqueda"] == "por términos"
     assert by_terms["asesores_afines"][0]["terminos_coincidentes"] == "robots"
