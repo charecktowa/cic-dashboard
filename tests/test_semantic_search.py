@@ -294,6 +294,10 @@ def test_a_lab_keeps_its_most_direct_member_of_a_work() -> None:
     labs = recommend(index, rank_titles(index, [1.0, 0.0]), group_by="lab", limit=1)
     # X's technical lead is the most direct role: X represents the work, not Y.
     assert labs["lab"].to_list() == ["X"]
+    # Everyone who took part is named, the other lab's author too: it is also their work.
+    everyone = ["Resp X", "Autor Y", "Colab X"]
+    assert labs["evidence_people"].to_list() == [everyone]
+    assert labs["related_people"].to_list() == [[everyone]]
 
 
 def depth_frame() -> pl.DataFrame:

@@ -119,6 +119,11 @@ FIELDS: dict[str, str] = {
         "sus trabajos más parecidos a la búsqueda, como «tipo · título (año)»; pueden tratar de "
         "otro tema: lo dice el título"
     ),
+    "tipo_y_titulo": "un trabajo del laboratorio, como «tipo · título (año)»",
+    "personas_del_trabajo": (
+        "las personas del CIC que hicieron ese trabajo, sean o no de ese laboratorio; no se lo "
+        "atribuyas a nadie más"
+    ),
     "terminos_coincidentes": "términos de la búsqueda que aparecen en sus títulos",
     # People
     "encontrado": (

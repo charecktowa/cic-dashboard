@@ -1,22 +1,33 @@
 """JSON over HTTPS with the standard library, retrying failures that usually pass.
 
-The DashScope client and the OpenAlex step use it. No URL, request header or body ever goes
+The DashScope client and the OpenAlex step use it. POSTs reuse their connections (see
+Connections). No URL, request header or body ever goes
 into an HttpError: the URL may name a private resource and the headers carry the API key.
 The answer's headers do (OpenAlex says there how much of its daily budget is left).
 """
 
 import http.client
+import io
 import json
+import ssl
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import IO, Any, Protocol
+from urllib.parse import urlsplit
 
 # A 429 or a 5xx usually passes on its own; anything else (401, 400…) will not.
 RETRY_CODES = frozenset({429, 500, 502, 503, 504})
 # Seconds to wait before each retry; the last value repeats.
 BACKOFF = (1, 2, 4, 8)
+# How long an unused connection is kept. DashScope still answered on one after 90 s; one that
+# was dropped on the way without notice costs a whole timeout, so it stays well below.
+IDLE_SECONDS = 60
+MAX_IDLE = 8
+# What a kept connection fails with when the server closed it while nobody was using it.
+DROPPED = (ConnectionError, ssl.SSLEOFError, ssl.SSLZeroReturnError)
 
 
 class HttpError(RuntimeError):
@@ -44,6 +55,103 @@ class HttpError(RuntimeError):
         self.headers: Mapping[str, str] = headers or {}
 
 
+class Connect(Protocol):
+    def __call__(self, host: str, *, timeout: float) -> http.client.HTTPConnection: ...
+
+
+def connect_https(host: str, *, timeout: float) -> http.client.HTTPConnection:
+    return http.client.HTTPSConnection(host, timeout=timeout)
+
+
+class Connections:
+    """HTTPS connections kept open between requests, for any thread.
+
+    urllib opens one per request. From the VPS that takes 0.6 s, and with the slow start of a
+    new connection a call took 1.2 s instead of 0.3 s (2026-12-24); a chat turn makes five.
+    It does not read HTTPS_PROXY.
+    """
+
+    def __init__(
+        self, connect: Connect = connect_https, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.connect = connect
+        self.clock = clock
+        # Per host, (when it was last used, connection); the most recent last.
+        self._idle: dict[str, list[tuple[float, http.client.HTTPConnection]]] = {}
+        self._lock = threading.Lock()
+
+    def open(self, request: urllib.request.Request, timeout: float) -> IO[bytes]:
+        """The whole answer to `request`; like urlopen, HTTPError if it is not a 2xx."""
+        host = urlsplit(request.full_url).netloc
+        kept = self.take(host)
+        if kept is not None:
+            try:
+                return self.exchange(kept, host, request, timeout)
+            except DROPPED:
+                # Closed while idle: sent again, once, on a new connection.
+                pass
+        return self.exchange(self.connect(host, timeout=timeout), host, request, timeout)
+
+    def exchange(
+        self,
+        connection: http.client.HTTPConnection,
+        host: str,
+        request: urllib.request.Request,
+        timeout: float,
+    ) -> IO[bytes]:
+        if connection.sock is not None:
+            # Each call has its own timeout, not that of the call that opened the connection.
+            connection.sock.settimeout(timeout)
+        try:
+            connection.request(
+                request.get_method(),
+                request.selector,
+                body=request.data,
+                headers=dict(request.header_items()),
+            )
+            response = connection.getresponse()
+            closing = response.will_close
+            body = io.BytesIO(response.read())
+        except BaseException:
+            # An answer half read would be taken for the next one's.
+            connection.close()
+            raise
+        if closing:
+            connection.close()
+        else:
+            self.keep(host, connection)
+        if not 200 <= response.status < 300:
+            raise urllib.error.HTTPError(
+                request.full_url, response.status, response.reason, response.headers, body
+            )
+        return body
+
+    def take(self, host: str) -> http.client.HTTPConnection | None:
+        """The connection used last, if it is recent; the old ones are closed."""
+        with self._lock:
+            idle = self._idle.pop(host, [])
+            oldest = self.clock() - IDLE_SECONDS
+            recent = [(used, c) for used, c in idle if used >= oldest]
+            taken = recent.pop()[1] if recent else None
+            if recent:
+                self._idle[host] = recent
+        for used, connection in idle:
+            if used < oldest:
+                connection.close()
+        return taken
+
+    def keep(self, host: str, connection: http.client.HTTPConnection) -> None:
+        with self._lock:
+            idle = self._idle.setdefault(host, [])
+            if len(idle) < MAX_IDLE:
+                idle.append((self.clock(), connection))
+                return
+        connection.close()
+
+
+CONNECTIONS = Connections()
+
+
 def post_json(
     url: str, body: Mapping[str, Any], *, headers: Mapping[str, str], timeout: float
 ) -> Any:
@@ -54,7 +162,7 @@ def post_json(
         headers={**headers, "Content-Type": "application/json"},
         method="POST",
     )
-    return send(request, timeout)
+    return send(request, timeout, CONNECTIONS.open)
 
 
 def get_json(url: str, *, headers: Mapping[str, str], timeout: float) -> Any:
@@ -62,10 +170,16 @@ def get_json(url: str, *, headers: Mapping[str, str], timeout: float) -> Any:
     return send(urllib.request.Request(url, headers=dict(headers)), timeout)
 
 
-def send(request: urllib.request.Request, timeout: float) -> Any:
+def send(
+    request: urllib.request.Request,
+    timeout: float,
+    opener: Callable[[urllib.request.Request, float], IO[bytes]] | None = None,
+) -> Any:
     """Sends `request` once; any failure becomes an HttpError that says if it may pass."""
     try:
         # Callers build the URL from a fixed https:// constant, never file:// or another.
+        if opener is not None:
+            return json.load(opener(request, timeout))
         with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
             return json.load(response)
     except urllib.error.HTTPError as error:

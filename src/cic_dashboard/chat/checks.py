@@ -334,6 +334,7 @@ def check_paragraph(
         problems.append(Problem("enlaces", "el texto trae un enlace"))
     problems += internal_name_problems(paragraph.text)
     problems += uncited_title_problems(body, known)
+    problems += author_problems(body, cited, names)
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
     problems += trait_problems(words, spots, known)
@@ -612,6 +613,49 @@ def uncited_title_problems(body: str, known: Sequence[str]) -> list[Problem]:
         if len(quoted) >= TITLE_MIN_WORDS and not contains(known, quoted[:TITLE_PREFIX_WORDS]):
             return [Problem("fuentes", f"«{title[:40]}» no está en sus fuentes")]
     return []
+
+
+def author_problems(
+    body: str, cited: Sequence[Mapping[str, Any]], names: NameIndex
+) -> list[Problem]:
+    """A quoted title from a search, in a paragraph that names people but none of its own.
+
+    With several people named, one of them is enough: which title goes with whom is not read.
+    """
+    # Titles are left out: a person can be the subject of one.
+    named = names.mentions(text.words(QUOTED_TITLE.sub(" | ", body)))
+    if not named:
+        return []
+    for match in QUOTED_TITLE.finditer(body):
+        title = next(group for group in match.groups() if group is not None)
+        quoted = text.words(title)
+        if len(quoted) < TITLE_MIN_WORDS:
+            continue
+        people = people_of(quoted[:TITLE_PREFIX_WORDS], cited)
+        if people and not any(
+            contains(people, owner) for p, _ in named for owner in names.owners(p)
+        ):
+            return [Problem("autoria", f"«{title[:40]}» no es de quien se nombra")]
+    return []
+
+
+def people_of(title: Sequence[str], cited: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The names of who did the work with that title, as words_of() gives them; none if a
+    cited row has it without saying whose it is."""
+    people: list[Any] = []
+    for row in cited:
+        if not contains(words_of(leaves(row)), title):
+            continue
+        works = [row.get("trabajo_mas_cercano"), *(row.get("otros_trabajos") or [])]
+        if not any(works):
+            return []
+        if "nombre" in row:
+            people.append(row["nombre"])
+            continue
+        for work in works:
+            if isinstance(work, Mapping) and contains(words_of(leaves(work)), title):
+                people += work["personas_del_trabajo"]
+    return words_of(people)
 
 
 def internal_name_problems(raw: str) -> list[Problem]:

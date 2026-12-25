@@ -539,3 +539,49 @@ def test_without_labs_the_text_is_left_alone() -> None:
     assert checks.with_catalog_labs("Ana Ruiz Soto, del mismo laboratorio", {}) == (
         "Ana Ruiz Soto, del mismo laboratorio"
     )
+
+
+ARM = "Prototype Robotic Arm Assisted by Vision Chips"
+SEARCH_ROWS: dict[int, dict[str, Any]] = {
+    1: {
+        "n": 1,
+        "nombre": "Grigori Sidorov",
+        "trabajo_mas_cercano": "Artículo · Control of a Robot With Four Legs",
+        "otros_trabajos": [],
+    },
+    2: {
+        "n": 2,
+        "laboratorio": "Robótica",
+        "trabajo_mas_cercano": {
+            "tipo_y_titulo": f"Artículo · {ARM}",
+            "personas_del_trabajo": ["Gina Gallegos García"],
+        },
+        "otros_trabajos": [
+            {
+                "tipo_y_titulo": "Artículo · Control of a Robot With Four Legs (2020)",
+                "personas_del_trabajo": ["Grigori Sidorov"],
+            }
+        ],
+    },
+    3: {"n": 3, "titulo": ARM},
+}
+
+
+@pytest.mark.parametrize(
+    ("body", "sources", "expected"),
+    [
+        (f"Gina Gallegos García tiene el artículo «{ARM}».", [2], []),
+        (f"El laboratorio Robótica tiene el artículo «{ARM}».", [2], []),
+        ("Grigori Sidorov tiene «Control of a Robot With Four Legs».", [1, 2], []),
+        # Both the name and the title are in the cited rows, but not together.
+        (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 2], ["autoria"]),
+        (f"Grigori Sidorov tiene el artículo «{ARM}».", [2], ["autoria"]),
+        # Row 3 has the title and does not say whose it is.
+        (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 2, 3], []),
+    ],
+)
+def test_a_title_goes_with_who_did_the_work(
+    body: str, sources: list[int], expected: list[str]
+) -> None:
+    found = checks.check(answer((body, sources)), SEARCH_ROWS, ROSTER)
+    assert [problem.rule for problem in found] == expected

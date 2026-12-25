@@ -181,7 +181,7 @@ def test_post_sends_the_key_in_a_header_not_the_url(monkeypatch: pytest.MonkeyPa
         sent.append((request, timeout))
         return io.BytesIO(b'{"output": {}}')
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(http_json.CONNECTIONS, "open", urlopen)
     assert CLIENT.post("services/x", {"model": "m"}) == {"output": {}}
     ((request, timeout),) = sent
     assert request.full_url == f"{dashscope.BASE_URL}/services/x"
@@ -216,7 +216,7 @@ def test_post_reports_failures_without_the_key(
     def urlopen(request: urllib.request.Request, timeout: float) -> io.BytesIO:
         raise failure
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(http_json.CONNECTIONS, "open", urlopen)
     with (
         caplog.at_level(logging.WARNING, logger="cic.dashscope"),
         pytest.raises(dashscope.ApiError) as error,
@@ -253,7 +253,7 @@ def scripted_urlopen(
             raise reply
         return io.BytesIO(reply)
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(http_json.CONNECTIONS, "open", urlopen)
     return waits
 
 
@@ -375,7 +375,7 @@ def test_post_can_reach_the_chat_endpoint(monkeypatch: pytest.MonkeyPatch) -> No
         sent.append(request.full_url)
         return io.BytesIO(b"{}")
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(http_json.CONNECTIONS, "open", urlopen)
     CLIENT.post("chat/completions", {}, base=dashscope.CHAT_URL)
     assert sent == [f"{dashscope.HOST}/compatible-mode/v1/chat/completions"]
 

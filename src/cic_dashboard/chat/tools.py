@@ -12,7 +12,7 @@ dictionary does not explain raises instead of reaching a model.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -464,11 +464,19 @@ class ChatTools:
             found: Payload = {key: row["person" if key == "nombre" else "lab"]}
             if key == "nombre":
                 found["laboratorio"] = homes.get(row["person"])
-            if results.semantic:
+            if not results.semantic:
+                found["terminos_coincidentes"] = row["matched"]
+            elif key == "nombre":
                 found["trabajo_mas_cercano"] = kind_in_words(row["matched"])
                 found["otros_trabajos"] = [kind_in_words(work) for work in row["related"] or []]
             else:
-                found["terminos_coincidentes"] = row["matched"]
+                # With who took part: without it, the answers gave a lab's work to whoever
+                # they were naming from that lab.
+                found["trabajo_mas_cercano"] = lab_work(row["matched"], row["evidence_people"])
+                found["otros_trabajos"] = [
+                    lab_work(work, people)
+                    for work, people in zip(row["related"], row["related_people"], strict=True)
+                ]
             return found
 
         return {
@@ -1087,6 +1095,10 @@ def shown_work(row: Payload) -> Payload:
     if "tipo" in shown:
         shown["tipo"] = kind_in_words(shown["tipo"])
     return shown
+
+
+def lab_work(work: str, people: Sequence[str]) -> Payload:
+    return {"tipo_y_titulo": kind_in_words(work), "personas_del_trabajo": list(people)}
 
 
 def kind_in_words(work: str) -> str:
