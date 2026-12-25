@@ -6,12 +6,13 @@ against the same per-visitor and global limits, and a repeated idea is paid for 
 """
 
 import threading
-from contextlib import AbstractContextManager, ExitStack
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.llm.dashscope import MAX_RERANK_DOCUMENTS, DashScopeClient
+from cic_dashboard.llm.dashscope import MAX_RERANK_DOCUMENTS, DashScopeClient, DashScopeError
 from cic_dashboard.search import billing, corpus, index, ranking
 from cic_dashboard.search.billing import billed_action
 from cic_dashboard.search.index import TitleIndex
@@ -102,8 +103,28 @@ def cached_ranking(query: str, version: int, _index: TitleIndex) -> pl.DataFrame
     return ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
 
 
+# How long a semantic search waits for a free search slot before falling back to terms.
+SEARCH_SLOT_WAIT_SECONDS = 20.0
+
+
+@contextmanager
+def acquire_slot(
+    semaphore: threading.BoundedSemaphore, timeout: float = SEARCH_SLOT_WAIT_SECONDS
+) -> Iterator[None]:
+    """Acquires `semaphore` within `timeout` seconds; raises DashScopeError if still busy."""
+    if not semaphore.acquire(timeout=timeout):
+        raise DashScopeError("Semantic search slots are busy")
+    try:
+        yield
+    finally:
+        semaphore.release()
+
+
 class StreamlitBackend:
-    """The SemanticBackend of this page: Streamlit caches, a spinner and a search slot."""
+    """The SemanticBackend of this page: Streamlit caches, an optional spinner and a search slot."""
+
+    def __init__(self, *, show_spinner: bool = True) -> None:
+        self.show_spinner = show_spinner
 
     def index_version(self) -> int | None:
         return index_version()
@@ -121,12 +142,15 @@ class StreamlitBackend:
         return cached_title_rerank(query, titles)
 
     def busy(self) -> AbstractContextManager[object]:
+        """Holds a bounded search slot, one billed action, and an optional UI spinner."""
         stack = ExitStack()
-        stack.enter_context(st.spinner("Buscando títulos relacionados…"))
-        stack.enter_context(search_slots())
+        if self.show_spinner:
+            stack.enter_context(st.spinner("Buscando títulos relacionados…"))
+        stack.enter_context(acquire_slot(search_slots()))
         stack.enter_context(billed_action())
         return stack
 
 
-def search(query: str) -> Results:
-    return SearchService(StreamlitBackend()).search(query)
+def search(query: str, *, show_spinner: bool = True) -> Results:
+    """Runs the finder's search; pass `show_spinner=False` when already inside another spinner."""
+    return SearchService(StreamlitBackend(show_spinner=show_spinner)).search(query)

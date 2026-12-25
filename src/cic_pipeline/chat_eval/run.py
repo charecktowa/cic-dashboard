@@ -270,10 +270,10 @@ class Evaluation:
             results=service.results,
         )
         if self.judged and result.shown:
-            self.read(result)
+            self.read(result, case.messages())
         return result
 
-    def read(self, result: Result) -> None:
+    def read(self, result: Result, history: Sequence[Mapping[str, str]] = ()) -> None:
         """The judge's flags, asking again once; an answer it could not read is kept as such,
         never as a clean one."""
         # With our own notes, which the visitor reads around it: why nobody was filtered, and
@@ -284,7 +284,7 @@ class Evaluation:
                 result.judge_error = str(ChatLimit.BUDGET)
                 return
             try:
-                reading = judge(self.client, result.ask, answer, result.results)
+                reading = judge(self.client, result.ask, answer, result.results, history)
                 self.budget.add(cost(reading.usage))
                 result.flags, result.judge_error = parse_flags(reading), None
                 return

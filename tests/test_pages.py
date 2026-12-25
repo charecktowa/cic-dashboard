@@ -2138,3 +2138,21 @@ def test_tied_trend_terms_keep_their_order() -> None:
     rising = analytics.rising_terms(4, 1)
     assert rising["change"].n_unique() < rising.height, "the fake catalog must have ties"
     assert rising.equals(rising.sort("change", "term"))
+
+
+def test_acquire_slot_times_out_instead_of_hanging() -> None:
+    import threading
+
+    from cic_dashboard.llm.dashscope import DashScopeError
+    from cic_dashboard.ui.search import acquire_slot
+
+    busy = threading.BoundedSemaphore(1)
+    with (
+        acquire_slot(busy, timeout=0.05),
+        pytest.raises(DashScopeError, match="busy"),
+        acquire_slot(busy, timeout=0.01),
+    ):
+        pass
+    # Slot was released cleanly after the context exited.
+    with acquire_slot(busy, timeout=0.05):
+        pass

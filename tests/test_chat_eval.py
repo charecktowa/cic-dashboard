@@ -180,6 +180,20 @@ def test_the_judge_reads_the_note_on_questions_by_sex(evaluate: Any) -> None:
     assert responses.BY_SEX not in result.shown
 
 
+def test_the_judge_sees_prior_conversation_on_follow_ups(evaluate: Any) -> None:
+    client = Judged(decision(), [step(SEARCH)], GOOD)
+    follow_up = Case(
+        "f",
+        "cases",
+        "¿Y qué proyectos dirige?",
+        frozenset({"pass"}),
+        history=("¿Quién trabaja en robots?", "Persona 1 trabaja en robots."),
+    )
+    evaluate(client).turn(follow_up, 1)
+    assert "CONVERSACIÓN PREVIA:" in client.read
+    assert "Persona 1 trabaja en robots." in client.read
+
+
 @pytest.mark.parametrize(
     "read",
     [
