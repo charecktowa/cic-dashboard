@@ -1,4 +1,4 @@
-"""The "Dónde publica" tab: venues in the CIC catalog and in OpenAlex."""
+"""The "Dónde publica" section: venues in the CIC catalog and in OpenAlex."""
 
 import polars as pl
 import streamlit as st

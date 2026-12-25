@@ -33,25 +33,31 @@ configure_logging()
 st.set_page_config(page_title="El CIC en datos", page_icon="🔭", layout="wide")
 apply_styles()
 
-# (section, file in ui/pages/, title, Material icon, public URL path, shown in the menu).
+# Menu section -> (file in ui/pages/, title, Material icon, public URL path, shown in the menu).
 # Files are named in English; the URL paths keep the Spanish addresses, and every shared
-# ?persona= link, as they were. Grouping keeps the top navigation bar compact.
-PAGES: list[tuple[str, str, str, str, str | None, bool]] = [
-    ("", "home", "Inicio", "home", None, True),
-    ("", "finder", "Encuentra tu lab", "explore", "encuentra", True),
-    ("", "chat", "Pregúntale al CIC", "forum", "pregunta", True),
-    ("Explorar", "labs", "Laboratorios", "science", "laboratorios", True),
-    ("Explorar", "advisors", "Asesores", "school", "asesores", True),
-    ("Explorar", "profile", "Perfiles", "person_search", "perfil", True),
-    ("Análisis", "topics", "Temas", "trending_up", "temas", True),
-    ("Análisis", "collaboration", "Colaboración", "hub", "colaboracion", True),
-    ("Análisis", "production", "Producción", "article", "produccion", True),
-    ("Análisis", "about", "Acerca de", "info", "acerca", True),
-]
-sections: dict[str, list[st.Page]] = {}
-for section, file, title, icon, url_path, listed in PAGES:
-    # The page without a URL path is the default one, served at "/".
-    sections.setdefault(section, []).append(
+# ?persona= link, as they were. The pages under "" sit on the bar itself; the other sections
+# are dropdowns, which keeps the bar short.
+PAGES: dict[str, list[tuple[str, str, str, str | None, bool]]] = {
+    "": [
+        ("home", "Inicio", "home", None, True),
+        ("finder", "Encuentra tu lab", "explore", "encuentra", True),
+        ("chat", "Pregúntale al CIC", "forum", "pregunta", True),
+    ],
+    "Explorar": [
+        ("labs", "Laboratorios", "science", "laboratorios", True),
+        ("advisors", "Asesores", "school", "asesores", True),
+        ("profile", "Perfiles", "person_search", "perfil", True),
+    ],
+    "Análisis": [
+        ("topics", "Temas", "trending_up", "temas", True),
+        ("collaboration", "Colaboración", "hub", "colaboracion", True),
+        ("production", "Producción", "article", "produccion", True),
+        ("about", "Acerca de", "info", "acerca", True),
+    ],
+}
+sections = {
+    section: [
+        # The page without a URL path is the default one, served at "/".
         st.Page(
             f"ui/pages/{file}.py",
             title=title,
@@ -60,5 +66,8 @@ for section, file, title, icon, url_path, listed in PAGES:
             default=url_path is None,
             visibility="visible" if listed else "hidden",
         )
-    )
+        for file, title, icon, url_path, listed in pages
+    ]
+    for section, pages in PAGES.items()
+}
 st.navigation(sections, position="top").run()

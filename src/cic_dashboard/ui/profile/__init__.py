@@ -1,6 +1,6 @@
 """A person's advisor profile. Perfiles, Asesores, Laboratorios and the finder use it.
 
-render_profile() draws the header and one tab per module of this package.
+render_profile() draws the header and the tabs; a tab can join several sections.
 """
 
 from collections.abc import Callable
@@ -46,16 +46,21 @@ def render_profile(person: str) -> None:
     with overview:
         render_overview(person, profile)
         st.divider()
+        st.markdown("#### Su lugar en el CIC")
         render_standing(person, profile)
     with theses:
         render_theses(person)
     with production:
+        st.markdown("#### Producción por año")
         render_by_year(person, per_year)
         st.divider()
+        st.markdown("#### Dónde publica")
         render_venues(person)
     with projects_and_topics:
+        st.markdown("#### Proyectos")
         render_projects(person)
         st.divider()
+        st.markdown("#### Temas y colaboración")
         render_topics(person)
     with publications:
         render_openalex(person)

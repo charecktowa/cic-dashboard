@@ -43,7 +43,7 @@ EXAMPLES = [
     "¿Quién trabaja en visión por computadora?",
     "¿Quién ha dirigido más tesis de doctorado?",
     "¿Qué temas están creciendo en el CIC?",
-    "¿Qué laboratorios colaboran más entre sí?",
+    "¿Qué laboratorio colabora más con otros?",
 ]
 # Answers the visitor can report: the ones a model wrote. Fixed texts are ours.
 REPORTABLE = {Outcome.ANSWERED, Outcome.REPLIED}

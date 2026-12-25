@@ -1,4 +1,4 @@
-"""The catalog tabs of a profile: overview, theses, output per year, projects and topics."""
+"""The catalog sections of a profile: overview, theses, output per year, projects and topics."""
 
 import plotly.express as px
 import polars as pl
@@ -28,7 +28,7 @@ WORK_COLORS = {
     "Comités tutoriales": GOLD,
     "Proyectos": PURPLE,
 }
-# Projects visible in the "Proyectos" tab; the rest go in an expander.
+# Projects visible in the "Proyectos" section; the rest go in an expander.
 PROJECTS_SHOWN = 10
 
 

@@ -61,7 +61,7 @@ src/cic_dashboard/            la app (Streamlit)
   llm/dashscope.py            DashScopeClient: embeddings, reranker y chat, validados
   llm/assistant.py            áreas vecinas y resúmenes con Qwen3.7 Flash, verificados
   ui/                         theme, charts, widgets, markdown y format, que usan las páginas
-  ui/profile/                 el perfil de una persona (página y diálogo), una pestaña por módulo
+  ui/profile/                 el perfil de una persona (página y diálogo), por secciones
   ui/pages/                   una página por archivo
 src/cic_pipeline/             solo en tu máquina
   export/                     base de datos → data/*.parquet        (cic-export)

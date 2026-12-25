@@ -1,4 +1,4 @@
-"""The "Su lugar en el CIC" tab, and the publishing-vs-supervising chart Asesores shows too."""
+"""The "Su lugar en el CIC" section, and the publishing-vs-supervising chart Asesores shows too."""
 
 import plotly.express as px
 import plotly.graph_objects as go
