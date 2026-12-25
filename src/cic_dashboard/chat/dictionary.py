@@ -114,7 +114,10 @@ FIELDS: dict[str, str] = {
         "laboratorios cuyos trabajos se parecen más a la búsqueda, del más afín al menos; el "
         "orden no dice cuál tiene más trabajos del tema"
     ),
-    "trabajo_mas_cercano": "su trabajo más parecido a la búsqueda, como «tipo · título»",
+    "trabajo_mas_cercano": (
+        "su trabajo más parecido a la búsqueda, como «tipo · título»; en un laboratorio, con las "
+        "personas que lo hicieron"
+    ),
     "otros_trabajos": (
         "sus trabajos más parecidos a la búsqueda, como «tipo · título (año)»; pueden tratar de "
         "otro tema: lo dice el título"

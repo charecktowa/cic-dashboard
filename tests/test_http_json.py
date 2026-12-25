@@ -64,7 +64,8 @@ def connections_used(server: Any) -> int:
 
 
 def test_calls_in_a_row_share_one_connection(server: Any) -> None:
-    assert [post(server), post(server, "/y?z=1"), post(server)] == [{"ok": True}] * 3
+    answers = [post(server), post(server, "/y?z=1"), post(server)]
+    assert answers == [{"ok": True}] * 3
     assert connections_used(server) == 1
     assert [(path, body, key) for _, path, body, key in server.seen] == [
         ("/x", b'{"a": 1}', "k"),

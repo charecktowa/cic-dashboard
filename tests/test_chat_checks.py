@@ -564,6 +564,12 @@ SEARCH_ROWS: dict[int, dict[str, Any]] = {
         ],
     },
     3: {"n": 3, "titulo": ARM},
+    4: {
+        "n": 4,
+        "nombre": "Alexander Gelbukh",
+        "trabajo_mas_cercano": "Tesis · Prototype Robotic Arm Assisted by Vision for Welding",
+        "otros_trabajos": [],
+    },
 }
 
 
@@ -576,8 +582,21 @@ SEARCH_ROWS: dict[int, dict[str, Any]] = {
         # Both the name and the title are in the cited rows, but not together.
         (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 2], ["autoria"]),
         (f"Grigori Sidorov tiene el artículo «{ARM}».", [2], ["autoria"]),
-        # Row 3 has the title and does not say whose it is.
-        (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 2, 3], []),
+        # One of the two did it, the other did not.
+        (f"Gina Gallegos García y Grigori Sidorov tienen «{ARM}».", [1, 2], ["autoria"]),
+        # Each did one of the two titles.
+        (
+            f"Gina Gallegos García tiene «{ARM}»; Grigori Sidorov, «Control of a Robot With "
+            "Four Legs».",
+            [1, 2],
+            [],
+        ),
+        # Row 3 has the title and does not say whose it is; row 2 does.
+        (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 2, 3], ["autoria"]),
+        (f"Grigori Sidorov tiene el artículo «{ARM}».", [1, 3], []),
+        # Two works that start alike: the whole title says which one.
+        (f"Alexander Gelbukh tiene «{ARM}».", [2, 4], ["autoria"]),
+        ("Alexander Gelbukh tiene «Prototype Robotic Arm Assisted by Vision…».", [2, 4], []),
     ],
 )
 def test_a_title_goes_with_who_did_the_work(

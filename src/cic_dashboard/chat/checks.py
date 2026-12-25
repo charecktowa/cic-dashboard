@@ -618,44 +618,64 @@ def uncited_title_problems(body: str, known: Sequence[str]) -> list[Problem]:
 def author_problems(
     body: str, cited: Sequence[Mapping[str, Any]], names: NameIndex
 ) -> list[Problem]:
-    """A quoted title from a search, in a paragraph that names people but none of its own.
-
-    With several people named, one of them is enough: which title goes with whom is not read.
+    """In a paragraph that quotes titles from a search: a title that nobody named did, or
+    someone named who did none of them. Which title goes with whom is not read.
     """
     # Titles are left out: a person can be the subject of one.
     named = names.mentions(text.words(QUOTED_TITLE.sub(" | ", body)))
-    if not named:
+    titles = [
+        next(group for group in match.groups() if group is not None)
+        for match in QUOTED_TITLE.finditer(body)
+    ]
+    if not named or not titles:
         return []
-    for match in QUOTED_TITLE.finditer(body):
-        title = next(group for group in match.groups() if group is not None)
-        quoted = text.words(title)
-        if len(quoted) < TITLE_MIN_WORDS:
-            continue
-        people = people_of(quoted[:TITLE_PREFIX_WORDS], cited)
-        if people and not any(
-            contains(people, owner) for p, _ in named for owner in names.owners(p)
-        ):
+
+    def did(pair: tuple[str, str], people: Sequence[str]) -> bool:
+        return any(contains(people, owner) for owner in names.owners(pair))
+
+    authors = [people_of(text.words(title), cited) for title in titles]
+    for title, people in zip(titles, authors, strict=True):
+        if people and not any(did(pair, people) for pair, _start in named):
             return [Problem("autoria", f"«{title[:40]}» no es de quien se nombra")]
+    # Someone may have done a title whose authors are not known.
+    if all(authors):
+        everyone = [word for people in authors for word in people]
+        for pair, _start in named:
+            if not did(pair, everyone):
+                return [Problem("autoria", f"{' '.join(pair)} no hizo los trabajos citados")]
     return []
 
 
 def people_of(title: Sequence[str], cited: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The names of who did the work with that title, as words_of() gives them; none if a
-    cited row has it without saying whose it is."""
-    people: list[Any] = []
+    """The names of who did the work with that title, as words_of() gives them; none if the
+    cited rows do not say it.
+
+    A lab's works name everyone who took part. A person's row only says it is theirs: with
+    another row that has the title and not its people, someone else may have done it too.
+    """
+    if len(title) < TITLE_MIN_WORDS:
+        return []
+    # The whole title, as different works can start alike; its start if it was cut short.
+    known = words_of(value for row in cited for value in leaves(row))
+    if not contains(known, title):
+        title = title[:TITLE_PREFIX_WORDS]
+    owners: list[Any] = []
+    everyone: list[Any] = []
+    unknown = False
     for row in cited:
         if not contains(words_of(leaves(row)), title):
             continue
         works = [row.get("trabajo_mas_cercano"), *(row.get("otros_trabajos") or [])]
-        if not any(works):
-            return []
-        if "nombre" in row:
-            people.append(row["nombre"])
-            continue
         for work in works:
             if isinstance(work, Mapping) and contains(words_of(leaves(work)), title):
-                people += work["personas_del_trabajo"]
-    return words_of(people)
+                everyone += work["personas_del_trabajo"]
+        if not any(works):
+            unknown = True
+        elif "nombre" in row:
+            owners.append(row["nombre"])
+    if unknown and not everyone:
+        return []
+    return words_of(everyone + owners)
 
 
 def internal_name_problems(raw: str) -> list[Problem]:
