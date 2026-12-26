@@ -59,6 +59,38 @@ def test_the_daily_limits_hold_after_the_hour() -> None:
     assert chat.allow("a", message="m", earlier_turns=0) is None
 
 
+def test_a_classroom_behind_one_ip_can_ask() -> None:
+    """Forty people on the campus network, five questions each: with 30 an hour per IP, the
+    first six people used up everyone's turn."""
+    chat = ChatLimiter(clock=Clock())
+    for turn in range(5):
+        for person in range(40):
+            tab = f"tab{person}"
+            assert chat.allow("campus", message="m", earlier_turns=turn, tab=tab) is None
+
+
+def test_one_tab_cannot_use_up_its_network() -> None:
+    clock = Clock()
+    chat = limiter(clock, per_tab_per_hour=2)
+    # New conversations (earlier_turns=0) do not start the tab's count again.
+    assert chat.allow("campus", message="m", earlier_turns=0, tab="a") is None
+    assert chat.allow("campus", message="m", earlier_turns=0, tab="a") is None
+    assert chat.allow("campus", message="m", earlier_turns=0, tab="a") is ChatLimit.TAB_HOUR
+    assert chat.allow("campus", message="m", earlier_turns=0, tab="b") is None
+    clock.now += HOUR + 1
+    assert chat.allow("campus", message="m", earlier_turns=0, tab="a") is None
+
+
+def test_new_tabs_do_not_get_around_the_visitor_limit() -> None:
+    chat = limiter(Clock(), per_visitor_per_hour=3)
+    results = [chat.allow("a", message="m", earlier_turns=0, tab=str(i)) for i in range(4)]
+    assert results == [None, None, None, ChatLimit.VISITOR_HOUR]
+
+
+def test_one_network_leaves_room_for_the_rest() -> None:
+    assert limits.PER_VISITOR_PER_DAY <= limits.GLOBAL_PER_DAY / 2
+
+
 def test_slots_bound_turns_at_once() -> None:
     slots = Slots(size=1, wait=0.01)
     with slots.slot() as first:
@@ -114,6 +146,14 @@ def test_a_refund_gives_back_the_last_message() -> None:
     chat.refund("a")
     assert chat.allow("a", message="m", earlier_turns=0) is None
     chat.refund("nobody")
+
+
+def test_a_refund_gives_the_tab_its_message_back() -> None:
+    chat = limiter(Clock(), per_tab_per_hour=1)
+    assert chat.allow("a", message="m", earlier_turns=0, tab="t") is None
+    chat.refund("a", tab="t")
+    assert chat.allow("a", message="m", earlier_turns=0, tab="t") is None
+    assert chat.allow("a", message="m", earlier_turns=0, tab="t") is ChatLimit.TAB_HOUR
 
 
 class BrokenStore:
