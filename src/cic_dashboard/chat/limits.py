@@ -2,7 +2,7 @@
 
 Like search/limits.py, the counters live in memory (one process serves every session) and
 reset with the container. The monthly budget does not: it is kept in SQLite (telemetry.py),
-because the account's $15 cap is shared with search and the chat must run out first.
+because the account's $20 monthly cap is shared with search and the chat must run out first.
 """
 
 import datetime

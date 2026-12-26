@@ -134,8 +134,9 @@ ellos el gasto máximo ronda $5.10 al día; pasado un tope, la página usa la b�
 términos. El chat tiene además los suyos (`chat/limits.py`): 30 mensajes por hora por pestaña,
 300 por hora y 750 por día por IP, 1,500 por día en todo el sitio y $8 al mes. Los contadores
 viven en memoria, salvo el gasto mensual del chat: bastan porque la app corre en un solo
-proceso, y se reinician con el contenedor. Configura además una alerta de gasto en la
-consola de Alibaba Cloud.
+proceso, y se reinician con el contenedor. La cuenta de Alibaba Cloud tiene además su propio
+límite de $20 al mes, que comparten el buscador, el chat y las pruebas locales; las búsquedas
+que hace el chat no entran en sus $8. Configura también una alerta de gasto en su consola.
 
 Dos ayudas usan además Qwen3.7 Flash (~$0.03 por millón de tokens de entrada y $0.13 de
 salida), por la ruta compatible con OpenAI del mismo servidor y con la misma llave, y solo
