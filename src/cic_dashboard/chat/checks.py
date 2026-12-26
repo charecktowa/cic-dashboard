@@ -466,6 +466,9 @@ def row_has_openalex(row: Mapping[str, Any]) -> bool:
         return True
     if row.get("openalex_vinculado") is True:
         return True
+    measure = row.get("medida")
+    if isinstance(measure, str) and OPENALEX_MENTION.search(measure):
+        return True
     return any(row.get(key) is not None for key in OPENALEX_DATA_KEYS)
 
 

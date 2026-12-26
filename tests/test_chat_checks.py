@@ -639,6 +639,18 @@ def test_openalex_cannot_be_attributed_to_cic_catalog_rows() -> None:
             "publicaciones": 87,
             "openalex_vinculado": False,
         },
+        5: {
+            "n": 5,
+            "medida": "citas en OpenAlex",
+            "laboratorio": "Robótica y Mecatrónica",
+            "valor": 6617,
+        },
+        6: {
+            "n": 6,
+            "medida": "publicaciones en el catálogo del CIC",
+            "laboratorio": "Robótica y Mecatrónica",
+            "valor": 499,
+        },
     }
     wrong = "Alexander Gelbukh tiene 553 publicaciones en OpenAlex [1]."
     assert "fuentes" in [p.rule for p in checks.check(answer((wrong, [1])), cic_rows, ROSTER)]
@@ -680,6 +692,13 @@ def test_openalex_cannot_be_attributed_to_cic_catalog_rows() -> None:
     assert checks.check(answer((right, [2])), cic_rows, ROSTER) == []
     quoted = "Grigori Sidorov tiene la tesis «Análisis bibliométrico con datos de OpenAlex» [3]."
     assert checks.check(answer((quoted, [3])), cic_rows, ROSTER) == []
+    # compare_labs leader rows identify OpenAlex via `medida`, not an openalex_* key.
+    lab_leader_right = "Robótica y Mecatrónica destaca en citas en OpenAlex con 6617 [5]."
+    assert checks.check(answer((lab_leader_right, [5])), cic_rows, ROSTER) == []
+    lab_leader_wrong = "Robótica y Mecatrónica destaca en publicaciones en OpenAlex con 499 [6]."
+    assert "fuentes" in [
+        p.rule for p in checks.check(answer((lab_leader_wrong, [6])), cic_rows, ROSTER)
+    ]
 
 
 def test_ellas_remains_restricted_even_with_personas() -> None:
