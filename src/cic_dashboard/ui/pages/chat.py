@@ -121,6 +121,12 @@ def new_conversation() -> None:
     st.session_state["chat"] = {"id": uuid.uuid4().hex, "exchanges": []}
 
 
+def tab() -> str:
+    """A random id for this browser tab, the limiter's key: unlike the conversation's id, it
+    survives «Nueva conversación». It lives in memory only and never reaches telemetry."""
+    return st.session_state.setdefault("tab", uuid.uuid4().hex)
+
+
 def answer_text(turn: Turn) -> str:
     """What the chat said, as plain text, for the models' history (a report keeps
     shown_text(), with the citations and sources the page added)."""
@@ -166,7 +172,7 @@ def ask(question: str) -> None:
     else:
         with st.spinner("Buscando en el catálogo del CIC…"):
             turn = chat_service.turn(
-                chat["id"], visitor(), history(exchanges), question, number=number
+                chat["id"], visitor(), history(exchanges), question, number=number, tab=tab()
             )
     exchanges.append(Exchange(number, question, turn))
 

@@ -14,10 +14,11 @@ from enum import StrEnum
 HOUR, DAY = 3600.0, 86400.0
 # With the longest idea, a search costs ~$0.0017 (the reranker bills the idea once per each
 # of the 100 titles): these limits cap spending at about $5.10 a day.
-# Opening a profile or asking for nearby areas also counts. The per-visitor limit is per
-# IP, and a classroom or the campus can share one: 60 lets a whole class search.
-PER_CLIENT_PER_HOUR = 60
+# Opening a profile, asking for nearby areas or the chat looking up a topic also counts.
 GLOBAL_PER_HOUR = 600
+# Per IP, and a classroom or the campus can share one: sized for a group, and half of the
+# hour's searches stay for everyone else.
+PER_CLIENT_PER_HOUR = GLOBAL_PER_HOUR // 2
 GLOBAL_PER_DAY = 3000
 # With the index prepared, each running search adds ~5 MB and ~0.1 s of CPU; the cap
 # bounds memory and CPU when many arrive at once. The rest wait their turn.

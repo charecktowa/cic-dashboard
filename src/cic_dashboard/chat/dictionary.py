@@ -64,10 +64,9 @@ FIELDS: dict[str, str] = {
         "lo que no significa que no pertenezca al SNII"
     ),
     "snii_nivel": "nivel en el SNII: Candidato, Nivel I, Nivel II, Nivel III o Emérito",
-    "snii_vigencia": "años de inicio y fin del nombramiento en el SNII",
-    "snii_vigente": (
-        "true si el nombramiento sigue vigente este año; false si su vigencia ya terminó, y "
-        "entonces el nivel no es actual"
+    "snii_vigencia": (
+        "años de inicio y fin del nombramiento en el SNII; «por actualizar» si el padrón "
+        "consultado aún no muestra la vigencia actual, lo que no significa que la haya perdido"
     ),
     "snii_corte": "corte del padrón del SNII consultado, por ejemplo «1.º semestre de 2026»",
     # OpenAlex (public bibliographic index)
@@ -155,11 +154,12 @@ FIELDS: dict[str, str] = {
         "estos puedes decir que son el primero, el mayor o que destacan en ella"
     ),
     "medida": "la medida, dicha con palabras",
-    "snii_vigentes": (
-        "investigadores del laboratorio con nombramiento vigente en el padrón del SNII "
-        "consultado; quien no se encontró no cuenta, lo que no significa que no pertenezca"
+    "snii_registrados": (
+        "investigadores del laboratorio con nivel registrado en el padrón del SNII "
+        "consultado, aunque su vigencia esté por actualizar; quien no se encontró no cuenta, "
+        "lo que no significa que no pertenezca"
     ),
-    "snii_por_nivel": "cuántos de los investigadores con nombramiento vigente hay en cada nivel",
+    "snii_por_nivel": "cuántos de los investigadores con nivel registrado hay en cada nivel",
     "investigadores_en_nivel": "investigadores del laboratorio en ese nivel del SNII",
     "openalex_vinculados": "investigadores del laboratorio con perfil de OpenAlex enlazado",
     "openalex_citas_suma": (

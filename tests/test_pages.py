@@ -1686,6 +1686,7 @@ class ChatTurns:
         default_factory=list
     )
     answers: list[Turn] = field(default_factory=list)
+    tabs: list[str | None] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -1701,7 +1702,9 @@ def chat_turns(monkeypatch: pytest.MonkeyPatch) -> ChatTurns:
         message: str,
         *,
         number: int | None = None,
+        tab: str | None = None,
     ) -> Turn:
+        recorder.tabs.append(tab)
         recorder.calls.append((session, visitor, list(history), message, number))
         if recorder.answers:
             return recorder.answers.pop(0)
@@ -1787,6 +1790,11 @@ def test_the_next_question_carries_the_conversation(chat_turns: ChatTurns) -> No
     app = ask_chat(app, "tercera")
     assert chat_turns.calls[2][0] != first[0]
     assert chat_turns.calls[2][2] == []
+    # The tab's limit counts across its conversations; another tab has its own.
+    ask_chat(open_page("pregunta"), "otra pestaña")
+    *same_tab, other_tab = chat_turns.tabs
+    assert len(set(same_tab)) == 1
+    assert other_tab not in {None, *same_tab}
 
 
 @pytest.mark.usefixtures("tables")

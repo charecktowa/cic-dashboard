@@ -240,13 +240,14 @@ class ChatService:
         message: str,
         *,
         number: int | None = None,
+        tab: str | None = None,
     ) -> Turn:
         """Answers `message` after `history` (alternating user/assistant turns).
 
         `number` is the message's place in the conversation, for telemetry and the
         per-conversation limit; by default, one more than the questions in `history`. The
         page passes it because its history leaves out the exchanges that ended in a fixed
-        text, and those still count.
+        text, and those still count. `tab` is the visitor's browser tab, for its own limit.
         """
         if number is None:
             number = sum(1 for t in history if t["role"] == "user") + 1
@@ -254,7 +255,7 @@ class ChatService:
         start = self.clock()
         spend = Spend()
         try:
-            result = self.limited_turn(record, spend, visitor, history, message)
+            result = self.limited_turn(record, spend, visitor, history, message, tab)
         except Exception as error:
             # A bug must not show a trace to a visitor, nor lose what the turn spent.
             log.exception("chat turn failed")
@@ -284,14 +285,15 @@ class ChatService:
         visitor: str,
         history: Sequence[Mapping[str, str]],
         message: str,
+        tab: str | None,
     ) -> Turn:
-        limit = self.limiter.allow(visitor, message=message, earlier_turns=record.turn - 1)
+        limit = self.limiter.allow(visitor, message=message, earlier_turns=record.turn - 1, tab=tab)
         if limit is not None:
             return limited(limit)
         with self.slots.slot() as free:
             if not free:
                 # The message never reached the gate, so it does not count.
-                self.limiter.refund(visitor)
+                self.limiter.refund(visitor, tab=tab)
                 return limited(ChatLimit.BUSY)
             # Checked with the slot held: the turns this one waited for may have spent the rest.
             if not self.budget.allows():

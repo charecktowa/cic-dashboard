@@ -137,7 +137,7 @@ def test_a_profile_keeps_directed_and_committee_theses_apart(
     assert profile["comite_doctorado"] == total("Doctorado", ["Comité tutorial"])
     assert profile["tesis_dirigidas_maestria"] == total("Maestría", ["Director 1", "Director 2"])
     assert profile["snii_nivel"] == "Nivel II"
-    assert profile["snii_vigente"] is True
+    assert profile["snii_vigencia"] == f"{YEAR - 1}–{YEAR + 3}"
     assert profile["openalex_citas"] == 900
 
 
@@ -148,9 +148,25 @@ def test_a_missing_link_is_not_shown_as_zero(chat: ChatTools) -> None:
     assert not {"snii_nivel", "openalex_citas", "openalex_h_index"} & set(profile)
 
 
-def test_an_expired_snii_term_is_marked(chat: ChatTools) -> None:
-    (profile,) = run(chat, "person_profile", name="Persona 2")["perfil"]
-    assert (profile["snii_nivel"], profile["snii_vigente"]) == ("Nivel I", False)
+def test_an_ended_snii_term_is_never_declared_expired(chat: ChatTools) -> None:
+    (ended,) = run(chat, "person_profile", name="Persona 2")["perfil"]
+    assert (ended["snii_nivel"], ended["snii_vigencia"]) == ("Nivel I", "por actualizar")
+    (emeritus,) = run(chat, "person_profile", name="Persona 4")["perfil"]
+    assert emeritus["snii_vigencia"] == f"desde {YEAR - 10}"
+
+
+def test_the_new_year_drops_no_one_from_the_snii(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def registered() -> int:
+        rows = run(chat, "compare_labs")["laboratorios"]
+        return sum(row["snii_registrados"] for row in rows)
+
+    before = registered()
+    monkeypatch.setattr(tools, "current_year", lambda: YEAR + 4)
+    assert registered() == before
+    (profile,) = run(chat, "person_profile", name="Persona 1")["perfil"]
+    assert (profile["snii_nivel"], profile["snii_vigencia"]) == ("Nivel II", "por actualizar")
 
 
 def test_unknown_and_ambiguous_names_never_pick_someone(chat: ChatTools) -> None:
@@ -239,15 +255,15 @@ def test_a_lab_ranking_only_ranks_that_lab(chat: ChatTools) -> None:
     assert {row["laboratorio"] for row in payload["ranking"]} == {ROBOTICS}
 
 
-def test_compare_labs_counts_only_current_snii_terms(
+def test_compare_labs_counts_everyone_registered_in_the_snii(
     chat: ChatTools, tables: dict[str, pl.DataFrame]
 ) -> None:
     rows = run(chat, "compare_labs")["laboratorios"]
     assert len(rows) == tables["lab_stats"].height
-    # Persona 2's term has ended: of the three SNII people, only 1 (Nivel II) and 4 (Emérito).
-    assert sum(row["snii_vigentes"] for row in rows) == 2
+    # Persona 2 (Nivel I) counts too, though their term has ended: so does Laboratorios.
+    assert sum(row["snii_registrados"] for row in rows) == 3
     levels = {level["snii_nivel"] for row in rows for level in row["snii_por_nivel"]}
-    assert levels == {"Nivel II", "Emérito"}
+    assert levels == {"Nivel I", "Nivel II", "Emérito"}
 
 
 def test_compare_labs_keeps_the_order_asked(chat: ChatTools) -> None:
@@ -391,13 +407,6 @@ def test_bad_arguments_get_a_plain_error_back(
 def test_padded_text_is_trimmed_before_it_is_checked(chat: ChatTools) -> None:
     payload = run(chat, "rank_people", metric="  articulos  ")
     assert payload["metrica"] == "articulos"
-
-
-def test_an_snii_term_counts_only_once_it_has_started() -> None:
-    terms = pl.DataFrame(
-        {"start": [YEAR + 1, YEAR - 2, YEAR - 6, YEAR - 9], "end": [YEAR + 4, YEAR, YEAR - 1, None]}
-    )
-    assert terms.select(tools.in_force(YEAR))["start"].to_list() == [False, True, False, True]
 
 
 def test_recent_works_keep_repeats_and_date_projects_by_their_last_year(
