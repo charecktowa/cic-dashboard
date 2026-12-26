@@ -58,7 +58,7 @@ LAB_MEASURES = {
     "publicaciones_recientes": "publicaciones de los últimos cinco años",
     "publicaciones_por_persona": "publicaciones por persona",
     "proyectos": "proyectos",
-    "snii_vigentes": "personas con nombramiento vigente en el SNII",
+    "snii_registrados": "personas con nivel registrado en el SNII",
     "openalex_citas_suma": "citas en OpenAlex",
 }
 DEFAULT_LIMIT = 5
@@ -673,7 +673,7 @@ class ChatTools:
                 pl.col("lab").replace_strict({lab: i for i, lab in enumerate(chosen)})
             )
         members = load("people").select("person", "lab").drop_nulls("lab")
-        snii = current_snii().join(members, on="person")
+        snii = registered_snii().join(members, on="person")
         openalex = load_optional("openalex_authors")
         linked = (
             members.join(openalex.select("person", "cited_by_count"), on="person")
@@ -695,7 +695,7 @@ class ChatTools:
                     "publicaciones_recientes": row["recent_outputs"],
                     "publicaciones_por_persona": row["outputs_per_researcher"],
                     "proyectos": row["projects"],
-                    "snii_vigentes": lab_snii.height,
+                    "snii_registrados": lab_snii.height,
                     "snii_por_nivel": [
                         {"snii_nivel": level, "investigadores_en_nivel": count}
                         for level, count in lab_snii.group_by("level")
@@ -827,32 +827,36 @@ def metric_values(metric: str, since_year: int | None) -> pl.DataFrame:
     return values.with_columns(pl.col("valor").cast(pl.Int64))
 
 
-def current_snii() -> pl.DataFrame:
-    """SNII appointments still in force this year (person, level)."""
+def registered_snii() -> pl.DataFrame:
+    """Everyone with a level in the SNII roster (person, level), as Laboratorios counts them:
+    also those whose term has ended, because the roster is slow to show renewals."""
     snii = load_optional("snii")
     if snii is None:
         return pl.DataFrame(schema={"person": pl.String, "level": pl.String})
-    return snii.filter(in_force(current_year())).select("person", "level")
-
-
-def in_force(year: int) -> pl.Expr:
-    """An SNII appointment that has started and not ended by `year`."""
-    return (pl.col("start") <= year) & (pl.col("end").is_null() | (pl.col("end") >= year))
+    return snii.select("person", "level")
 
 
 def snii_fields(person: str) -> Payload:
-    """The person's SNII appointment, or snii_vinculado: false (never "not in the SNII")."""
+    """The person's SNII appointment, or snii_vinculado: false (never "not in the SNII").
+
+    Like the profile page, a term that has ended reads "por actualizar", never as expired:
+    they most likely renewed and the roster does not say so yet.
+    """
     snii = load_optional("snii")
     mine = snii.filter(pl.col("person") == person) if snii is not None else None
     if mine is None or mine.is_empty():
         return {"snii_vinculado": False}
     row = mine.row(0, named=True)
-    span = f"{row['start']}–{row['end']}" if row["end"] is not None else f"desde {row['start']}"
+    if row["end"] is None:
+        term = f"desde {row['start']}"
+    elif row["end"] < current_year():
+        term = "por actualizar"
+    else:
+        term = f"{row['start']}–{row['end']}"
     return {
         "snii_vinculado": True,
         "snii_nivel": row["level"],
-        "snii_vigencia": span,
-        "snii_vigente": mine.head(1).select(in_force(current_year())).item(),
+        "snii_vigencia": term,
         "snii_corte": row.get("cut"),
     }
 
