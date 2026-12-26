@@ -602,8 +602,69 @@ def test_labs_are_ranked_by_what_they_share(chat: ChatTools) -> None:
     rows = run(chat, "collaborations", between="laboratorios")["laboratorios_que_mas_comparten"]
     totals = [row["total_compartidos"] for row in rows]
     assert totals == sorted(totals, reverse=True)
+    assert all(row["total_compartidos"] > 0 for row in rows)
     for row in rows:
         kinds = ("publicaciones_compartidas", "proyectos_compartidos", "codirecciones_compartidas")
         assert sum(row[kind] for kind in kinds) == row["total_compartidos"] > 0
         links = run(chat, "collaborations", lab=row["laboratorio"])["laboratorios_vinculados"]
         assert row["laboratorios_distintos"] == len({link["laboratorio"] for link in links})
+
+
+def test_search_skips_the_closest_work_in_other_works_and_caps_the_list(
+    tables: dict[str, pl.DataFrame],
+) -> None:
+    def repeated_results(query: str) -> Results:
+        base = semantic_results(query)
+        extra = [
+            "Tesis de maestría · Robots móviles (2023)",
+            "Congreso · Navegación autónoma (2022)",
+            "Artículo · Visión estéreo (2021)",
+            "Proyecto · Drones ligeros (2020)",
+            "Artículo · Control adaptativo (2019)",
+        ]
+        people = base.people.with_columns(related=pl.Series([extra, []]))
+        labs = base.labs.with_columns(
+            related=pl.Series([extra]),
+            related_people=pl.Series([[["Persona 1"]] * len(extra)]),
+        )
+        return Results(query, ["robots"], labs, people)
+
+    payload = ChatTools(repeated_results).run("search_works", {"query": "robots"}).payload
+    person_others = payload["asesores_afines"][0]["otros_trabajos"]
+    assert person_others == [
+        "Trabajo de congreso · Navegación autónoma (2022)",
+        "Artículo · Visión estéreo (2021)",
+        "Proyecto · Drones ligeros (2020)",
+    ]
+    lab_others = payload["laboratorios_afines"][0]["otros_trabajos"]
+    assert lab_others == [
+        {
+            "tipo_y_titulo": "Trabajo de congreso · Navegación autónoma (2022)",
+            "personas_del_trabajo": ["Persona 1"],
+        },
+        {
+            "tipo_y_titulo": "Artículo · Visión estéreo (2021)",
+            "personas_del_trabajo": ["Persona 1"],
+        },
+        {
+            "tipo_y_titulo": "Proyecto · Drones ligeros (2020)",
+            "personas_del_trabajo": ["Persona 1"],
+        },
+    ]
+
+
+def test_list_works_for_a_person_includes_their_catalog_lab(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    homes = dict(tables["people"].select("person", "lab").iter_rows())
+    listed = run(chat, "list_works", kind="proyectos", person="Persona 1", role="dirige")
+    assert listed["persona_consultada"] == "Persona 1"
+    assert listed["laboratorio"] == homes["Persona 1"]
+
+
+def test_same_work_matches_exact_title_or_year_suffix_only() -> None:
+    closest = "Artículo · Control difuso"
+    assert tools.same_work("Artículo · Control difuso", closest)
+    assert tools.same_work("Artículo · Control difuso (2024)", closest)
+    assert not tools.same_work("Artículo · Control difuso (revisión) (2024)", closest)
+    assert not tools.same_work("Artículo · Control difuso (revisión)", closest)

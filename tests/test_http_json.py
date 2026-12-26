@@ -1,5 +1,6 @@
 """POSTs reuse their connections: a real server on this machine, over plain HTTP."""
 
+import datetime
 import http.client
 import threading
 from collections.abc import Iterator
@@ -140,3 +141,70 @@ def test_threads_never_share_a_connection_at_once(server: Any) -> None:
         call.join()
     assert len(server.seen) == 3 * MAX_IDLE
     assert all(len(idle) <= MAX_IDLE for idle in http_json.CONNECTIONS._idle.values())
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({}, None),
+        ({"retry-after": "0.5"}, 0.5),
+        ({"retry-after": " 10 "}, http_json.MAX_RETRY_AFTER),
+        ({"retry-after": "-1"}, None),
+        ({"retry-after": "nan"}, None),
+        ({"retry-after": "not-a-date"}, None),
+    ],
+)
+def test_retry_after_seconds_parses_and_caps_numeric_values(
+    headers: dict[str, str], expected: float | None
+) -> None:
+    assert http_json.retry_after_seconds(headers) == expected
+
+
+def test_retry_after_seconds_parses_http_date_headers() -> None:
+    now = datetime.datetime(2026, 10, 21, 7, 28, 0, tzinfo=datetime.UTC)
+    soon = {"retry-after": "Wed, 21 Oct 2026 07:28:01 GMT"}
+    later = {"retry-after": "Wed, 21 Oct 2026 07:28:30 GMT"}
+    past = {"retry-after": "Wed, 21 Oct 2026 07:27:55 GMT"}
+    overflow = {"retry-after": f"Wed, 21 Oct {'9' * 25} 07:28:00 GMT"}
+    assert http_json.retry_after_seconds(soon, now=lambda: now) == 1.0
+    assert http_json.retry_after_seconds(later, now=lambda: now) == http_json.MAX_RETRY_AFTER
+    assert http_json.retry_after_seconds(past, now=lambda: now) == 0.0
+    assert http_json.retry_after_seconds(overflow, now=lambda: now) is None
+
+
+def test_with_retries_uses_retry_after_and_custom_backoff() -> None:
+    attempts = 0
+    waits: list[float] = []
+
+    def flaky() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise HttpError(status=429, transient=True, headers={"retry-after": "0.5"})
+        if attempts == 2:
+            raise HttpError(status=503, transient=True)
+        return "ok"
+
+    result = http_json.with_retries(flaky, retries=2, backoff=(0.2, 0.4), sleep=waits.append)
+    assert result == "ok"
+    assert waits == [0.5, 0.4]
+
+
+def test_with_retries_can_restrict_retries_to_http_status_codes() -> None:
+    attempts = 0
+
+    def timed_out() -> str:
+        nonlocal attempts
+        attempts += 1
+        raise HttpError(reason="TimeoutError", transient=True)
+
+    with pytest.raises(HttpError, match="TimeoutError"):
+        http_json.with_retries(
+            timed_out, retries=2, backoff=(0.1,), retry_on=http_json.is_retryable_status
+        )
+    assert attempts == 1
+
+
+def test_with_retries_rejects_empty_backoff_when_retrying() -> None:
+    with pytest.raises(ValueError, match="backoff"):
+        http_json.with_retries(lambda: "ok", retries=1, backoff=())

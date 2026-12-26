@@ -2,6 +2,7 @@
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from cic_dashboard.chat import stats
 from cic_dashboard.chat.telemetry import (
@@ -135,3 +136,59 @@ def test_percentile_is_nearest_rank() -> None:
     assert percentile([], 0.5) == 0.0
     assert percentile([5, 1, 3, 2, 4], 0.5) == 3
     assert percentile(list(range(1, 101)), 0.95) == 95
+
+
+def test_existing_database_is_migrated_with_cached_tokens(tmp_path: Path) -> None:
+    db_path = tmp_path / "chat.sqlite"
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "CREATE TABLE turns (ts REAL NOT NULL, session TEXT NOT NULL, turn INTEGER NOT NULL, "
+            "outcome TEXT NOT NULL, reason TEXT, gate TEXT, search_first INTEGER, tools TEXT, "
+            "rows INTEGER, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, "
+            "gate_ms INTEGER, tools_ms INTEGER, answer_ms INTEGER, total_ms INTEGER, "
+            "failed_checks TEXT, error TEXT, feedback INTEGER)"
+        )
+    clock = Clock()
+    with sqlite3.connect(db_path) as db:
+        # Legacy row written before cached_tokens existed (NULL after migration).
+        db.execute(
+            "INSERT INTO turns (ts, session, turn, outcome, input_tokens, output_tokens, "
+            "cost_usd, total_ms) VALUES (?, 's0', 1, 'answered', 2000, 100, 0.001, 1000)",
+            (clock.now,),
+        )
+    telemetry = Telemetry(db_path, clock=clock)
+    telemetry.record(
+        TurnRecord("s1", 1, "answered", input_tokens=2000, cached_tokens=1500, total_ms=1000)
+    )
+    rows = telemetry.turns_since(0)
+    assert [row["cached_tokens"] for row in rows] == [None, 1500]
+    # The legacy NULL row is excluded from the measured cache percentage denominator.
+    text = stats.report(telemetry, days=1, now=clock.now + 1)
+    assert "caché de entrada 1,500/2,000 (75%)" in text
+
+
+def test_concurrent_migration_race_is_tolerated(tmp_path: Path) -> None:
+    from cic_dashboard.chat.telemetry import ensure_columns
+
+    db_path = tmp_path / "chat.sqlite"
+    with sqlite3.connect(db_path) as db:
+        db.execute("CREATE TABLE turns (ts REAL NOT NULL)")
+        # Simulate another process adding the column between PRAGMA and ALTER TABLE.
+        original = db.execute
+
+        class RacedConnection:
+            def __init__(self) -> None:
+                self.checked = 0
+
+            def execute(self, sql: str) -> Any:
+                if sql.startswith("PRAGMA"):
+                    self.checked += 1
+                    if self.checked == 1:
+                        return [(0, "ts")]
+                    return [(0, "ts"), (1, "cached_tokens")]
+                if sql.startswith("ALTER TABLE"):
+                    original("ALTER TABLE turns ADD COLUMN cached_tokens INTEGER")
+                    raise sqlite3.OperationalError("duplicate column name: cached_tokens")
+                return original(sql)
+
+        ensure_columns(RacedConnection())  # type: ignore[arg-type]

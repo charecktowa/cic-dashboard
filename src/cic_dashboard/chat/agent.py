@@ -184,12 +184,15 @@ class Spend:
     """The turn's tokens and cost so far, from every call, answered or rejected."""
 
     input_tokens: int = 0
+    cached_tokens: int = 0
     output_tokens: int = 0
     usd: float = 0.0
 
     def add(self, usage: Usage | None) -> None:
+        """Adds one model call's token counts and computed USD cost to the turn total."""
         if usage is not None:
             self.input_tokens += usage.input_tokens
+            self.cached_tokens += usage.cached_tokens
             self.output_tokens += usage.output_tokens
             self.usd += cost(usage)
 
@@ -259,6 +262,7 @@ class ChatService:
             result = Turn(Outcome.UNRELIABLE, fixed=responses.UNRELIABLE)
         record.outcome, record.reason = result.outcome, result.reason
         record.input_tokens = spend.input_tokens
+        record.cached_tokens = spend.cached_tokens
         record.output_tokens = spend.output_tokens
         record.cost_usd = spend.usd
         record.total_ms = self.ms_since(start)
@@ -370,7 +374,11 @@ class ChatService:
         if run.failures:
             # Bad arguments go back to the tool model once, with what was wrong. Only the
             # failed calls are redone: at most MAX_TOOL_CALLS calls return data in a turn.
-            retry = self.tool_step(spend, [*conversation, tool_errors(run.failures)])
+            retry = self.tool_step(
+                spend,
+                [*conversation, tool_errors(run.failures)],
+                tool_choice="required" if verdict.search_first else "auto",
+            )
             again = retry.calls[: len(run.failures)]
             if again:
                 retried = self.run_tools(again, run)
@@ -386,21 +394,40 @@ class ChatService:
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
             return Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS)
-        start = self.clock()
-        try:
-            answer, usage = self.client.chat_structured(
-                ANSWER_MODEL,
-                ANSWER_INSTRUCTIONS,
-                [*conversation, results_message(run)],
-                list_key="bloques",
-            )
-        finally:
-            record.answer_ms = self.ms_since(start)
+        answer_messages = [*conversation, results_message(run)]
+        answer = self.generate_answer(record, spend, answer_messages, rows)
+        return self.checked(record, answer, rows, run)
+
+    def draft_answer(self, spend: Spend, messages: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        """Calls the answer model once, records its spend, and normalizes the JSON keys."""
+        answer, usage = self.client.chat_structured(
+            ANSWER_MODEL,
+            ANSWER_INSTRUCTIONS,
+            messages,
+            list_key="bloques",
+        )
         spend.add(usage)
         # In 13 of 72 answers of long conversations (2026-12-24) the model wrote only the list
         # of blocks, with nothing else wrong. No blocks means nothing fits.
-        answer = {"sin_resultados": not answer.get("bloques"), **answer}
-        return self.checked(record, answer, rows, run)
+        return {"sin_resultados": not answer.get("bloques"), **answer}
+
+    def generate_answer(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        messages: Sequence[Mapping[str, Any]],
+        rows: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Drafts an answer and retries once if deterministic checks find a fixable problem."""
+        start = self.clock()
+        try:
+            answer = self.draft_answer(spend, messages)
+            problems = checks.check(answer, rows, self.roster())
+            if problems:
+                answer = self.draft_answer(spend, [*messages, repair_message(answer, problems)])
+            return answer
+        finally:
+            record.answer_ms = self.ms_since(start)
 
     def tool_step(
         self,
@@ -515,11 +542,27 @@ def unresolved(
 
 
 def tool_errors(failures: Sequence[tuple[str, str]]) -> dict[str, str]:
+    """Formats failed tool calls so the tool model can fix invalid arguments."""
     return {
         "role": "user",
         "content": "Estas llamadas fallaron: "
         + "; ".join(f"{name}: {error}" for name, error in failures)
         + ". Vuelve a llamar las herramientas con argumentos válidos.",
+    }
+
+
+def repair_message(answer: Mapping[str, Any], problems: Sequence[checks.Problem]) -> dict[str, str]:
+    """Asks the answer model once to fix the specific deterministic check violations found."""
+    issues = "; ".join(f"{problem.rule}: {problem.detail}" for problem in problems)
+    return {
+        "role": "user",
+        "content": "Tu respuesta anterior rompió estas reglas: "
+        + issues
+        + ". Respuesta anterior: "
+        + json.dumps(answer, ensure_ascii=False)
+        + ". Corrige solo esos problemas usando únicamente RESULTADOS y devuelve el objeto JSON. "
+        'Si los RESULTADOS no responden sin romper las reglas, devuelve {"bloques": [], '
+        '"sin_resultados": true}.',
     }
 
 

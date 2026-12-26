@@ -15,6 +15,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from typing import Any
 
 from cic_dashboard import text
@@ -59,6 +60,23 @@ TITLE_PREFIX_WORDS = 6
 # row, it was calculated, not read. Ranges ("2019-2023") are not arithmetic.
 ARITHMETIC = re.compile(r"\d\s*[+×*=]\s*\d")
 PRONOUN = re.compile(r"(?<!\w)(?:él|ella|ellas)(?!\w)", re.IGNORECASE)
+OPENALEX_MENTION = re.compile(r"\bopenalex\b", re.IGNORECASE)
+OPENALEX_CLAUSE_END = re.compile(r"[.,;:!?¿¡]|\bpero\b|\bsin embargo\b", re.IGNORECASE)
+# Explicit absence-of-source phrases ("sin datos de OpenAlex", "sin perfil en OpenAlex").
+OPENALEX_WITHOUT = re.compile(
+    r"\bsin\s+(?:(?:datos?|cifras?|perfil(?:es)?|informaci[oó]n|registro|respaldo|v[ií]nculo)"
+    r"\s+(?:de|en)\s+)?openalex\b",
+    re.IGNORECASE,
+)
+OPENALEX_DATA_KEYS = frozenset(
+    {
+        "openalex_trabajos",
+        "openalex_citas",
+        "openalex_h_index",
+        "openalex_vinculados",
+        "openalex_citas_suma",
+    }
+)
 
 # Abbreviated titles always name someone's gender. So does a feminine plural of a role: it
 # says a group of real people are women ("hay asesoras en…"), which the catalog cannot know.
@@ -270,13 +288,25 @@ def check(
         parsed = parse(answer)
     except ShapeError as error:
         return [Problem("forma", str(error))]
-    names = NameIndex(roster)
+    names = name_index(tuple(roster))
     problems: list[Problem] = []
     for paragraph in parsed.paragraphs:
         problems += check_paragraph(paragraph, rows, names)
     words = sum(len(CITATION.sub(" ", p.text).split()) for p in parsed.paragraphs)
     problems += length_problems(words, MAX_ANSWER_WORDS)
     return problems
+
+
+@lru_cache(maxsize=8)
+def lab_mention_pattern(names: tuple[str, ...], labs: tuple[str, ...]) -> re.Pattern[str]:
+    """Compiled regex matching "Nombre, del laboratorio X" for a cached catalog snapshot."""
+    escaped_names = "|".join(re.escape(name) for name in names)
+    escaped_labs = "|".join(map(re.escape, labs)) or r"(?!)"
+    return re.compile(
+        rf"(?<!\w)(?P<name>{escaped_names}), (?:también )?"
+        rf"(?:del laboratorio (?:de )?(?:{escaped_labs})"
+        r"|(?:del mismo|de ese|de este) laboratorio)(?!\w)(?P<comma>,?)"
+    )
 
 
 def with_catalog_labs(body: str, labs: Mapping[str, str | None]) -> str:
@@ -289,13 +319,9 @@ def with_catalog_labs(body: str, labs: Mapping[str, str | None]) -> str:
     """
     if not labs:
         return body
-    names = "|".join(re.escape(name) for name in sorted(labs, key=len, reverse=True))
-    known = sorted({lab for lab in labs.values() if lab}, key=len, reverse=True)
-    lab_names = "|".join(map(re.escape, known)) or r"(?!)"
-    mention = re.compile(
-        rf"(?<!\w)(?P<name>{names}), (?:también )?(?:del laboratorio (?:de )?(?:{lab_names})"
-        r"|(?:del mismo|de ese|de este) laboratorio)(?!\w)(?P<comma>,?)"
-    )
+    sorted_names = tuple(sorted(labs, key=len, reverse=True))
+    known_labs = tuple(sorted({lab for lab in labs.values() if lab}, key=len, reverse=True))
+    mention = lab_mention_pattern(sorted_names, known_labs)
 
     def corrected(match: re.Match[str]) -> str:
         lab = labs[match["name"]]
@@ -334,6 +360,7 @@ def check_paragraph(
         problems.append(Problem("enlaces", "el texto trae un enlace"))
     problems += internal_name_problems(paragraph.text)
     problems += uncited_title_problems(body, known)
+    problems += source_attribution_problems(body, cited, known)
     problems += author_problems(body, cited, names)
     spots = names.spots(words)
     problems += gender_problems(paragraph.text, words, spots)
@@ -425,6 +452,59 @@ class NameIndex:
         """Where people are mentioned: (first, last) word of each name pair or lone surname."""
         found = [(start, start + 1) for _pair, start in self.mentions(words)]
         return found + [(i, i) for i, word in enumerate(words) if word in self.single]
+
+
+@lru_cache(maxsize=8)
+def name_index(roster: tuple[str, ...]) -> NameIndex:
+    """Cached NameIndex for `roster`, avoiding rebuilding it on every chat turn."""
+    return NameIndex(roster)
+
+
+def row_has_openalex(row: Mapping[str, Any]) -> bool:
+    """Whether `row` carries actual OpenAlex data (ignoring `openalex_vinculado: false`)."""
+    if row.get("fuente") == "OpenAlex" or row.get("tipo_trabajo") == "openalex":
+        return True
+    if row.get("openalex_vinculado") is True:
+        return True
+    return any(row.get(key) is not None for key in OPENALEX_DATA_KEYS)
+
+
+def strip_cited_quotes(body: str, known: Sequence[str]) -> str:
+    """Removes quoted spans that come from cited rows, leaving arbitrary quotes intact."""
+
+    def replace_if_cited(match: re.Match[str]) -> str:
+        quoted_text = next(group for group in match.groups() if group is not None)
+        words = text.words(quoted_text)
+        if not words:
+            return match.group(0)
+        in_evidence = contains(known, words) or (
+            len(words) >= TITLE_MIN_WORDS and contains(known, words[:TITLE_PREFIX_WORDS])
+        )
+        return " " if in_evidence else match.group(0)
+
+    return QUOTED_TITLE.sub(replace_if_cited, body)
+
+
+def affirms_openalex(body: str, known: Sequence[str]) -> bool:
+    """Whether `body` attributes data to OpenAlex outside cited quotes and negated sub-clauses."""
+    plain = strip_cited_quotes(body, known)
+    for clause in OPENALEX_CLAUSE_END.split(plain):
+        if (
+            OPENALEX_MENTION.search(clause)
+            and not OPENALEX_WITHOUT.search(clause)
+            and not (set(text.words(clause)) & NEGATIONS)
+        ):
+            return True
+    return False
+
+
+def source_attribution_problems(
+    body: str, cited: Sequence[Mapping[str, Any]], known: Sequence[str]
+) -> list[Problem]:
+    """Rejects attributing a cited row to OpenAlex when none of the cited rows uses OpenAlex."""
+    if cited and affirms_openalex(body, known) and not any(row_has_openalex(row) for row in cited):
+        return [Problem("fuentes", "menciona OpenAlex sin respaldo en sus fuentes")]
+    return []
 
 
 def number_problems(body: str, evidence: Sequence[Any]) -> list[Problem]:
@@ -745,7 +825,7 @@ def check_reply(reply: str, roster: Sequence[str]) -> list[Problem]:
     if not reply.strip():
         return [Problem("forma", "la respuesta está vacía")]
     words = text.words(reply)
-    names = NameIndex(roster)
+    names = name_index(tuple(roster))
     problems = [Problem("nombres", "un nombre sin fuente") for _spot in names.spots(words)][:1]
     # No digit at all, years included: "aumentó en 2000 tesis" reads like a date but is a
     # count, and no rule tells the two apart. The prompt asks for no figures or years.

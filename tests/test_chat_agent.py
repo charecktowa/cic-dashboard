@@ -40,10 +40,12 @@ class Client:
         gate: Decision | Exception,
         steps: Sequence[ToolStep],
         answer: dict[str, Any] | Exception | None = None,
+        answers: Sequence[dict[str, Any] | Exception] | None = None,
     ) -> None:
         self.gate = gate
         self.steps = list(steps)
         self.answer = answer
+        self.answers = list(answers) if answers is not None else None
         self.calls: list[str] = []
         self.tool_choices: list[str] = []
         self.answer_messages: Sequence[Mapping[str, Any]] = []
@@ -80,10 +82,11 @@ class Client:
         self.calls.append("answer")
         assert list_key == "bloques"
         self.answer_messages = messages
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        assert self.answer is not None
-        return self.answer, Usage(agent.ANSWER_MODEL, 1500, 120)
+        reply = self.answers.pop(0) if self.answers else self.answer
+        if isinstance(reply, Exception):
+            raise reply
+        assert reply is not None
+        return reply, Usage(agent.ANSWER_MODEL, 1500, 120, cached_tokens=900)
 
 
 class Store:
@@ -588,3 +591,38 @@ def test_the_data_dates_leave_out_the_snii_without_its_cut(
     monkeypatch.setattr(tools, "load_optional", lambda name: snii)
     assert tools.snii_cut() is None
     assert "SNII" not in responses.data_dates(datetime.date(2026, 12, 5), None)
+
+
+def test_a_failed_check_gets_one_repair_attempt_and_records_cached_tokens(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, store = service(client, roster, tmp_path)
+    honest = ranking_answer(chat)
+    broken = {
+        "bloques": [{"texto": honest["bloques"][0]["texto"] + " Suma 99999.", "fuentes": [1]}],
+        "sin_resultados": False,
+    }
+    client.answers = [broken, honest]
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer", "answer"]
+    assert "numeros: 99999" in client.answer_messages[-1]["content"]
+    (row,) = recorded(tmp_path)
+    assert row["cached_tokens"] == 1800
+    assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_a_failed_tool_retry_keeps_required_tool_choice(roster: list[str], tmp_path: Path) -> None:
+    client = Client(
+        decision(needs_catalog=0.9),
+        [
+            step(("rank_people", {"metric": "simpatia"})),
+            step(("rank_people", {"metric": "publicaciones"})),
+        ],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    client.answer = ranking_answer(chat)
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.tool_choices == ["required", "required"]

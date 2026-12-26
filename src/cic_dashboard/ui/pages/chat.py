@@ -28,6 +28,7 @@ from cic_dashboard.chat.telemetry import Telemetry
 from cic_dashboard.chat.tools import ChatTools
 from cic_dashboard.config import chat_db_path
 from cic_dashboard.llm.dashscope import DashScopeClient, MissingKeyError
+from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.store import load
 from cic_dashboard.ui.markdown import doi_link, md_escape
 from cic_dashboard.ui.search import search, visitor
@@ -78,11 +79,16 @@ def roster() -> list[str]:
     return load("people")["person"].to_list()
 
 
+def chat_search(query: str) -> Results:
+    """Runs the shared semantic search without nesting a second spinner inside the chat page."""
+    return search(query, show_spinner=False)
+
+
 def service() -> ChatService:
     """The chat with the server's key; MissingKeyError without one."""
     return ChatService(
         DashScopeClient.from_env(),
-        ChatTools(search),
+        ChatTools(chat_search),
         roster=roster,
         limiter=limiter(),
         budget=MonthlyBudget(telemetry()),

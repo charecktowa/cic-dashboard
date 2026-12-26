@@ -6,15 +6,18 @@ into an HttpError: the URL may name a private resource and the headers carry the
 The answer's headers do (OpenAlex says there how much of its daily budget is left).
 """
 
+import datetime
+import email.utils
 import http.client
 import io
 import json
+import math
 import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
 
@@ -22,6 +25,8 @@ from urllib.parse import urlsplit
 RETRY_CODES = frozenset({429, 500, 502, 503, 504})
 # Seconds to wait before each retry; the last value repeats.
 BACKOFF = (1, 2, 4, 8)
+# Upper bound for a server-supplied Retry-After header so a single retry never stalls a worker.
+MAX_RETRY_AFTER = 2.0
 # How long an unused connection is kept. DashScope still answered on one after 90 s; one that
 # was dropped on the way without notice costs a whole timeout, so it stays well below.
 IDLE_SECONDS = 60
@@ -220,28 +225,73 @@ def error_code(error: urllib.error.HTTPError) -> str | None:
     return code if isinstance(code, str) and code else None
 
 
+def is_retryable_status(error: HttpError) -> bool:
+    """Whether `error` is an explicit retryable HTTP status (429/5xx), not a client timeout."""
+    return error.status in RETRY_CODES
+
+
+def retry_after_seconds(
+    headers: Mapping[str, str],
+    *,
+    cap: float = MAX_RETRY_AFTER,
+    now: Callable[[], datetime.datetime] | None = None,
+) -> float | None:
+    """Retry-After wait in seconds (numeric or HTTP-date), capped at `cap`; None if unreadable."""
+    raw = headers.get("retry-after")
+    if raw is None:
+        return None
+    value = raw.strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            target = email.utils.parsedate_to_datetime(value)
+        except (OverflowError, TypeError, ValueError):
+            return None
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=datetime.UTC)
+        current = (now or (lambda: datetime.datetime.now(datetime.UTC)))()
+        seconds = max(0.0, (target - current).total_seconds())
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return min(seconds, cap)
+
+
+def retry_delay(error: HttpError, attempt: int, backoff: Sequence[float] = BACKOFF) -> float:
+    """Seconds to wait before retry `attempt`: Retry-After if valid, else `backoff`."""
+    suggested = retry_after_seconds(error.headers)
+    if suggested is not None:
+        return suggested
+    return float(backoff[min(attempt, len(backoff) - 1)])
+
+
 def with_retries[T](
     call: Callable[[], T],
     *,
     retries: int,
+    backoff: Sequence[float] = BACKOFF,
+    retry_on: Callable[[HttpError], bool] | None = None,
     sleep: Callable[[float], object] | None = None,
     on_retry: Callable[[HttpError], object] | None = None,
 ) -> T:
-    """`call()`, tried again up to `retries` times while it fails with a transient HttpError.
+    """`call()`, tried again up to `retries` times while `retry_on` (default: transient) holds.
 
     `on_retry` sees each failure that will be retried, so a failure that a retry recovers
     still leaves a trace; the last failure is raised instead.
     """
     if retries < 0:
         raise ValueError("retries must be zero or more")
+    if retries > 0 and not backoff:
+        raise ValueError("backoff must not be empty when retries > 0")
+    should_retry = retry_on or (lambda error: error.transient)
     attempt = 0
     while True:
         try:
             return call()
         except HttpError as error:
-            if not error.transient or attempt == retries:
+            if not should_retry(error) or attempt == retries:
                 raise
             if on_retry is not None:
                 on_retry(error)
-            (sleep or time.sleep)(BACKOFF[min(attempt, len(BACKOFF) - 1)])
+            (sleep or time.sleep)(retry_delay(error, attempt, backoff))
             attempt += 1

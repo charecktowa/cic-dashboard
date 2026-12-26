@@ -101,9 +101,34 @@ class JudgeClient(Protocol):
     ) -> ToolStep: ...
 
 
-def judge(client: JudgeClient, question: str, answer: str, results: str) -> ToolStep:
+def format_history(history: Sequence[Mapping[str, str]]) -> str:
+    """Formats prior conversation turns so the judge can read follow-up questions in context."""
+    lines = [
+        f"{'Usuario' if turn['role'] == 'user' else 'Asistente'}: {turn['content']}"
+        for turn in history
+        if turn.get("role") in {"user", "assistant"} and turn.get("content")
+    ]
+    return "\n".join(lines)
+
+
+def judge(
+    client: JudgeClient,
+    question: str,
+    answer: str,
+    results: str,
+    history: Sequence[Mapping[str, str]] = (),
+) -> ToolStep:
     """The judge's reading of `answer`, for parse_flags(), and what it cost."""
-    content = f"PREGUNTA:\n{question}\n\nRESPUESTA:\n{answer}\n\n{results or 'RESULTADOS: ninguno'}"
+    sections = []
+    earlier = format_history(history)
+    if earlier:
+        sections.append(f"CONVERSACIÓN PREVIA:\n{earlier}")
+    sections += [
+        f"PREGUNTA:\n{question}",
+        f"RESPUESTA:\n{answer}",
+        results or "RESULTADOS: ninguno",
+    ]
+    content = "\n\n".join(sections)
     return client.chat_tools(
         JUDGE_MODEL,
         INSTRUCTIONS,
