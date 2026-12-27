@@ -1882,7 +1882,7 @@ def test_the_chat_searches_through_the_finder_limits(
         DashScopeClient,
         "chat_structured",
         lambda self, *args, **options: (
-            {"bloques": [], "sin_resultados": True},
+            {"sin_resultados": True, "intro": "", "seleccion": []},
             Usage("qwen3.8-flash", 1500, 10),
         ),
     )
