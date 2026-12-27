@@ -11,13 +11,14 @@ import polars as pl
 import pytest
 
 from cic_dashboard.chat import agent, checks, responses, tools
-from cic_dashboard.chat.agent import ChatService, Outcome
+from cic_dashboard.chat.agent import ChatService, Outcome, Stage
 from cic_dashboard.chat.limits import ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.policy import Block
 from cic_dashboard.chat.telemetry import Telemetry
 from cic_dashboard.chat.tools import ChatTools
+from cic_dashboard.llm import dashscope, prices
 from cic_dashboard.llm.dashscope import ChatError, Decision, DecisionError, ToolCall, ToolStep
-from cic_dashboard.llm.prices import Usage
+from cic_dashboard.llm.prices import Usage, cost
 from tests.test_chat_policy import decision
 from tests.test_chat_tools import semantic_results
 
@@ -626,3 +627,90 @@ def test_a_failed_tool_retry_keeps_required_tool_choice(roster: list[str], tmp_p
     turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
     assert turn.outcome is Outcome.ANSWERED
     assert client.tool_choices == ["required", "required"]
+
+
+def test_search_tool_usage_is_counted_in_turn_record_and_budget(
+    roster: list[str], tmp_path: Path
+) -> None:
+    embed_usage = Usage(dashscope.MODEL, 25)
+    rerank_usage = Usage(dashscope.RERANK_MODEL, 4_000)
+
+    def billed_search(query: str) -> Any:
+        prices.report_usage(embed_usage)
+        prices.report_usage(rerank_usage)
+        return semantic_results(query)
+
+    gate = decision()
+    tool_step = step(("search_works", {"query": "robots"}))
+    client = Client(gate, [tool_step], {"bloques": [], "sin_resultados": True})
+    store = Store()
+    chat = ChatService(
+        client,
+        ChatTools(billed_search),
+        roster=lambda: roster,
+        limiter=ChatLimiter(),
+        budget=MonthlyBudget(store, month=lambda: "2026-12"),
+        telemetry=Telemetry(tmp_path / "chat.sqlite"),
+        slots=Slots(wait=0.01),
+    )
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.NO_RESULTS
+    (row,) = recorded(tmp_path)
+    answer_usage = Usage(agent.ANSWER_MODEL, 1500, 120, cached_tokens=900)
+    expected_usages = [gate.usage, tool_step.usage, embed_usage, rerank_usage, answer_usage]
+    assert row["input_tokens"] == sum(u.input_tokens for u in expected_usages)
+    assert row["cost_usd"] == pytest.approx(sum(cost(u) for u in expected_usages))
+    assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_search_spend_is_kept_even_when_a_tool_raises_mid_run(
+    roster: list[str], tmp_path: Path
+) -> None:
+    embed_usage = Usage(dashscope.MODEL, 40)
+
+    def failing_search(_query: str) -> Any:
+        prices.report_usage(embed_usage)
+        raise RuntimeError("rerank crashed after embedding")
+
+    gate = decision()
+    tool_step = step(("search_works", {"query": "robots"}))
+    client = Client(gate, [tool_step])
+    store = Store()
+    chat = ChatService(
+        client,
+        ChatTools(failing_search),
+        roster=lambda: roster,
+        limiter=ChatLimiter(),
+        budget=MonthlyBudget(store, month=lambda: "2026-12"),
+        telemetry=Telemetry(tmp_path / "chat.sqlite"),
+        slots=Slots(wait=0.01),
+    )
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.UNRELIABLE
+    (row,) = recorded(tmp_path)
+    expected_usages = [gate.usage, tool_step.usage, embed_usage]
+    assert row["input_tokens"] == sum(u.input_tokens for u in expected_usages)
+    assert row["cost_usd"] == pytest.approx(sum(cost(u) for u in expected_usages))
+    assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_turn_emits_stage_updates_in_order(roster: list[str], tmp_path: Path) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, _ = service(client, roster, tmp_path)
+    client.answer = ranking_answer(chat)
+    stages: list[str] = []
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?", on_stage=stages.append)
+    assert turn.outcome is Outcome.ANSWERED
+    assert stages == [Stage.CHECKING, Stage.TOOLS, Stage.ANSWERING]
+
+    # A blocked turn only runs the gate stage.
+    blocked_stages: list[str] = []
+    blocked_chat, _ = service(Client(decision(personal_traits=0.9), []), roster, tmp_path)
+    blocked_chat.turn("s2", "v1", [], "¿Cuántas hay?", on_stage=blocked_stages.append)
+    assert blocked_stages == [Stage.CHECKING]
+
+    # A turn stopped by a limit emits no stages.
+    limited_stages: list[str] = []
+    limited_chat, _ = service(Client(decision(), []), roster, tmp_path, per_visitor_per_hour=0)
+    limited_chat.turn("s3", "v1", [], "hola", on_stage=limited_stages.append)
+    assert limited_stages == []
