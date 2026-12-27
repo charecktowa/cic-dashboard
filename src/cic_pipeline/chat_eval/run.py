@@ -28,6 +28,7 @@ from cic_dashboard.chat.agent import (
 from cic_dashboard.chat.limits import ChatLimit, ChatLimiter, MonthlyBudget
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord
 from cic_dashboard.chat.tools import ChatTools, Search
+from cic_dashboard.llm import prices
 from cic_dashboard.llm.dashscope import (
     DECISION_MODEL,
     MAX_RERANK_DOCUMENTS,
@@ -134,16 +135,30 @@ class DirectBackend:
         return corpus.lexical_variants(query, index.corpus)
 
     def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
+        """Hybrid ranking for `query`, reporting embedding usage only on cache misses."""
         key = (query, version)
         if key not in self._rankings:
-            ranked = ranking.hybrid_rank_titles(index, query, self.client.embed_query(query))
+            try:
+                vector, usage = self.client.embed_query_with_usage(query)
+            except DashScopeError as error:
+                prices.report_usage(error.usage)
+                raise
+            prices.report_usage(usage)
+            ranked = ranking.hybrid_rank_titles(index, query, vector)
             self._rankings[key] = ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
         return self._rankings[key]
 
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
+        """Title reranking for `query`, reporting rerank usage only on cache misses."""
         key = (query, titles)
         if key not in self._reranks:
-            self._reranks[key] = self.client.rerank_titles(query, titles)
+            try:
+                ranked, usage = self.client.rerank_titles_with_usage(query, titles)
+            except DashScopeError as error:
+                prices.report_usage(error.usage)
+                raise
+            prices.report_usage(usage)
+            self._reranks[key] = ranked
         return self._reranks[key]
 
     def busy(self) -> AbstractContextManager[object]:

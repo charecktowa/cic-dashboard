@@ -1,5 +1,7 @@
 """The cost of a call is computed locally, and a model without a price is an error."""
 
+import threading
+
 import pytest
 
 from cic_dashboard.llm import dashscope, prices
@@ -56,9 +58,47 @@ def test_a_model_without_a_price_is_an_error_not_a_free_call() -> None:
         prices.cost(Usage("qwen9-max", 100))
 
 
-@pytest.mark.parametrize("model", [dashscope.CHAT_MODEL, dashscope.DECISION_MODEL])
-def test_every_chat_model_the_client_uses_has_a_price(model: str) -> None:
+@pytest.mark.parametrize(
+    "model",
+    [dashscope.MODEL, dashscope.RERANK_MODEL, dashscope.CHAT_MODEL, dashscope.DECISION_MODEL],
+)
+def test_every_model_the_client_uses_has_a_price(model: str) -> None:
     assert model in prices.PRICES
+
+
+def test_search_models_are_billed_at_dashscope_international_rates() -> None:
+    assert prices.cost(Usage(dashscope.MODEL, 1_000_000)) == pytest.approx(0.07)
+    assert prices.cost(Usage(dashscope.RERANK_MODEL, 1_000_000)) == pytest.approx(0.10)
+
+
+def test_collect_usage_captures_reports_only_within_its_context() -> None:
+    embed = Usage(dashscope.MODEL, 18)
+    rerank = Usage(dashscope.RERANK_MODEL, 2_400)
+    # Outside any collect_usage() scope, report_usage() is a safe no-op.
+    prices.report_usage(embed)
+    with prices.collect_usage() as usages:
+        prices.report_usage(embed)
+        prices.report_usage(None)
+        prices.report_usage(rerank)
+    assert usages == [embed, rerank]
+    # After exit, further reports do not mutate the previous list.
+    prices.report_usage(embed)
+    assert usages == [embed, rerank]
+
+
+def test_collect_usage_resets_context_on_error_and_isolates_threads() -> None:
+    other = Usage(dashscope.MODEL, 99)
+    mine = Usage(dashscope.RERANK_MODEL, 50)
+    with pytest.raises(RuntimeError, match="boom"), prices.collect_usage() as captured:
+        prices.report_usage(mine)
+        worker = threading.Thread(target=prices.report_usage, args=(other,))
+        worker.start()
+        worker.join()
+        raise RuntimeError("boom")
+    assert captured == [mine]
+    # ContextVar was reset even though an exception escaped.
+    prices.report_usage(other)
+    assert captured == [mine]
 
 
 @pytest.mark.parametrize(

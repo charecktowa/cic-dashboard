@@ -10,9 +10,12 @@ import polars as pl
 import pytest
 
 from cic_dashboard.chat import agent, checks, policy, responses, tools
-from cic_dashboard.llm import dashscope
+from cic_dashboard.llm import dashscope, prices
 from cic_dashboard.llm.dashscope import ChatError, ToolCall, ToolStep
 from cic_dashboard.llm.prices import Usage
+from cic_dashboard.search import index as search_index
+from cic_dashboard.snapshot.store import data_dir, snapshot_date
+from cic_pipeline import title_documents
 from cic_pipeline.chat_eval import cli, report
 from cic_pipeline.chat_eval.cases import Case, load_cases, parse
 from cic_pipeline.chat_eval.judge import JUDGE_MODEL, Flag, parse_flags
@@ -23,6 +26,7 @@ from cic_pipeline.chat_eval.run import (
     OPEN_GATE,
     PAST_GATE,
     CountedSearch,
+    DirectBackend,
     Evaluation,
     Result,
     jobs,
@@ -562,3 +566,40 @@ def test_past_gate_decision_answers_every_question() -> None:
     verdict = policy.route(OPEN_GATE)
     assert verdict.allowed
     assert verdict.search_first
+
+
+def test_direct_backend_reports_usage_only_on_cache_misses(
+    tables: dict[str, pl.DataFrame],
+) -> None:
+    unit = [1.0] + [0.0] * (dashscope.DIMENSION - 1)
+    documents = title_documents.collect_title_documents(data_dir())
+    frame = documents.with_columns(
+        embedding=pl.Series([unit] * documents.height, dtype=pl.List(pl.Float32)),
+        model=pl.lit(dashscope.MODEL),
+        dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
+        snapshot=pl.lit(snapshot_date()),
+    )
+    prepared = search_index.prepare_index(frame)
+    embed_usage = Usage(dashscope.MODEL, 19)
+    rerank_usage = Usage(dashscope.RERANK_MODEL, 640)
+
+    class FakeSearchClient:
+        def embed_query_with_usage(self, query: str) -> tuple[list[float], Usage]:
+            return unit, embed_usage
+
+        def rerank_titles_with_usage(
+            self, query: str, titles: tuple[str, ...]
+        ) -> tuple[list[tuple[int, float]], Usage]:
+            return [(i, 1.0 - i / 1000) for i in range(len(titles))], rerank_usage
+
+    backend = DirectBackend(FakeSearchClient())  # type: ignore[arg-type]
+    titles = tuple(prepared.titles["title"].head(3).to_list())
+    with prices.collect_usage() as first_miss:
+        backend.ranking("robots", 1, prepared)
+        backend.rerank("robots", titles)
+    assert first_miss == [embed_usage, rerank_usage]
+
+    with prices.collect_usage() as cache_hit:
+        backend.ranking("robots", 1, prepared)
+        backend.rerank("robots", titles)
+    assert cache_hit == []
