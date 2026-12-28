@@ -266,7 +266,13 @@ class DashScopeClient:
             )
         except ApiError as error:
             raise EmbeddingError(str(error)) from None
-        usage = parse_total_usage(MODEL, reply)
+        usage = parse_total_usage(
+            MODEL,
+            reply,
+            fallback_tokens=estimate_tokens(
+                texts, extra_chars=len(QUERY_INSTRUCTION) if text_type == "query" else 0
+            ),
+        )
         vectors = billed(usage, lambda: parse_embeddings(reply, len(texts)))
         return vectors, usage
 
@@ -310,7 +316,13 @@ class DashScopeClient:
             )
         except ApiError as error:
             raise RerankError(str(error)) from None
-        usage = parse_total_usage(RERANK_MODEL, reply)
+        usage = parse_total_usage(
+            RERANK_MODEL,
+            reply,
+            fallback_tokens=estimate_tokens(
+                titles, extra_chars=len(titles) * (len(query) + len(RERANK_INSTRUCTION))
+            ),
+        )
         ranked = billed(usage, lambda: parse_ranking(reply, len(titles)))
         return ranked, usage
 
@@ -491,15 +503,33 @@ def is_count(value: object) -> TypeIs[int]:
     return type(value) is int and value >= 0
 
 
-def parse_total_usage(model: str, reply: Mapping[str, Any]) -> Usage:
-    """Reads `usage.total_tokens` from an embedding or rerank reply; falls back to 0 safely.
+# Conservative fallback when DashScope omits usage on a billed embedding/rerank call:
+# ~3 chars/token never undercounts English/Spanish text so paid calls are never billed as $0.
+ESTIMATED_CHARS_PER_TOKEN = 3
+
+
+def estimate_tokens(texts: Sequence[str], *, extra_chars: int = 0) -> int:
+    """Conservative token estimate from character counts when an API reply omits usage."""
+    total_chars = sum(len(item) for item in texts) + extra_chars
+    return max(1, (total_chars + ESTIMATED_CHARS_PER_TOKEN - 1) // ESTIMATED_CHARS_PER_TOKEN)
+
+
+def parse_total_usage(model: str, reply: Mapping[str, Any], *, fallback_tokens: int = 0) -> Usage:
+    """Reads `usage.total_tokens` from an embedding or rerank reply.
 
     DashScope returns `{"usage": {"total_tokens": N}}` for both text-embedding and text-rerank.
-    Missing or malformed usage never rejects an otherwise valid search response.
+    If usage is missing or malformed on an otherwise valid reply, logs a warning and falls back
+    to `fallback_tokens` (a conservative estimate from the caller) so billed calls are never
+    silently treated as free.
     """
     reported = reply.get("usage")
     tokens = reported.get("total_tokens") if isinstance(reported, Mapping) else None
-    return Usage(model=model, input_tokens=tokens if is_count(tokens) else 0)
+    if is_count(tokens):
+        return Usage(model=model, input_tokens=tokens)
+    log.warning(
+        "%s: missing or invalid usage.total_tokens; estimating %d tokens", model, fallback_tokens
+    )
+    return Usage(model=model, input_tokens=fallback_tokens)
 
 
 def parse_decision(reply: dict[str, Any], questions: Mapping[str, Any]) -> Decision:

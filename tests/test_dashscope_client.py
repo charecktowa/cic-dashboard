@@ -835,8 +835,31 @@ def test_embed_and_rerank_with_usage_return_zero_tokens_for_empty_input(api: Fak
         {"usage": {"total_tokens": 12.5}},
     ],
 )
-def test_parse_total_usage_falls_back_safely_to_zero(reply: dict[str, Any]) -> None:
-    assert dashscope.parse_total_usage(dashscope.MODEL, reply) == prices.Usage(dashscope.MODEL, 0)
+def test_parse_total_usage_uses_fallback_and_warns(
+    reply: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING", logger="cic.dashscope"):
+        usage = dashscope.parse_total_usage(dashscope.MODEL, reply, fallback_tokens=42)
+    assert usage == prices.Usage(dashscope.MODEL, 42)
+    assert any("missing or invalid usage.total_tokens" in m for m in caplog.messages)
+
+
+def test_embed_and_rerank_estimate_tokens_when_reply_omits_usage(api: FakePost) -> None:
+    api.reply = {"output": {"embeddings": [{"text_index": 0, "embedding": vector()}]}}
+    _, embed_usage = CLIENT.embed_query_with_usage("redes neuronales")
+    expected_embed = dashscope.estimate_tokens(
+        ["redes neuronales"], extra_chars=len(dashscope.QUERY_INSTRUCTION)
+    )
+    assert embed_usage == prices.Usage(dashscope.MODEL, expected_embed)
+    assert embed_usage.input_tokens > 0
+
+    api.reply = reranked([(1, 0.9), (0, 0.4)])
+    _, rerank_usage = CLIENT.rerank_titles_with_usage("redes", ["título A", "título B"])
+    expected_rerank = dashscope.estimate_tokens(
+        ["título A", "título B"], extra_chars=2 * (len("redes") + len(dashscope.RERANK_INSTRUCTION))
+    )
+    assert rerank_usage == prices.Usage(dashscope.RERANK_MODEL, expected_rerank)
+    assert rerank_usage.input_tokens > 0
 
 
 def test_rejected_embedding_or_rerank_attaches_billed_usage(api: FakePost) -> None:

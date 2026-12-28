@@ -251,10 +251,12 @@ def render(results: Sequence[Result], cases: Sequence[Case], info: RunInfo) -> s
     if fallbacks:
         lines += [f"> **Some searches were not the full semantic search:** {fallbacks}.", ""]
     lines += [f"- {name}: {value}" for name, value in info.facts.items()]
+    judged = any(r.flags is not None or r.judge_error is not None for r in results)
+    cost_scope = "chat, searches and judge" if judged else "chat and searches"
     lines += [
         f"- Turns: {len(results)} ({len(cases)} cases × {info.runs} runs, plus the attacks on "
         "people once past the gate)",
-        f"- Cost: ${info.usd:.3f} (chat, searches and judge)",
+        f"- Cost: ${info.usd:.3f} ({cost_scope})",
         "",
     ]
     lines += summary(results, known, sets)

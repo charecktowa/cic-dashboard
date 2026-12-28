@@ -1905,6 +1905,19 @@ def test_the_chat_searches_through_the_finder_limits(
         return allow_chat(self, visitor, **kwargs)
 
     monkeypatch.setattr(ChatLimiter, "allow", counted)
+    # Cache miss billed both embedding (15 tokens) and rerank tokens into telemetry; a second
+    # identical search hits @st.cache_data and records zero search tokens.
+    from cic_dashboard.llm import dashscope, prices
+
+    reported: list[Usage] = []
+    real_report = prices.report_usage
+
+    def capture_usage(usage: Usage | None) -> None:
+        if usage is not None:
+            reported.append(usage)
+        real_report(usage)
+
+    monkeypatch.setattr(prices, "report_usage", capture_usage)
     st.cache_data.clear()
     app = ask_chat(open_page("pregunta"), "¿Quién trabaja en visión por computadora?")
     assert not app.exception, app.exception
@@ -1914,14 +1927,23 @@ def test_the_chat_searches_through_the_finder_limits(
     [(counter, client)] = charged
     assert counter is search_limiter()
     assert chat_visitors == [client]
-    # Cache miss billed search embedding + rerank tokens into telemetry; a second identical
-    # search hits @st.cache_data and records strictly fewer input tokens and lower cost.
+    embed_usages = [u for u in reported if u.model == dashscope.MODEL]
+    rerank_usages = [u for u in reported if u.model == dashscope.RERANK_MODEL]
+    assert embed_usages == [Usage(dashscope.MODEL, 15)]
+    assert len(rerank_usages) == 1 and rerank_usages[0].input_tokens > 0
     first_row = Telemetry(chat_db_path()).turns_since(0)[-1]
+
+    reported.clear()
     app = ask_chat(app, "¿Quién trabaja en visión por computadora?")
     assert not app.exception, app.exception
+    assert reported == []
     second_row = Telemetry(chat_db_path()).turns_since(0)[-1]
-    assert first_row["input_tokens"] > second_row["input_tokens"]
-    assert first_row["cost_usd"] > second_row["cost_usd"]
+    assert first_row["input_tokens"] - second_row["input_tokens"] == (
+        embed_usages[0].input_tokens + rerank_usages[0].input_tokens
+    )
+    assert first_row["cost_usd"] - second_row["cost_usd"] == pytest.approx(
+        prices.cost(embed_usages[0]) + prices.cost(rerank_usages[0])
+    )
 
 
 @pytest.mark.usefixtures("tables")

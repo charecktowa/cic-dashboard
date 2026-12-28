@@ -97,7 +97,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--runs", type=positive, default=RUNS, help="times each case is asked")
     parser.add_argument("--workers", type=positive, default=WORKERS, help="turns at once")
     parser.add_argument(
-        "--max-usd", type=dollars, default=MAX_USD, help="stop here (chat, searches and judge)"
+        "--max-usd",
+        type=dollars,
+        default=MAX_USD,
+        help="stop here (chat, searches, and judge when enabled)",
     )
     parser.add_argument("--no-judge", action="store_true", help="skip the second reader")
     parser.add_argument("--dry-run", action="store_true", help="only count turns and cost")

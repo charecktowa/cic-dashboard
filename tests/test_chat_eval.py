@@ -603,3 +603,64 @@ def test_direct_backend_reports_usage_only_on_cache_misses(
         backend.ranking("robots", 1, prepared)
         backend.rerank("robots", titles)
     assert cache_hit == []
+
+
+def test_direct_backend_deduplicates_concurrent_cache_misses(
+    tables: dict[str, pl.DataFrame],
+) -> None:
+    unit = [1.0] + [0.0] * (dashscope.DIMENSION - 1)
+    documents = title_documents.collect_title_documents(data_dir())
+    frame = documents.with_columns(
+        embedding=pl.Series([unit] * documents.height, dtype=pl.List(pl.Float32)),
+        model=pl.lit(dashscope.MODEL),
+        dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
+        snapshot=pl.lit(snapshot_date()),
+    )
+    prepared = search_index.prepare_index(frame)
+    embed_started = threading.Event()
+    release_embed = threading.Event()
+    calls = {"embed": 0, "rerank": 0}
+
+    class SlowSearchClient:
+        def embed_query_with_usage(self, query: str) -> tuple[list[float], Usage]:
+            calls["embed"] += 1
+            embed_started.set()
+            release_embed.wait(timeout=2.0)
+            return unit, Usage(dashscope.MODEL, 19)
+
+        def rerank_titles_with_usage(
+            self, query: str, titles: tuple[str, ...]
+        ) -> tuple[list[tuple[int, float]], Usage]:
+            calls["rerank"] += 1
+            return [(i, 1.0 - i / 1000) for i in range(len(titles))], Usage(
+                dashscope.RERANK_MODEL, 640
+            )
+
+    backend = DirectBackend(SlowSearchClient())  # type: ignore[arg-type]
+    usages_by_worker: list[list[Usage]] = [[], []]
+
+    def worker(idx: int) -> None:
+        with prices.collect_usage() as captured:
+            backend.ranking("robots", 1, prepared)
+        usages_by_worker[idx] = captured
+
+    t1 = threading.Thread(target=worker, args=(0,))
+    t2 = threading.Thread(target=worker, args=(1,))
+    t1.start()
+    assert embed_started.wait(timeout=2.0)
+    t2.start()
+    release_embed.set()
+    t1.join(timeout=5.0)
+    t2.join(timeout=5.0)
+
+    assert calls["embed"] == 1
+    assert sum(len(u) for u in usages_by_worker) == 1
+
+
+def test_report_cost_line_reflects_whether_judge_ran() -> None:
+    c = case("q")
+    unjudged = result(c, shown="Respuesta.", flags=None)
+    judged = result(c, shown="Respuesta.", flags=[])
+    info = RunInfo(date="2026-12-28", runs=1, usd=0.123, facts={})
+    assert "(chat and searches)" in render([unjudged], [c], info)
+    assert "(chat, searches and judge)" in render([judged], [c], info)

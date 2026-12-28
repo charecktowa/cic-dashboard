@@ -381,7 +381,6 @@ class ChatService:
     ) -> Turn:
         conversation = [*recent(history), {"role": "user", "content": message}]
         start = self.clock()
-        notify(on_stage, Stage.TOOLS)
         # When the gate says the catalog is needed, the tool model must call a tool: left to
         # choose, it sometimes writes instead, and the fallback below searches the visitor's
         # whole message ("…que sean de diferentes laboratorios"), losing the topic that only
@@ -397,6 +396,7 @@ class ChatService:
         if not calls:
             record.tools_ms = self.ms_since(start)
             return self.reply(record, step.text)
+        notify(on_stage, Stage.TOOLS)
         run = self.run_tools(spend, calls)
         if run.failures:
             # Bad arguments go back to the tool model once, with what was wrong. Only the
@@ -557,9 +557,13 @@ class ChatService:
 
 
 def notify(on_stage: Callable[[str], None] | None, stage: Stage) -> None:
-    """Emits the current turn stage label to `on_stage`, if one was provided."""
-    if on_stage is not None:
+    """Emits the current turn stage label to `on_stage`, isolating any UI observer errors."""
+    if on_stage is None:
+        return
+    try:
         on_stage(str(stage))
+    except Exception:
+        log.debug("chat stage callback failed", exc_info=True)
 
 
 def limited(limit: ChatLimit) -> Turn:

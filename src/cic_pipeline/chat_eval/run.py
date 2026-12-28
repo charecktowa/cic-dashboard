@@ -118,7 +118,9 @@ class DirectBackend:
         self._lock = threading.Lock()
         self._index: tuple[int, TitleIndex] | None = None
         self._rankings: dict[tuple[str, int], pl.DataFrame] = {}
+        self._ranking_inflight: dict[tuple[str, int], threading.Event] = {}
         self._reranks: dict[tuple[str, tuple[str, ...]], list[tuple[int, float]]] = {}
+        self._rerank_inflight: dict[tuple[str, tuple[str, ...]], threading.Event] = {}
 
     def index_version(self) -> int | None:
         path = table_path("title_embeddings")
@@ -134,10 +136,41 @@ class DirectBackend:
     def variants(self, query: str, version: int, index: TitleIndex) -> dict[str, list[str]]:
         return corpus.lexical_variants(query, index.corpus)
 
+    def _single_flight[K, V](
+        self,
+        cache: dict[K, V],
+        inflight: dict[K, threading.Event],
+        key: K,
+        compute: Callable[[], V],
+    ) -> V:
+        """Runs `compute` once per cache key across concurrent workers and shares the result."""
+        while True:
+            with self._lock:
+                if key in cache:
+                    return cache[key]
+                waiter = inflight.get(key)
+                if waiter is None:
+                    done = threading.Event()
+                    inflight[key] = done
+                    break
+            waiter.wait()
+        try:
+            value = compute()
+        except BaseException:
+            with self._lock:
+                inflight.pop(key, None)
+                done.set()
+            raise
+        with self._lock:
+            cache[key] = value
+            inflight.pop(key, None)
+            done.set()
+        return value
+
     def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
         """Hybrid ranking for `query`, reporting embedding usage only on cache misses."""
-        key = (query, version)
-        if key not in self._rankings:
+
+        def fetch() -> pl.DataFrame:
             try:
                 vector, usage = self.client.embed_query_with_usage(query)
             except DashScopeError as error:
@@ -145,21 +178,23 @@ class DirectBackend:
                 raise
             prices.report_usage(usage)
             ranked = ranking.hybrid_rank_titles(index, query, vector)
-            self._rankings[key] = ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
-        return self._rankings[key]
+            return ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
+
+        return self._single_flight(self._rankings, self._ranking_inflight, (query, version), fetch)
 
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
         """Title reranking for `query`, reporting rerank usage only on cache misses."""
-        key = (query, titles)
-        if key not in self._reranks:
+
+        def fetch() -> list[tuple[int, float]]:
             try:
                 ranked, usage = self.client.rerank_titles_with_usage(query, titles)
             except DashScopeError as error:
                 prices.report_usage(error.usage)
                 raise
             prices.report_usage(usage)
-            self._reranks[key] = ranked
-        return self._reranks[key]
+            return ranked
+
+        return self._single_flight(self._reranks, self._rerank_inflight, (query, titles), fetch)
 
     def busy(self) -> AbstractContextManager[object]:
         return self._busy

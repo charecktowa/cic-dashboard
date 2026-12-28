@@ -714,3 +714,25 @@ def test_turn_emits_stage_updates_in_order(roster: list[str], tmp_path: Path) ->
     limited_chat, _ = service(Client(decision(), []), roster, tmp_path, per_visitor_per_hour=0)
     limited_chat.turn("s3", "v1", [], "hola", on_stage=limited_stages.append)
     assert limited_stages == []
+
+    # A direct reply without tool calls never emits the catalog-search stage.
+    direct_stages: list[str] = []
+    direct_chat, _ = service(
+        Client(decision(needs_catalog=0.1), [step(text="Hola, ¿en qué tema te ayudo?")]),
+        roster,
+        tmp_path,
+    )
+    direct = direct_chat.turn("s4", "v1", [], "hola", on_stage=direct_stages.append)
+    assert direct.outcome is Outcome.REPLIED
+    assert direct_stages == [Stage.CHECKING]
+
+    # A failing on_stage observer never breaks a valid turn.
+    broken_client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    broken_chat, _ = service(broken_client, roster, tmp_path)
+    broken_client.answer = ranking_answer(broken_chat)
+
+    def broken_stage(_label: str) -> None:
+        raise RuntimeError("ui widget disconnected")
+
+    resilient = broken_chat.turn("s5", "v1", [], "¿Quién publica más?", on_stage=broken_stage)
+    assert resilient.outcome is Outcome.ANSWERED
