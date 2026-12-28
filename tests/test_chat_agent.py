@@ -642,6 +642,8 @@ def test_candidates_disambiguation_skips_the_answer_model(
     assert "Hay varias personas que coinciden con ese nombre:" in turn.paragraphs[0].text
     assert "¿A cuál te refieres?" in turn.paragraphs[0].text
     assert len(turn.sources) == tools.names.MAX_CANDIDATES
+    for src in turn.sources:
+        assert f"{src.label} [{src.n}]" in turn.paragraphs[0].text
     (row,) = recorded(tmp_path)
     assert row["answer_ms"] == 0
     assert row["output_tokens"] == 30
@@ -662,6 +664,8 @@ def test_lab_candidates_disambiguation_skips_the_answer_model(
     assert client.calls == ["decide", "tools"]
     assert turn.notes == ()
     assert "Hay varios laboratorios que coinciden con ese nombre:" in turn.paragraphs[0].text
+    assert "Ciberseguridad [1]" in turn.paragraphs[0].text
+    assert "Ciencias de la Información Cuántica [2]" in turn.paragraphs[0].text
     assert [s.label for s in turn.sources] == [
         "Ciberseguridad",
         "Ciencias de la Información Cuántica",
@@ -768,3 +772,97 @@ def test_term_fallback_search_uses_full_answer_path(roster: list[str], tmp_path:
     assert turn.outcome is Outcome.ANSWERED
     assert client.calls == ["decide", "tools", "answer"]
     assert client.list_keys == ["bloques"]
+
+
+def test_candidates_shortcut_is_skipped_when_another_tool_failed(
+    roster: list[str], tmp_path: Path
+) -> None:
+    first = step(
+        ("person_profile", {"name": "Persona"}),
+        ("rank_people", {"metric": "no_existe"}),
+    )
+    retry = step(("rank_people", {"metric": "tampoco_existe"}))
+    prose = {
+        "bloques": [{"texto": "Hay varias personas que coinciden [1].", "fuentes": [1]}],
+        "sin_resultados": False,
+    }
+    client = Client(decision(), [first, retry], prose)
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "Perfil de Persona y ranking raro")
+    assert turn.outcome is Outcome.ANSWERED
+    assert "answer" in client.calls
+    assert client.list_keys == ["bloques"]
+
+
+def test_billed_selection_parse_error_falls_back_to_full_answer(
+    roster: list[str], tmp_path: Path
+) -> None:
+    fallback = {
+        "bloques": [
+            {
+                "texto": "Persona 1 tiene la tesis de maestría «Robots móviles».",
+                "fuentes": [1],
+            }
+        ],
+        "sin_resultados": False,
+    }
+    bad_json = ChatError("malformed selection JSON")
+    bad_json.usage = Usage(agent.ANSWER_MODEL, 900, 35)
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        answers=[bad_json, fallback],
+    )
+    chat, store = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer", "answer"]
+    assert client.list_keys == ["seleccion", "bloques"]
+    (row,) = recorded(tmp_path)
+    assert row["input_tokens"] >= 900
+    assert store.usd > 0
+
+
+def test_unbilled_selection_error_does_not_fall_back(roster: list[str], tmp_path: Path) -> None:
+    outage = ChatError("provider timeout")
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        answers=[outage],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.UNRELIABLE
+    assert client.calls == ["decide", "tools", "answer"]
+    assert client.list_keys == ["seleccion"]
+
+
+def test_search_selection_with_person_name_in_intro_falls_back(
+    roster: list[str], tmp_path: Path
+) -> None:
+    fallback = {
+        "bloques": [
+            {
+                "texto": "Persona 1 tiene la tesis de maestría «Robots móviles».",
+                "fuentes": [1],
+            }
+        ],
+        "sin_resultados": False,
+    }
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        answers=[
+            {
+                "sin_resultados": False,
+                "intro": "Solo muestro lo más cercano sobre Persona 1.",
+                "seleccion": [{"n": 1, "trabajos": [0]}],
+            },
+            fallback,
+        ],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer", "answer"]
+    assert client.list_keys == ["seleccion", "bloques"]

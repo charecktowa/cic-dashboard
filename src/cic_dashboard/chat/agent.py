@@ -396,7 +396,7 @@ class ChatService:
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
             return Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS)
-        candidates = render.render_candidates(run.payloads)
+        candidates = None if run.failures else render.render_candidates(run.payloads)
         if candidates is not None:
             return self.checked(record, candidates, rows, run)
         answer_messages = [*conversation, results_message(run)]
@@ -473,13 +473,22 @@ class ChatService:
         """
         start = self.clock()
         try:
-            selection = self.draft_search_selection(spend, messages)
+            try:
+                selection = self.draft_search_selection(spend, messages)
+            except DashScopeError as error:
+                if error.usage is None:
+                    raise
+                spend.add(error.usage)
+                log.warning("search selection unreadable (%s); falling back to full answer", error)
+                return self._draft_and_repair(spend, messages, rows)
             try:
                 answer = render.render_search_selection(selection, rows)
+                intro = render.parse_intro(selection.get("intro", ""))
             except render.SelectionError as error:
                 log.warning("search selection invalid (%s); falling back to full answer", error)
                 return self._draft_and_repair(spend, messages, rows)
-            if checks.check(answer, rows, self.roster()):
+            roster = self.roster()
+            if (intro and checks.check_reply(intro, roster)) or checks.check(answer, rows, roster):
                 log.warning("rendered search selection failed checks; falling back to full answer")
                 return self._draft_and_repair(spend, messages, rows)
             return answer

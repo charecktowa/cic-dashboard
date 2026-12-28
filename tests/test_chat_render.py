@@ -439,6 +439,21 @@ def test_format_work_handles_unknown_kind_and_unprefixed_title() -> None:
         {"sin_resultados": False, "seleccion": [{"n": 1, "trabajos": [4]}]},
         {"sin_resultados": False, "seleccion": [{"n": 2, "trabajos": [1]}]},
         {"sin_resultados": False, "seleccion": [{"n": 1, "trabajos": [True]}]},
+        {"sin_resultados": True, "seleccion": [{"n": 1, "trabajos": [0]}]},
+        {
+            "sin_resultados": False,
+            "intro": " ".join(["palabra"] * 21),
+            "seleccion": [{"n": 1, "trabajos": [0]}],
+        },
+        {
+            "sin_resultados": False,
+            "intro": "Según OpenAlex muestro lo más cercano.",
+            "seleccion": [{"n": 1, "trabajos": [0]}],
+        },
+        {
+            "sin_resultados": False,
+            "seleccion": [{"n": 1, "trabajos": [0]}, {"n": 4, "trabajos": [0]}],
+        },
     ],
 )
 def test_render_search_selection_rejects_invalid_inputs(bad_selection: dict[str, Any]) -> None:

@@ -16,6 +16,8 @@ from typing import Any
 
 # Trailing year appended by `search/recommend.py` to `otros_trabajos` entries.
 YEAR_SUFFIX = re.compile(r" \((\d{4})\)$")
+MAX_INTRO_WORDS = 20
+OPENALEX_WORD = re.compile(r"\bopenalex\b", re.IGNORECASE)
 
 # Exact Spanish definite article + lowercase work kind for each catalog source prefix.
 WORK_KIND_LABELS: dict[str, str] = {
@@ -119,25 +121,10 @@ def _render_candidate_payload(payload: Mapping[str, Any]) -> dict[str, Any] | No
     candidates = payload["candidatos"]
     if not isinstance(candidates, list) or not candidates:
         return None
-
-    kind: str | None = None
-    mentions: list[str] = []
-    sources: list[int] = []
-    for row in candidates:
-        if not isinstance(row, Mapping):
-            return None
-        row_n = row.get("n")
-        if type(row_n) is not int or row_n in sources:
-            return None
-        label, row_kind = _candidate_label(row)
-        if label is None or row_kind is None:
-            return None
-        if kind is not None and row_kind != kind:
-            return None
-        kind = row_kind
-        mentions.append(f"{label} [{row_n}]")
-        sources.append(row_n)
-
+    extracted = _extract_candidates(candidates)
+    if extracted is None:
+        return None
+    kind, mentions, sources = extracted
     joined = join_spanish(mentions)
     if len(mentions) == 1:
         texto = f"¿Te refieres a {joined}?"
@@ -148,6 +135,41 @@ def _render_candidate_payload(payload: Mapping[str, Any]) -> dict[str, Any] | No
             f"Hay varios laboratorios que coinciden con ese nombre: {joined}. ¿A cuál te refieres?"
         )
     return {"texto": texto, "fuentes": sources}
+
+
+def _extract_candidates(
+    candidates: Sequence[Any],
+) -> tuple[str, list[str], list[int]] | None:
+    """Validates homogeneous candidate rows and returns `(kind, mentions, sources)` or `None`."""
+    kind: str | None = None
+    mentions: list[str] = []
+    sources: list[int] = []
+    for row in candidates:
+        parsed = _parse_candidate_row(row, sources)
+        if parsed is None:
+            return None
+        row_n, label, row_kind = parsed
+        if kind is not None and row_kind != kind:
+            return None
+        kind = row_kind
+        mentions.append(f"{label} [{row_n}]")
+        sources.append(row_n)
+    if kind is None:
+        return None
+    return kind, mentions, sources
+
+
+def _parse_candidate_row(row: Any, seen_sources: Sequence[int]) -> tuple[int, str, str] | None:
+    """Extracts `(n, label, kind)` from one candidate mapping, or `None` if malformed."""
+    if not isinstance(row, Mapping):
+        return None
+    row_n = row.get("n")
+    if type(row_n) is not int or row_n in seen_sources:
+        return None
+    label, row_kind = _candidate_label(row)
+    if label is None or row_kind is None:
+        return None
+    return row_n, label, row_kind
 
 
 def _candidate_label(row: Mapping[str, Any]) -> tuple[str | None, str | None]:
@@ -184,6 +206,8 @@ def render_search_selection(
     if raw_no_results is True:
         if raw_items is not None and not isinstance(raw_items, list):
             raise SelectionError("seleccion must be a list")
+        if raw_items:
+            raise SelectionError("sin_resultados cannot be true when seleccion is non-empty")
         return {"sin_resultados": True, "bloques": []}
 
     if not isinstance(raw_items, list):
@@ -191,11 +215,16 @@ def render_search_selection(
     if not raw_items:
         return {"sin_resultados": True, "bloques": []}
 
-    intro = _parse_intro(selection.get("intro", ""))
+    intro = parse_intro(selection.get("intro", ""))
     blocks: list[dict[str, Any]] = []
     seen_rows: set[int] = set()
+    category: str | None = None
     for item in raw_items:
         row_n, indices = _parse_selection_item(item, rows, seen_rows)
+        row_category = _search_row_kind(rows[row_n], row_n)
+        if category is not None and row_category != category:
+            raise SelectionError("selection cannot mix advisors and labs")
+        category = row_category
         seen_rows.add(row_n)
         blocks.append(
             {"texto": _render_search_row(rows[row_n], row_n, indices), "fuentes": [row_n]}
@@ -206,16 +235,31 @@ def render_search_selection(
     return {"sin_resultados": False, "bloques": blocks}
 
 
-def _parse_intro(raw_intro: Any) -> str:
-    """Validates and normalizes the optional framing sentence."""
+def parse_intro(raw_intro: Any) -> str:
+    """Validates and normalizes the optional framing sentence (at most 20 words, no OpenAlex)."""
     if raw_intro is None:
         return ""
     if not isinstance(raw_intro, str):
         raise SelectionError("intro must be a string")
     cleaned = " ".join(raw_intro.split())
+    if len(cleaned.split()) > MAX_INTRO_WORDS:
+        raise SelectionError(f"intro exceeds {MAX_INTRO_WORDS} words")
+    if OPENALEX_WORD.search(cleaned):
+        raise SelectionError("intro cannot mention OpenAlex")
     if cleaned and cleaned[-1] not in ".!?:":
         cleaned += "."
     return cleaned
+
+
+def _search_row_kind(row: Mapping[str, Any], row_n: int) -> str:
+    """Identifies whether a semantic search row is an advisor or a lab."""
+    person = row.get("nombre")
+    if isinstance(person, str) and person.strip():
+        return "advisor"
+    lab = row.get("laboratorio")
+    if isinstance(lab, str) and lab.strip():
+        return "lab"
+    raise SelectionError(f"row {row_n} has neither nombre nor laboratorio")
 
 
 def _parse_selection_item(
