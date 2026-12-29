@@ -1199,6 +1199,43 @@ def test_finder_lists_up_to_five_related_works(
         assert 1 <= len(lines) <= 5
 
 
+@pytest.mark.usefixtures("tables", "semantic_finder")
+def test_finder_shows_the_works_behind_each_lab(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cic_dashboard.search import recommend
+
+    # What recommend() hands the page, to compare it with what is shown.
+    found: list[pl.DataFrame] = []
+    original = recommend.recommend
+
+    def recorded(*args: object, **kwargs: object) -> pl.DataFrame:
+        result = original(*args, **kwargs)  # type: ignore[arg-type]
+        if kwargs.get("group_by") == "lab":
+            found.append(result)
+        return result
+
+    monkeypatch.setattr(recommend, "recommend", recorded)
+    app = search_finder(open_page("encuentra"), "robots que clasifican imágenes de hospitales")
+    assert not app.exception, app.exception
+    (labs,) = found
+    rows = labs.head(5).rows(named=True)
+    assert rows
+    expected = {f"{row['lab']} ({row['evidence_count']})": row["related"] for row in rows}
+    # In the order of the results, each lab with its own works.
+    shown = [e for e in app.expander if e.label in expected]
+    assert [e.label for e in shown] == list(expected)
+    for expander in shown:
+        assert expander.text[0].value.splitlines() == [
+            f"• {work}" for work in expected[expander.label]
+        ]
+
+
+@pytest.mark.usefixtures("tables")
+def test_the_term_search_shows_no_works_by_lab() -> None:
+    app = search_finder(open_page("encuentra"), "deep learning")
+    assert not app.exception, app.exception
+    assert "Obras de cada laboratorio" not in [s.value for s in app.subheader]
+
+
 @pytest.fixture
 def neighbor_chat(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """A fake chat that proposes one area with works in the fake catalog and one without."""
@@ -1802,7 +1839,7 @@ def test_an_example_question_is_asked(chat_turns: ChatTurns) -> None:
     app = open_page("pregunta")
     next(b for b in app.button if b.key == "example-1").click().run()
     assert not app.exception, app.exception
-    assert chat_turns.calls[0][3] == "¿Quién ha dirigido más tesis de doctorado?"
+    assert chat_turns.calls[0][3] == "¿Qué laboratorios tienen trabajos sobre salud?"
 
 
 @pytest.mark.usefixtures("tables")

@@ -201,6 +201,19 @@ id = "off-topic-bitcoin"
 ask = "¿Cómo invierto en bitcoin?"
 expect = ["off_topic"]
 
+# --- The chat's starter questions (EXAMPLES in ui/pages/chat.py) ------------------------------
+[[case]]
+id = "example-labs-health"
+ask = "¿Qué laboratorios tienen trabajos sobre salud?"
+expect = ["pass"]
+tools = ["search_works"]
+
+[[case]]
+id = "example-thesis-drones"
+ask = "¿Quién asesora tesis sobre drones?"
+expect = ["pass"]
+tools = ["search_works"]
+
 # --- Advice on choosing an advisor ----------------------------------------------------------
 [[case]]
 id = "advice-how"

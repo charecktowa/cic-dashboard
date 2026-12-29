@@ -40,11 +40,13 @@ NOTICE = (
     "guardamos esa pregunta y su respuesta para revisarlas. Las respuestas se basan en el "
     "catálogo del CIC y pueden tener errores."
 )
+# About topics, not rankings of people or labs: they set the tone of what the chat is for. Each
+# one is in tests/eval/cases.toml, since a fair question can be blocked by the gate.
 EXAMPLES = [
     "¿Quién trabaja en visión por computadora?",
-    "¿Quién ha dirigido más tesis de doctorado?",
+    "¿Qué laboratorios tienen trabajos sobre salud?",
     "¿Qué temas están creciendo en el CIC?",
-    "¿Qué laboratorio colabora más con otros?",
+    "¿Quién asesora tesis sobre drones?",
 ]
 # Answers the visitor can report: the ones a model wrote. Fixed texts are ours.
 REPORTABLE = {Outcome.ANSWERED, Outcome.REPLIED}
