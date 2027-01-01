@@ -396,6 +396,17 @@ class ChatService:
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
             return Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS)
+        return self._answer_from_rows(record, spend, conversation, rows, run)
+
+    def _answer_from_rows(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        conversation: Sequence[Mapping[str, str]],
+        rows: Mapping[int, Mapping[str, Any]],
+        run: ToolRun,
+    ) -> Turn:
+        """Builds a checked answer from tool rows via candidate render, select-render, or prose."""
         candidates = None if run.failures else render.render_candidates(run.payloads)
         if candidates is not None:
             return self.checked(record, candidates, rows, run)

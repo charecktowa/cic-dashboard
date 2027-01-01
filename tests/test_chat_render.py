@@ -460,3 +460,13 @@ def test_render_search_selection_rejects_invalid_inputs(bad_selection: dict[str,
     rows = checks.numbered_rows([search_payload()])
     with pytest.raises(render.SelectionError):
         render.render_search_selection(bad_selection, rows)
+
+
+def test_selection_error_never_echoes_raw_model_text() -> None:
+    rows = checks.numbered_rows([search_payload()])
+    sentinel = "secret-visitor-idea-text"
+    with pytest.raises(render.SelectionError) as exc_info:
+        render.render_search_selection(
+            {"sin_resultados": False, "seleccion": [{"n": sentinel, "trabajos": [0]}]}, rows
+        )
+    assert sentinel not in str(exc_info.value)

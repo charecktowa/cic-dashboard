@@ -17,7 +17,7 @@ from cic_dashboard.chat.policy import Block
 from cic_dashboard.chat.telemetry import Telemetry
 from cic_dashboard.chat.tools import ChatTools
 from cic_dashboard.llm.dashscope import ChatError, Decision, DecisionError, ToolCall, ToolStep
-from cic_dashboard.llm.prices import Usage
+from cic_dashboard.llm.prices import Usage, cost
 from tests.test_chat_policy import decision
 from tests.test_chat_tools import semantic_results, term_results
 
@@ -808,19 +808,20 @@ def test_billed_selection_parse_error_falls_back_to_full_answer(
     }
     bad_json = ChatError("malformed selection JSON")
     bad_json.usage = Usage(agent.ANSWER_MODEL, 900, 35)
-    client = Client(
-        decision(),
-        [step(("search_works", {"query": "robots"}))],
-        answers=[bad_json, fallback],
-    )
+    gate = decision()
+    tool_step = step(("search_works", {"query": "robots"}))
+    client = Client(gate, [tool_step], answers=[bad_json, fallback])
     chat, store = service(client, roster, tmp_path)
     turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
     assert turn.outcome is Outcome.ANSWERED
     assert client.calls == ["decide", "tools", "answer", "answer"]
     assert client.list_keys == ["seleccion", "bloques"]
     (row,) = recorded(tmp_path)
-    assert row["input_tokens"] >= 900
-    assert store.usd > 0
+    fallback_usage = Usage(agent.ANSWER_MODEL, 1500, 120, cached_tokens=900)
+    expected_usages = [gate.usage, tool_step.usage, bad_json.usage, fallback_usage]
+    assert row["input_tokens"] == 2900
+    assert row["output_tokens"] == 185
+    assert store.usd == pytest.approx(sum(cost(u) for u in expected_usages))
 
 
 def test_unbilled_selection_error_does_not_fall_back(roster: list[str], tmp_path: Path) -> None:
@@ -840,6 +841,9 @@ def test_unbilled_selection_error_does_not_fall_back(roster: list[str], tmp_path
 def test_search_selection_with_person_name_in_intro_falls_back(
     roster: list[str], tmp_path: Path
 ) -> None:
+    test_roster = [*roster, "Elena Gómez"]
+    intro = "Solo muestro lo más cercano sobre Elena Gómez."
+    assert [p.rule for p in checks.check_reply(intro, test_roster)] == ["nombres"]
     fallback = {
         "bloques": [
             {
@@ -855,13 +859,13 @@ def test_search_selection_with_person_name_in_intro_falls_back(
         answers=[
             {
                 "sin_resultados": False,
-                "intro": "Solo muestro lo más cercano sobre Persona 1.",
+                "intro": intro,
                 "seleccion": [{"n": 1, "trabajos": [0]}],
             },
             fallback,
         ],
     )
-    chat, _ = service(client, roster, tmp_path)
+    chat, _ = service(client, test_roster, tmp_path)
     turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
     assert turn.outcome is Outcome.ANSWERED
     assert client.calls == ["decide", "tools", "answer", "answer"]

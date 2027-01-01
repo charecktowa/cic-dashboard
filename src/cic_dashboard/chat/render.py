@@ -191,6 +191,18 @@ def render_search_selection(
     Raises `SelectionError` if `selection` is malformed or references missing rows, out-of-range
     work indices, or duplicate rows/indices so the caller can fall back cleanly.
     """
+    raw_items = _extract_selection_items(selection)
+    if not raw_items:
+        return {"sin_resultados": True, "bloques": []}
+    intro = parse_intro(selection.get("intro", ""))
+    blocks = _render_selection_blocks(raw_items, rows)
+    if intro:
+        blocks[0]["texto"] = f"{intro} {blocks[0]['texto']}"
+    return {"sin_resultados": False, "bloques": blocks}
+
+
+def _extract_selection_items(selection: Mapping[str, Any]) -> list[Any]:
+    """Validates top-level selection fields and returns the selected entries (empty for none)."""
     if not isinstance(selection, Mapping):
         raise SelectionError("selection must be a JSON object")
     if "bloques" in selection and "seleccion" not in selection:
@@ -208,14 +220,16 @@ def render_search_selection(
             raise SelectionError("seleccion must be a list")
         if raw_items:
             raise SelectionError("sin_resultados cannot be true when seleccion is non-empty")
-        return {"sin_resultados": True, "bloques": []}
-
+        return []
     if not isinstance(raw_items, list):
         raise SelectionError("seleccion must be a list")
-    if not raw_items:
-        return {"sin_resultados": True, "bloques": []}
+    return raw_items
 
-    intro = parse_intro(selection.get("intro", ""))
+
+def _render_selection_blocks(
+    raw_items: Sequence[Any], rows: Mapping[int, Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Validates homogeneity across selected rows and renders one cited block per entry."""
     blocks: list[dict[str, Any]] = []
     seen_rows: set[int] = set()
     category: str | None = None
@@ -229,10 +243,7 @@ def render_search_selection(
         blocks.append(
             {"texto": _render_search_row(rows[row_n], row_n, indices), "fuentes": [row_n]}
         )
-
-    if intro:
-        blocks[0]["texto"] = f"{intro} {blocks[0]['texto']}"
-    return {"sin_resultados": False, "bloques": blocks}
+    return blocks
 
 
 def parse_intro(raw_intro: Any) -> str:
@@ -270,7 +281,7 @@ def _parse_selection_item(
         raise SelectionError("each selection entry must be an object")
     row_n = item.get("n")
     if type(row_n) is not int or row_n not in rows:
-        raise SelectionError(f"invalid row number: {row_n!r}")
+        raise SelectionError("invalid row number")
     if row_n in seen_rows:
         raise SelectionError(f"duplicate row number: {row_n}")
 
@@ -371,7 +382,7 @@ def format_work(raw_work: str, *, has_year_suffix: bool = False) -> str:
         article_kind = "el trabajo"
         title = cleaned
     if not title:
-        raise SelectionError(f"work has an empty title: {raw_work!r}")
+        raise SelectionError("work has an empty title")
 
     year = ""
     if has_year_suffix and not article_kind.startswith("la tesis"):
