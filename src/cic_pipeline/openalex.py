@@ -416,6 +416,23 @@ def abstract_row(work: dict[str, Any], people_by_id: dict[str, set[str]]) -> dic
     }
 
 
+def _collect_page_abstracts(
+    results: list[dict[str, Any]], people_by_id: dict[str, set[str]], seen: set[str]
+) -> list[dict[str, Any]]:
+    """Builds deduplicated abstract rows from one OpenAlex `/works` page."""
+    rows: list[dict[str, Any]] = []
+    for work in results:
+        work_id = work.get("id")
+        if isinstance(work_id, str) and work_id:
+            if work_id in seen:
+                continue
+            seen.add(work_id)
+        built = abstract_row(work, people_by_id)
+        if built is not None:
+            rows.append(built)
+    return rows
+
+
 def _fetch_abstract_chunk(
     chunk: list[str], people_by_id: dict[str, set[str]], seen: set[str]
 ) -> list[dict[str, Any]]:
@@ -431,15 +448,7 @@ def _fetch_abstract_chunk(
             select=ABSTRACT_SELECT,
         )
         results = page.get("results") or []
-        for work in results:
-            work_id = work.get("id")
-            if isinstance(work_id, str) and work_id:
-                if work_id in seen:
-                    continue
-                seen.add(work_id)
-            built = abstract_row(work, people_by_id)
-            if built is not None:
-                rows.append(built)
+        rows.extend(_collect_page_abstracts(results, people_by_id, seen))
         next_cursor = (page.get("meta") or {}).get("next_cursor")
         if not results or not next_cursor or next_cursor == cursor:
             break
