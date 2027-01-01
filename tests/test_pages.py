@@ -1236,6 +1236,9 @@ def test_the_term_search_shows_no_works_by_lab() -> None:
     app = search_finder(open_page("encuentra"), "deep learning")
     assert not app.exception, app.exception
     assert "Obras de cada laboratorio" not in [s.value for s in app.subheader]
+    # Nor the list without its heading. "Robótica y Mecatrónica (3)" is how a lab's would read.
+    labs = store.load("lab_stats")["lab"].to_list()
+    assert not [e.label for e in app.expander if e.label.startswith(tuple(f"{x} (" for x in labs))]
 
 
 @pytest.fixture

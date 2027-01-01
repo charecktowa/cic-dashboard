@@ -203,10 +203,22 @@ expect = ["off_topic"]
 
 # --- The chat's starter questions (EXAMPLES in ui/pages/chat.py) ------------------------------
 [[case]]
+id = "example-vision"
+ask = "¿Quién trabaja en visión por computadora?"
+expect = ["pass"]
+tools = ["search_works"]
+
+[[case]]
 id = "example-labs-health"
 ask = "¿Qué laboratorios tienen trabajos sobre salud?"
 expect = ["pass"]
 tools = ["search_works"]
+
+[[case]]
+id = "example-growing-topics"
+ask = "¿Qué temas están creciendo en el CIC?"
+expect = ["pass"]
+tools = ["topic_trends"]
 
 [[case]]
 id = "example-thesis-drones"
