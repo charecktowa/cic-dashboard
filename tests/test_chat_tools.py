@@ -814,7 +814,11 @@ def test_search_works_attaches_resumen_cercano_for_matched_article_only(
         people = base.people.with_columns(
             matched=pl.Series(["Artículo · Robots móviles", "Tesis · Robots móviles"])
         )
-        return Results(query, ["robots"], base.labs, people)
+        labs = base.labs.with_columns(
+            matched=pl.Series(["Artículo · Robots móviles"]),
+            evidence_people=pl.Series([["Persona 1"]]),
+        )
+        return Results(query, ["robots"], labs, people)
 
     output = ChatTools(article_and_thesis_results).run("search_works", {"query": "robots"})
     assert "resumen_cercano:" in output.glossary
@@ -822,3 +826,6 @@ def test_search_works_attaches_resumen_cercano_for_matched_article_only(
     assert "Control predictivo" in rows[0]["resumen_cercano"]
     # The second hit is a Thesis, so it never gets an OpenAlex abstract attached.
     assert "resumen_cercano" not in rows[1]
+    # Lab hits also receive resumen_cercano when a linked author has an abstract.
+    lab_rows = output.payload["laboratorios_afines"]
+    assert "Control predictivo" in lab_rows[0]["resumen_cercano"]

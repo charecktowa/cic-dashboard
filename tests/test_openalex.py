@@ -485,10 +485,30 @@ def test_fetch_abstracts_chunks_more_than_max_filter_values(api: FakeApi) -> Non
         {"person": f"Person {i}", "openalex_ids": f"A{i}"}
         for i in range(openalex.MAX_FILTER_VALUES + 5)
     ]
+    late_work = {
+        "id": "https://openalex.org/W-late",
+        "title": "Work from the second chunk",
+        "publication_year": 2025,
+        "type": "article",
+        "abstract_inverted_index": {f"term{i}": [i] for i in range(12)},
+        "topics": [{"display_name": "AI"}],
+        "authorships": [{"author": {"id": "https://openalex.org/A104"}}],
+    }
     api.replies = [
         {"results": [], "meta": {"next_cursor": None}},
-        {"results": [], "meta": {"next_cursor": None}},
+        {"results": [late_work], "meta": {"next_cursor": None}},
     ]
 
-    assert openalex.fetch_abstracts(mapping) == []
+    rows = openalex.fetch_abstracts(mapping)
     assert len(api.requests) == 2
+    filters = [
+        urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)["filter"][0]
+        for req in api.requests
+    ]
+    first_ids = filters[0].split(",", 1)[0].removeprefix("author.id:").split("|")
+    second_ids = filters[1].split(",", 1)[0].removeprefix("author.id:").split("|")
+    assert first_ids == [f"A{i}" for i in range(openalex.MAX_FILTER_VALUES)]
+    assert second_ids == [f"A{i}" for i in range(openalex.MAX_FILTER_VALUES, len(mapping))]
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Work from the second chunk"
+    assert rows[0]["people"] == ["Person 104"]

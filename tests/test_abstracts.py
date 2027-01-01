@@ -29,6 +29,7 @@ def test_missing_table_returns_none_and_empty_list(
     monkeypatch.setenv("CIC_DATA_DIR", str(tmp_path))
     assert abstracts.find_abstract("Deep Learning for Medical Images") is None
     assert abstracts.search_abstracts("Medical Images") == []
+    assert abstracts.abstracts_version() is None
 
 
 def test_find_abstract_matches_loose_titles_labels_and_skips_theses(
@@ -74,7 +75,8 @@ def test_find_abstract_matches_loose_titles_labels_and_skips_theses(
     bilingual = abstracts.find_abstract(
         "Support Decisions for Medical Imaging: A Survey; Revisión en español"
     )
-    assert bilingual is not None and bilingual.title == hit.title
+    assert bilingual is not None
+    assert bilingual.title == hit.title
 
     # Generic 1-word titles are never matched.
     assert abstracts.find_abstract("Editorial") is None
@@ -124,13 +126,20 @@ def test_find_abstract_prefers_matching_person_and_non_empty_abstract(
     assert hit.year == 2023
     assert "Mexico City" in hit.abstract
 
-    # With require_abstract=True, topics-only rows are skipped.
+    # Person filter is strict: never falls back to another researcher's same-title abstract.
     assert (
         abstracts.find_abstract(
             "Neural Networks for Traffic Forecasting", person="Luis Pérez", require_abstract=True
         )
-        is not None
+        is None
     )
+    topics_only = abstracts.find_abstract(
+        "Neural Networks for Traffic Forecasting", person="Luis Pérez", require_abstract=False
+    )
+    assert topics_only is not None
+    assert topics_only.year == 2021
+    assert topics_only.abstract == ""
+    assert isinstance(abstracts.abstracts_version(), int)
 
 
 def test_search_abstracts_supports_partial_queries_and_person_filter(
@@ -168,6 +177,11 @@ def test_search_abstracts_supports_partial_queries_and_person_filter(
     found = abstracts.search_abstracts("YOLO architectures detecting vehicles")
     assert len(found) == 1
     assert found[0].doi == "https://doi.org/10.1000/yolo"
+
+    # Weak/ambiguous fragments do not return unrelated papers.
+    assert abstracts.search_abstracts("YOLO") == []
+    assert abstracts.search_abstracts("YOLO quantum") == []
+    assert len(abstracts.search_abstracts("YOLO architectures")) == 1
 
     assert abstracts.search_abstracts("YOLO architectures", person="Luis Pérez") == []
     assert abstracts.truncate_abstract("one two three four five", 12) == "one two…"

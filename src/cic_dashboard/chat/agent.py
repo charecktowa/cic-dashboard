@@ -426,8 +426,10 @@ class ChatService:
             record.error = "tools"
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
-            fixed = responses.NO_ABSTRACT if run.used == {"work_abstract"} else responses.NO_RESULTS
+            fixed = responses.NO_ABSTRACT if "work_abstract" in run.used else responses.NO_RESULTS
             return Turn(Outcome.NO_RESULTS, fixed=fixed)
+        if _only_empty_abstracts(run, rows):
+            return Turn(Outcome.NO_RESULTS, fixed=responses.NO_ABSTRACT)
         return self._answer_from_rows(record, spend, conversation, rows, run, on_stage=on_stage)
 
     def _answer_from_rows(
@@ -734,11 +736,20 @@ def source(n: int, row: Mapping[str, Any], roster: set[str]) -> Source:
     return Source(n, f"Resultado {n}")
 
 
+def _only_empty_abstracts(run: ToolRun, rows: Mapping[int, Mapping[str, Any]]) -> bool:
+    """Whether `work_abstract` ran alone and none of its matched rows carries an abstract."""
+    return run.used == {"work_abstract"} and all(
+        row.get("resumen") is None for row in rows.values()
+    )
+
+
 def _shown_with_abstract(row: Mapping[str, Any], shown_text: str) -> bool:
     """Whether `row` has an OpenAlex snippet AND its closest work was actually shown in text."""
     if not (isinstance(row.get("resumen_cercano"), str) and row["resumen_cercano"].strip()):
         return False
     closest = row.get("trabajo_mas_cercano")
+    if isinstance(closest, Mapping):
+        closest = closest.get("tipo_y_titulo")
     if not isinstance(closest, str) or not closest.strip():
         return False
     _, title, _ = abstracts.parse_work_label(closest)

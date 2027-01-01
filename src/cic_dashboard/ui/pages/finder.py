@@ -20,7 +20,7 @@ from cic_dashboard.llm.dashscope import (
 from cic_dashboard.search.billing import QuotaExceededError, billed_action
 from cic_dashboard.search.limits import LimitReason
 from cic_dashboard.search.service import Fallback, Results
-from cic_dashboard.snapshot.abstracts import find_abstract
+from cic_dashboard.snapshot.abstracts import abstracts_version, find_abstract
 from cic_dashboard.snapshot.store import load
 from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.format import count_label
@@ -222,7 +222,10 @@ def abstracts_for_works(person: str, works: tuple[str, ...]) -> tuple[str | None
     )
 
 
-def forget_summary(key: tuple[str, str, int | None]) -> None:
+SummaryKey = tuple[str, str, int | None, int | None]
+
+
+def forget_summary(key: SummaryKey) -> None:
     """Clears a failed summary from the session: the next time it is requested again."""
     st.session_state["summaries"].pop(key, None)
 
@@ -249,11 +252,11 @@ def render_fit(query: str, person: str, works: tuple[str, ...]) -> None:
 
 def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
     """The expander's content: requests the summary once and shows it."""
-    stored: dict[tuple[str, str, int | None], Summary | Failure | None] = (
-        st.session_state.setdefault("summaries", {})
+    stored: dict[SummaryKey, Summary | Failure | None] = st.session_state.setdefault(
+        "summaries", {}
     )
-    # With the index version: if the catalog changes, so do the related works.
-    key = (query, person, index_version())
+    # With both versions: if the catalog or OpenAlex abstracts change, the summary refreshes.
+    key: SummaryKey = (query, person, index_version(), abstracts_version())
     work_abstracts = abstracts_for_works(person, works)
     if key not in stored:
         try:

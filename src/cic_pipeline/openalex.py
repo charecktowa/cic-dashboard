@@ -35,6 +35,7 @@ DATA = data_dir()
 # Versioned at the repository root so manual corrections are never lost.
 MAPPING = REPO_ROOT / "openalex_authors.csv"
 API = "https://api.openalex.org"
+WORKS_PATH = "/works"
 TOP_WORKS = 25
 # Sources that are publication venues. Repositories (arXiv, SSRN, LA Referencia) and
 # e-book platforms (Springer eBooks) are left out.
@@ -244,7 +245,7 @@ def venue_groups(ids: list[str]) -> list[tuple[str, int]]:
     """
     venues_only = f",primary_location.source.type:{'|'.join(VENUE_TYPES)}"
     groups = get(
-        "/works", filter=works_filter(ids) + venues_only, group_by="primary_location.source.id"
+        WORKS_PATH, filter=works_filter(ids) + venues_only, group_by="primary_location.source.id"
     )
     return [
         (group["key_display_name"], group["count"])
@@ -330,7 +331,7 @@ def year_rows(person: str, profiles: list[dict]) -> list[dict]:
 def top_works(person: str, ids: list[str]) -> list[dict]:
     """The person's TOP_WORKS most-cited works, across all their profiles."""
     listed = get(
-        "/works",
+        WORKS_PATH,
         filter=works_filter(ids),
         sort="cited_by_count:desc",
         per_page=TOP_WORKS,
@@ -415,6 +416,37 @@ def abstract_row(work: dict[str, Any], people_by_id: dict[str, set[str]]) -> dic
     }
 
 
+def _fetch_abstract_chunk(
+    chunk: list[str], people_by_id: dict[str, set[str]], seen: set[str]
+) -> list[dict[str, Any]]:
+    """Pages through OpenAlex works for one chunk of author ids, deduplicating by work id."""
+    rows: list[dict[str, Any]] = []
+    cursor: str | None = "*"
+    while cursor:
+        page = get(
+            WORKS_PATH,
+            filter=works_filter(chunk),
+            per_page=ABSTRACT_PAGE_SIZE,
+            cursor=cursor,
+            select=ABSTRACT_SELECT,
+        )
+        results = page.get("results") or []
+        for work in results:
+            work_id = work.get("id")
+            if isinstance(work_id, str) and work_id:
+                if work_id in seen:
+                    continue
+                seen.add(work_id)
+            built = abstract_row(work, people_by_id)
+            if built is not None:
+                rows.append(built)
+        next_cursor = (page.get("meta") or {}).get("next_cursor")
+        if not results or not next_cursor or next_cursor == cursor:
+            break
+        cursor = next_cursor
+    return rows
+
+
 def fetch_abstracts(mapping: list[dict[str, str]]) -> list[dict[str, Any]]:
     """Every non-dissertation work of the mapped authors that has an abstract or topics.
 
@@ -432,30 +464,9 @@ def fetch_abstracts(mapping: list[dict[str, str]]) -> list[dict[str, Any]]:
     seen: set[str] = set()
     rows: list[dict[str, Any]] = []
     for start in range(0, len(unique_ids), MAX_FILTER_VALUES):
-        chunk = unique_ids[start : start + MAX_FILTER_VALUES]
-        cursor: str | None = "*"
-        while cursor:
-            page = get(
-                "/works",
-                filter=works_filter(chunk),
-                per_page=ABSTRACT_PAGE_SIZE,
-                cursor=cursor,
-                select=ABSTRACT_SELECT,
-            )
-            results = page.get("results") or []
-            for work in results:
-                work_id = work.get("id")
-                if isinstance(work_id, str) and work_id:
-                    if work_id in seen:
-                        continue
-                    seen.add(work_id)
-                built = abstract_row(work, people_by_id)
-                if built is not None:
-                    rows.append(built)
-            next_cursor = (page.get("meta") or {}).get("next_cursor")
-            if not results or not next_cursor or next_cursor == cursor:
-                break
-            cursor = next_cursor
+        rows.extend(
+            _fetch_abstract_chunk(unique_ids[start : start + MAX_FILTER_VALUES], people_by_id, seen)
+        )
     return rows
 
 

@@ -16,11 +16,14 @@ from cic_dashboard.snapshot.store import load_optional, table_path
 # Generic 1-word titles ("Editorial", "Preface") match unrelated papers across years.
 MIN_MATCH_WORDS = 2
 # Formatted work labels from recommend.py ("Artículo · Título (2024)") or chat search hits.
-YEAR_SUFFIX = re.compile(r"\s*\((\d{4})\)\s*$")
+# parse_work_label() strips outer whitespace first, so a single leading space avoids backtracking.
+YEAR_SUFFIX = re.compile(r" \((\d{4})\)$")
 # Work sources that can match OpenAlex records; theses and CIC projects do not live there.
 NON_OPENALEX_KINDS = frozenset({"tesis", "tesis de maestría", "tesis de doctorado", "proyecto"})
-# Minimum fraction of query content tokens that must appear in a title for a partial lookup.
-MIN_TOKEN_OVERLAP = 0.5
+# Minimum fraction of query tokens that must match for a partial lookup of >= 3 words.
+MIN_TOKEN_OVERLAP = 0.6
+MIN_PARTIAL_WORDS = 2
+MIN_SUBSTRING_CHARS = 8
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,12 @@ def parse_work_label(label: str) -> tuple[str | None, str, int | None]:
     return kind, body, year
 
 
+def abstracts_version() -> int | None:
+    """Modification time of `openalex_abstracts.parquet`; None when the table does not exist."""
+    path = table_path("openalex_abstracts")
+    return path.stat().st_mtime_ns if path.exists() else None
+
+
 def _load_index() -> _AbstractIndex | None:
     """Cached title-key index over `openalex_abstracts.parquet`; invalidated on file change."""
     global _cache
@@ -150,15 +159,12 @@ def _records_from_frame(frame: pl.DataFrame) -> tuple[WorkAbstract, ...]:
     return tuple(items)
 
 
-def _rank_candidate(
-    record: WorkAbstract, *, person: str | None, year: int | None
-) -> tuple[bool, bool, int, int]:
+def _rank_candidate(record: WorkAbstract, *, year: int | None) -> tuple[bool, int, int]:
     """Preference order when OpenAlex holds multiple editions of the same title."""
-    person_match = bool(person and person in record.people)
     year_distance = (
         -abs(year - record.year) if (year is not None and record.year is not None) else 0
     )
-    return (person_match, record.has_abstract, year_distance, record.cited_by_count)
+    return (record.has_abstract, year_distance, record.cited_by_count)
 
 
 def find_abstract(
@@ -170,7 +176,9 @@ def find_abstract(
 ) -> WorkAbstract | None:
     """Looks up the OpenAlex record matching `title_or_label` (raw title or 'Tipo · Título').
 
-    Returns None for theses/projects (which do not live in OpenAlex) or when no match exists.
+    When `person` is given, only records linked to that CIC researcher are eligible so a
+    same-title paper by someone else is never attributed to them. Returns None for theses,
+    projects, or when no qualifying record exists.
     """
     kind, title, parsed_year = parse_work_label(title_or_label)
     if kind is not None and kind.lower() in NON_OPENALEX_KINDS:
@@ -186,13 +194,46 @@ def find_abstract(
     if not candidates:
         return None
 
-    # Deduplicate while preserving preference sorting.
+    # Deduplicate and filter strictly by person and abstract presence before ranking.
     unique = list(dict.fromkeys(candidates))
+    if person is not None:
+        unique = [item for item in unique if person in item.people]
     if require_abstract:
         unique = [item for item in unique if item.has_abstract]
-        if not unique:
+    if not unique:
+        return None
+    return max(unique, key=lambda rec: _rank_candidate(rec, year=target_year))
+
+
+def _partial_score(
+    record: WorkAbstract,
+    cleaned_query: str,
+    query_words: set[str],
+    query_tokens: set[str],
+) -> tuple[bool, float, bool, int] | None:
+    """Scores a partial title match, or returns None when the overlap is too weak/ambiguous."""
+    rec_key = title_key(record.title)
+    if not rec_key:
+        return None
+    substring = len(cleaned_query) >= MIN_SUBSTRING_CHARS and (
+        cleaned_query in rec_key or rec_key in cleaned_query
+    )
+    rec_words = set(rec_key.split())
+    shared_words = len(query_words & rec_words)
+    word_overlap = shared_words / len(query_words)
+    term_overlap = (
+        len(query_tokens & set(text.terms(record.title))) / len(query_tokens)
+        if query_tokens
+        else 0.0
+    )
+    overlap = max(word_overlap, term_overlap)
+    if not substring:
+        if len(query_words) <= MIN_PARTIAL_WORDS:
+            if word_overlap < 1.0 or shared_words < MIN_PARTIAL_WORDS:
+                return None
+        elif shared_words < MIN_PARTIAL_WORDS or overlap < MIN_TOKEN_OVERLAP:
             return None
-    return max(unique, key=lambda rec: _rank_candidate(rec, person=person, year=target_year))
+    return (substring, overlap, record.has_abstract, record.cited_by_count)
 
 
 def search_abstracts(
@@ -207,45 +248,25 @@ def search_abstracts(
     if index is None or limit < 1:
         return []
 
-    # Exact title match first.
     exact = find_abstract(query, person=person, require_abstract=require_abstract)
-    if exact is not None and (person is None or not exact.people or person in exact.people):
+    if exact is not None:
         return [exact]
 
-    pool = [
-        record
-        for record in index.records
-        if (person is None or person in record.people)
-        and (not require_abstract or record.has_abstract)
-    ]
-    if not pool:
-        return []
-
     cleaned_query = title_key(query)
-    if not cleaned_query:
+    query_words = set(cleaned_query.split())
+    if not query_words:
         return []
     query_tokens = set(text.terms(query))
-    query_words = set(cleaned_query.split())
 
     scored: list[tuple[tuple[bool, float, bool, int], WorkAbstract]] = []
-    for record in pool:
-        rec_key = title_key(record.title)
-        if not rec_key:
+    for record in index.records:
+        if person is not None and person not in record.people:
             continue
-        substring = len(cleaned_query) >= 8 and (
-            cleaned_query in rec_key or rec_key in cleaned_query
-        )
-        rec_words = set(rec_key.split())
-        word_overlap = len(query_words & rec_words) / max(len(query_words), 1)
-        term_overlap = (
-            len(query_tokens & set(text.terms(record.title))) / len(query_tokens)
-            if query_tokens
-            else 0.0
-        )
-        overlap = max(word_overlap, term_overlap)
-        if not substring and overlap < MIN_TOKEN_OVERLAP:
+        if require_abstract and not record.has_abstract:
             continue
-        scored.append(((substring, overlap, record.has_abstract, record.cited_by_count), record))
+        score = _partial_score(record, cleaned_query, query_words, query_tokens)
+        if score is not None:
+            scored.append((score, record))
 
     scored.sort(key=lambda item: item[0], reverse=True)
     return [record for _, record in scored[:limit]]

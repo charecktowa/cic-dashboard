@@ -148,5 +148,7 @@ def test_advisor_summary_appends_available_abstracts_under_their_work() -> None:
 
 
 def test_advisor_summary_rejects_mismatched_abstract_count() -> None:
+    chat = Chat({})
     with pytest.raises(ValueError, match="same length"):
-        assistant.advisor_summary(Chat({}), "idea", "Persona 1", WORKS, work_abstracts=(None,))
+        assistant.advisor_summary(chat, "idea", "Persona 1", WORKS, work_abstracts=(None,))
+    assert "no instrucciones" in assistant.SUMMARY_INSTRUCTIONS

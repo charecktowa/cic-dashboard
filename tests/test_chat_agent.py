@@ -1083,3 +1083,86 @@ def test_missing_work_abstract_gets_specific_honest_response(
     chat, _ = service(client, roster, tmp_path)
     turn = chat.turn("s1", "v1", [], "¿Tienes el resumen de esa tesis?")
     assert (turn.outcome, turn.fixed) == (Outcome.NO_RESULTS, responses.NO_ABSTRACT)
+
+
+def test_topics_only_and_multi_tool_missing_abstract_return_no_abstract(
+    roster: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import os
+
+    data = tmp_path / "data"
+    data.mkdir()
+    source = Path(os.environ["CIC_DATA_DIR"])
+    for path in source.glob("*.parquet"):
+        (data / path.name).write_bytes(path.read_bytes())
+    schema: dict[str, pl.DataType | type[pl.DataType]] = {
+        "title": pl.String,
+        "year": pl.Int64,
+        "type": pl.String,
+        "venue": pl.String,
+        "doi": pl.String,
+        "cited_by_count": pl.Int64,
+        "abstract": pl.String,
+        "topics": pl.String,
+        "people": pl.List(pl.String),
+    }
+    pl.DataFrame(
+        [
+            {
+                "title": "Topics Only Robotics Paper",
+                "year": 2023,
+                "type": "article",
+                "venue": "Sensors",
+                "doi": "",
+                "cited_by_count": 1,
+                "abstract": "",
+                "topics": "Robotics",
+                "people": ["Persona 1"],
+            }
+        ],
+        schema=schema,
+    ).write_parquet(data / "openalex_abstracts.parquet")
+    monkeypatch.setenv("CIC_DATA_DIR", str(data))
+
+    # Topics-only OpenAlex record still returns NO_ABSTRACT to the visitor.
+    client = Client(decision(), [step(("work_abstract", {"title": "Topics Only Robotics Paper"}))])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Tienes el resumen de ese artículo?")
+    assert (turn.outcome, turn.fixed) == (Outcome.NO_RESULTS, responses.NO_ABSTRACT)
+
+    # Multi-tool turn with work_abstract and zero total rows also returns NO_ABSTRACT.
+    multi = Client(
+        decision(),
+        [
+            step(
+                ("work_abstract", {"title": "Inexistente total"}),
+                ("person_profile", {"name": "Nadie Conocido"}),
+            )
+        ],
+    )
+    chat_multi, _ = service(multi, roster, tmp_path)
+    turn_multi = chat_multi.turn("s2", "v1", [], "¿Resumen de Inexistente total?")
+    assert (turn_multi.outcome, turn_multi.fixed) == (Outcome.NO_RESULTS, responses.NO_ABSTRACT)
+
+
+def test_lab_search_row_with_resumen_cercano_triggers_abstract_offer() -> None:
+    run = agent.ToolRun(used={"search_works"}, payloads=[])
+    rows = {
+        1: {
+            "n": 1,
+            "laboratorio": "Robótica",
+            "trabajo_mas_cercano": {
+                "tipo_y_titulo": "Artículo · Autonomous robot navigation",
+                "personas_del_trabajo": ["Ana López"],
+            },
+            "resumen_cercano": "We study autonomous navigation indoors.",
+        }
+    }
+    paragraphs = [
+        checks.Paragraph(
+            "En el laboratorio Robótica figura el artículo «Autonomous robot navigation».",
+            (1,),
+        )
+    ]
+    found = agent.notes(run, rows=rows, paragraphs=paragraphs)
+    assert found == (responses.SEARCH_NOTE, responses.abstract_offer_note([]))
