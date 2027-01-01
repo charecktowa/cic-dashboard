@@ -52,6 +52,15 @@ def snapshot_date() -> datetime.date:
     return load("meta")["snapshot"][0]
 
 
+def snapshot_year() -> int:
+    """The latest year the catalog can have: the one it was read in, partial in the data.
+
+    Windows of years end here, not in config.current_year(): after January 1st the clock is
+    a year ahead of a snapshot read in December, and they would take in a year without data.
+    """
+    return snapshot_date().year
+
+
 def snapshot_generation() -> str | None:
     """The export that wrote the snapshot; None in a snapshot older than the column."""
     meta = load("meta")

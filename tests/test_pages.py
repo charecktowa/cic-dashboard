@@ -2222,6 +2222,38 @@ def test_tied_trend_terms_keep_their_order() -> None:
     assert rising.equals(rising.sort("change", "term"))
 
 
+@pytest.mark.usefixtures("after_new_year")
+def test_the_new_year_moves_no_window_past_the_catalog() -> None:
+    assert analytics.rising_terms(4, 1).equals(analytics.rising_terms(4, 1, year=YEAR))
+
+    topics = open_page("temas")
+    assert not topics.exception, topics.exception
+    assert any(
+        f"**{YEAR - 3}–{YEAR}**" in m.value and f"**{YEAR - 7}–{YEAR - 4}**" in m.value
+        for m in topics.markdown
+    )
+
+    production = open_page("produccion")
+    assert not production.exception, production.exception
+    years = production.slider[0]
+    assert (years.max, years.value[1]) == (YEAR, YEAR)
+    race = next(spec for spec in chart_specs(production) if spec.get("frames"))
+    assert race["frames"][-1]["name"] == str(YEAR)
+
+    # Inicio leaves out the year the catalog was read in: its data is partial.
+    home = open_page("inicio")
+    assert not home.exception, home.exception
+    card = next(m for m in home.metric if m.label == "Artículos y congresos")
+    assert f"–{YEAR - 1})" in card.help
+    assert f"No se incluye {YEAR} " in card.help
+
+
+@pytest.mark.usefixtures("after_new_year")
+def test_the_year_of_the_snapshot_stays_partial_after_the_new_year() -> None:
+    assert "son parciales" in (charts.sparkline_help(pl.DataFrame({"year": [YEAR]})) or "")
+    assert "son parciales" not in (charts.sparkline_help(pl.DataFrame({"year": [YEAR - 1]})) or "")
+
+
 def test_acquire_slot_times_out_instead_of_hanging() -> None:
     import threading
 

@@ -3,8 +3,7 @@
 import polars as pl
 
 from cic_dashboard import text
-from cic_dashboard.config import current_year
-from cic_dashboard.snapshot.store import load
+from cic_dashboard.snapshot.store import load, snapshot_year
 
 
 def idf() -> pl.DataFrame:
@@ -56,9 +55,12 @@ def match(idea: str) -> tuple[list[str], pl.DataFrame, pl.DataFrame]:
 
 
 def rising_terms(window: int, min_titles: int, *, year: int | None = None) -> pl.DataFrame:
-    """Change in the share of titles with each term between two windows ending in `year`."""
+    """Change in the share of titles with each term between two windows ending in `year`.
+
+    By default, the snapshot's year.
+    """
     if year is None:
-        year = current_year()
+        year = snapshot_year()
     period = (
         pl.when(pl.col("year") > year - window)
         .then(pl.lit("recent"))

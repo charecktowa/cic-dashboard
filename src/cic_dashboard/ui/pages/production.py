@@ -2,15 +2,14 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.config import current_year
-from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.snapshot.store import load, load_optional, snapshot_year
 from cic_dashboard.ui.charts import show, show_openalex_venues, show_venues, year_axis
 from cic_dashboard.ui.format import number, ratio
 from cic_dashboard.ui.theme import GOLD, INK, KIND_COLORS, LABELS, RED, lab_colors
 from cic_dashboard.ui.widgets import ALL_LABS, OPENALEX_URL, explain, footer
 
-# Read on every rerun: the server outlives a New Year.
-this_year = current_year()
+# The snapshot's year, not the clock's: in January the catalog has nothing of the new year.
+data_year = snapshot_year()
 outputs = load("outputs_by_year")
 lab_names = sorted(load("lab_stats")["lab"])
 CATALOG, OPENALEX = "Catálogo del CIC", "OpenAlex"
@@ -27,7 +26,7 @@ st.markdown(
 st.subheader("Productos por año")
 first_year = int(number(outputs["year"].min()))
 left, right = st.columns(2)
-years = left.slider("Años", first_year, this_year, (max(first_year, this_year - 20), this_year))
+years = left.slider("Años", first_year, data_year, (max(first_year, data_year - 20), data_year))
 kinds = sorted(outputs["kind"].unique())
 picked_kinds = right.multiselect("Tipo", kinds, default=kinds)
 # On its own row: in a narrow column, "Laboratorio" was cut off.
@@ -62,7 +61,7 @@ else:
 year_axis(fig, scoped["year"].unique().sort().to_list())
 st.caption(
     "Un producto con autores de dos laboratorios cuenta una vez para cada uno al separar por "
-    "laboratorio. El año en curso es parcial."
+    f"laboratorio. Los datos de {data_year} son parciales."
 )
 show(fig)
 
@@ -75,19 +74,19 @@ st.markdown(
 )
 race = (
     outputs.drop_nulls("lab")
-    .filter(pl.col("year").is_between(2000, this_year))
+    .filter(pl.col("year").is_between(2000, data_year))
     .group_by("lab", "year")
     .agg(pl.sum("outputs"))
 )
 grid = (
     pl.DataFrame({"lab": lab_names})
-    .join(pl.DataFrame({"year": range(2000, this_year + 1)}), how="cross")
+    .join(pl.DataFrame({"year": range(2000, data_year + 1)}), how="cross")
     .join(race.with_columns(pl.col("year").cast(pl.Int64)), on=["lab", "year"], how="left")
     .with_columns(pl.col("outputs").fill_null(0))
     .sort("lab", "year")
     .with_columns(total=pl.col("outputs").cum_sum().over("lab"))
 )
-order = grid.filter(pl.col("year") == this_year).sort("total")["lab"].to_list()
+order = grid.filter(pl.col("year") == data_year).sort("total")["lab"].to_list()
 fig = px.bar(
     grid,
     x="total",

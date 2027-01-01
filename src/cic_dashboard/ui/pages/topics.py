@@ -3,16 +3,15 @@ import polars as pl
 import streamlit as st
 
 from cic_dashboard import text
-from cic_dashboard.config import current_year
 from cic_dashboard.snapshot.analytics import rising_terms
-from cic_dashboard.snapshot.store import load
+from cic_dashboard.snapshot.store import load, snapshot_year
 from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.format import number, ratio
 from cic_dashboard.ui.theme import CHART_COLORS, CORAL, GOLD, LABELS, LANGUAGE_COLORS
 from cic_dashboard.ui.widgets import explain, footer
 
-# Read on every rerun: the server outlives a New Year.
-this_year = current_year()
+# The snapshot's year, not the clock's: in January the catalog has nothing of the new year.
+data_year = snapshot_year()
 term_year, term_lab = load("term_year"), load("term_lab")
 ALL_THESES = "Todas"
 SUGGESTIONS = {
@@ -140,8 +139,8 @@ left, right, note = st.columns([2, 2, 1])
 window = left.slider("Ventana (años)", 2, 8, 4)
 min_titles = right.slider("Mínimo de títulos", 3, 30, 8)
 note.markdown(
-    f"Ventana reciente: **{this_year - window + 1}–{this_year}**  \n"
-    f"Anterior: **{this_year - 2 * window + 1}–{this_year - window}**"
+    f"Ventana reciente: **{data_year - window + 1}–{data_year}**  \n"
+    f"Anterior: **{data_year - 2 * window + 1}–{data_year - window}**"
 )
 rising = rising_terms(window, min_titles)
 shown = (
@@ -189,12 +188,12 @@ if quick_terms:
                 args=(term,),
             )
 explain(
-    """
+    f"""
 Para cada término se calcula qué porcentaje de los títulos fechados (artículos, congresos y
 proyectos) lo menciona en la ventana reciente, y se le resta ese porcentaje en la ventana
 anterior. Un **+0.5** significa que medio punto porcentual más de los títulos lo usan ahora.
 
-El año en curso es parcial, y el catálogo puede tardar en registrar lo más reciente.
+Los datos de {data_year} son parciales, y el catálogo puede tardar en registrar lo más reciente.
 """
 )
 
@@ -250,7 +249,7 @@ with right:
 
 by_year = (
     language.drop_nulls("year")
-    .filter(pl.col("year").is_between(this_year - 25, this_year) & (pl.col("titles") >= 5))
+    .filter(pl.col("year").is_between(data_year - 25, data_year) & (pl.col("titles") >= 5))
     .with_columns(share=pl.col("english") / pl.col("titles"))
     .sort("year")
 )

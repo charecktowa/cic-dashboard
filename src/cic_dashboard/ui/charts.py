@@ -8,7 +8,7 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.config import current_year
+from cic_dashboard.snapshot.store import snapshot_year
 from cic_dashboard.ui.format import number
 from cic_dashboard.ui.theme import (
     CHART_COLORS,
@@ -265,8 +265,8 @@ def sparkline_help(per_year: pl.DataFrame) -> str | None:
     if span is None:
         return None
     partial = (
-        " El último año va en curso, por eso suele verse más bajo."
-        if int(number(per_year["year"].max())) >= current_year()
+        " Los datos del último año son parciales, por eso suele verse más bajo."
+        if int(number(per_year["year"].max())) >= snapshot_year()
         else ""
     )
     return (

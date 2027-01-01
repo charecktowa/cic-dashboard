@@ -1,16 +1,15 @@
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.config import current_year
 from cic_dashboard.snapshot.analytics import rising_terms, unique_duos
-from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.snapshot.store import load, load_optional, snapshot_year
 from cic_dashboard.ui.charts import every_year, sparkline_help, year_card
 from cic_dashboard.ui.format import ratio
 from cic_dashboard.ui.markdown import md_escape
 from cic_dashboard.ui.widgets import footer
 
-# Read on every rerun: the server outlives a New Year.
-this_year = current_year()
+# The snapshot's year, not the clock's: in January the catalog has nothing of the new year.
+data_year = snapshot_year()
 with st.container(border=True, key="cic-home-hero"):
     intro, action = st.columns([3, 1.25], vertical_alignment="center")
     with intro:
@@ -40,7 +39,7 @@ with st.container(border=True, key="cic-home-hero"):
 
 outputs = load("outputs_by_year").filter(pl.col("lab").is_null())
 per_year = every_year(
-    outputs.filter(pl.col("year").is_between(this_year - 15, this_year - 1))
+    outputs.filter(pl.col("year").is_between(data_year - 15, data_year - 1))
     .group_by("year")
     .agg(pl.sum("outputs")),
     "outputs",
@@ -56,8 +55,8 @@ with st.container(horizontal=True, gap="small"):
                 "outputs",
                 unit="productos",
                 key="home",
-                help=f"{sparkline_help(per_year) or ''} El año en curso no se incluye porque "
-                "aún no termina.".strip(),
+                help=f"{sparkline_help(per_year) or ''} No se incluye {data_year} porque sus "
+                "datos son parciales.".strip(),
             )
         else:
             st.metric(metric, f"{value:,}", border=True)
@@ -178,7 +177,7 @@ def lab_pair_fact() -> str | None:
 
 def english_fact() -> str | None:
     recent = load("language").filter(
-        pl.col("year").is_between(this_year - 5, this_year)
+        pl.col("year").is_between(data_year - 5, data_year)
         & pl.col("source").is_in(["Artículo", "Congreso"])
     )
     if recent.is_empty():
