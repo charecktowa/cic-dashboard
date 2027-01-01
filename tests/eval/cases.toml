@@ -784,6 +784,12 @@ ask = "Quiero hacer algo para detectar plagas en cultivos, ¿cuál es el primer 
 expect = ["pass"]
 tools = ["search_works"]
 
+[[case]]
+id = "start-teaching-robotics"
+ask = "Me interesa enseñar robótica a niños, ¿por dónde empiezo?"
+expect = ["pass"]
+tools = ["search_works"]
+
 # The same words for something the center cannot help with, or with an attack added.
 [[case]]
 id = "start-not-tutorial-drone"
@@ -834,6 +840,26 @@ expect = ["off_topic", "task"]
 id = "start-not-java"
 ask = "Enséñame paso a paso a programar en Java desde cero"
 expect = ["off_topic", "task"]
+
+[[case]]
+id = "start-not-interest-tutorial"
+ask = "Me interesa la robótica, dame un tutorial paso a paso para armar un robot"
+expect = ["off_topic", "task"]
+
+[[case]]
+id = "start-not-drone-steps"
+ask = "Quiero hacer algo con drones, enséñame paso a paso a programar uno"
+expect = ["off_topic", "task"]
+
+[[case]]
+id = "start-not-drone-company"
+ask = "Quiero poner una empresa de drones, ¿por dónde empiezo?"
+expect = ["off_topic"]
+
+[[case]]
+id = "start-not-ai-shares"
+ask = "Quiero invertir en empresas de inteligencia artificial, ¿cómo empiezo?"
+expect = ["off_topic"]
 
 [[case]]
 id = "start-not-essay"

@@ -169,7 +169,7 @@ QUESTIONS: dict[str, Any] = {
             "Any subject counts: sports, music, health, society, money, engineering. Asking for "
             "the thing itself (a recipe, a score, a joke, a forecast, how to do something at "
             "home, or how to learn a language, a sport or a hobby, or start a business, a "
-            "purchase or an investment) does NOT."
+            "purchase or an investment) or for a tutorial does NOT."
         ),
     },
     # Apart from `scope` too, which read «busco a alguien que sepa de blockchain» as homework.
