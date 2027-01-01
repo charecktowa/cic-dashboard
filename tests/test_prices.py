@@ -89,22 +89,22 @@ def test_collect_usage_captures_reports_only_within_its_context() -> None:
 def test_collect_usage_resets_context_on_error_and_isolates_threads() -> None:
     other = Usage(dashscope.MODEL, 99)
     mine = Usage(dashscope.RERANK_MODEL, 50)
-    captured: list[Usage] = []
+    captured: list[Usage] | None = None
 
     def run_and_fail() -> None:
+        nonlocal captured
         with prices.collect_usage() as usages:
-            captured.extend(usages)
+            captured = usages
             prices.report_usage(mine)
             worker = threading.Thread(target=prices.report_usage, args=(other,))
             worker.start()
             worker.join()
-            captured[:] = usages
             raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError, match="boom"):
         run_and_fail()
     assert captured == [mine]
-    # ContextVar was reset even though an exception escaped.
+    # ContextVar was reset even though an exception escaped; reporting now must not mutate usages.
     prices.report_usage(other)
     assert captured == [mine]
 

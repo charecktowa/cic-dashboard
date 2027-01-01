@@ -109,6 +109,15 @@ class SpendStore:
             self.usd += usd
 
 
+@dataclass
+class _InFlight[V]:
+    """Coordinates concurrent callers waiting on the same uncached search request."""
+
+    event: threading.Event = field(default_factory=threading.Event)
+    result: tuple[V] | None = None
+    error: BaseException | None = None
+
+
 class DirectBackend:
     """The app's semantic search without Streamlit: same index, ranking and reranker."""
 
@@ -118,9 +127,11 @@ class DirectBackend:
         self._lock = threading.Lock()
         self._index: tuple[int, TitleIndex] | None = None
         self._rankings: dict[tuple[str, int], pl.DataFrame] = {}
-        self._ranking_inflight: dict[tuple[str, int], threading.Event] = {}
+        self._ranking_inflight: dict[tuple[str, int], _InFlight[pl.DataFrame]] = {}
         self._reranks: dict[tuple[str, tuple[str, ...]], list[tuple[int, float]]] = {}
-        self._rerank_inflight: dict[tuple[str, tuple[str, ...]], threading.Event] = {}
+        self._rerank_inflight: dict[
+            tuple[str, tuple[str, ...]], _InFlight[list[tuple[int, float]]]
+        ] = {}
 
     def index_version(self) -> int | None:
         path = table_path("title_embeddings")
@@ -139,32 +150,42 @@ class DirectBackend:
     def _single_flight[K, V](
         self,
         cache: dict[K, V],
-        inflight: dict[K, threading.Event],
+        inflight: dict[K, _InFlight[V]],
         key: K,
         compute: Callable[[], V],
     ) -> V:
-        """Runs `compute` once per cache key across concurrent workers and shares the result."""
-        while True:
-            with self._lock:
-                if key in cache:
-                    return cache[key]
-                waiter = inflight.get(key)
-                if waiter is None:
-                    done = threading.Event()
-                    inflight[key] = done
-                    break
-            waiter.wait()
+        """Runs `compute` once per cache key across concurrent workers and shares the outcome.
+
+        Existing waiters receive the active call's result or exception without repeating the
+        request serially; the in-flight entry is removed once done so later calls may retry.
+        """
+        with self._lock:
+            if key in cache:
+                return cache[key]
+            existing = inflight.get(key)
+            if existing is None:
+                entry = _InFlight[V]()
+                inflight[key] = entry
+        if existing is not None:
+            existing.event.wait()
+            if existing.error is not None:
+                raise existing.error
+            if existing.result is not None:
+                return existing.result[0]
+            raise RuntimeError("in-flight search completed without result or error")
         try:
             value = compute()
-        except BaseException:
+        except BaseException as error:
             with self._lock:
+                entry.error = error
                 inflight.pop(key, None)
-                done.set()
+                entry.event.set()
             raise
         with self._lock:
             cache[key] = value
+            entry.result = (value,)
             inflight.pop(key, None)
-            done.set()
+            entry.event.set()
         return value
 
     def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:

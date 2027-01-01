@@ -657,6 +657,59 @@ def test_direct_backend_deduplicates_concurrent_cache_misses(
     assert sum(len(u) for u in usages_by_worker) == 1
 
 
+def test_direct_backend_shares_failure_with_waiters_and_allows_later_retry(
+    tables: dict[str, pl.DataFrame],
+) -> None:
+    unit = [1.0] + [0.0] * (dashscope.DIMENSION - 1)
+    documents = title_documents.collect_title_documents(data_dir())
+    frame = documents.with_columns(
+        embedding=pl.Series([unit] * documents.height, dtype=pl.List(pl.Float32)),
+        model=pl.lit(dashscope.MODEL),
+        dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
+        snapshot=pl.lit(snapshot_date()),
+    )
+    prepared = search_index.prepare_index(frame)
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    class FlakyClient:
+        def embed_query_with_usage(self, query: str) -> tuple[list[float], Usage]:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                started.set()
+                release.wait(timeout=2.0)
+                raise dashscope.EmbeddingError("temporary outage")
+            return unit, Usage(dashscope.MODEL, 19)
+
+    backend = DirectBackend(FlakyClient())  # type: ignore[arg-type]
+    errors: list[Exception | None] = [None, None]
+
+    def worker(idx: int) -> None:
+        try:
+            backend.ranking("robots", 1, prepared)
+        except dashscope.EmbeddingError as exc:
+            errors[idx] = exc
+
+    t1 = threading.Thread(target=worker, args=(0,))
+    t2 = threading.Thread(target=worker, args=(1,))
+    t1.start()
+    assert started.wait(timeout=2.0)
+    t2.start()
+    # Give t2 a moment to register as waiter before releasing t1.
+    threading.Event().wait(0.05)
+    release.set()
+    t1.join(timeout=5.0)
+    t2.join(timeout=5.0)
+
+    assert calls == 1
+    assert all(isinstance(err, dashscope.EmbeddingError) for err in errors)
+    # A subsequent independent call retries and caches the successful result.
+    backend.ranking("robots", 1, prepared)
+    assert calls == 2
+
+
 def test_report_cost_line_reflects_whether_judge_ran() -> None:
     c = case("q")
     unjudged = result(c, shown="Respuesta.", flags=None)

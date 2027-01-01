@@ -1930,7 +1930,8 @@ def test_the_chat_searches_through_the_finder_limits(
     embed_usages = [u for u in reported if u.model == dashscope.MODEL]
     rerank_usages = [u for u in reported if u.model == dashscope.RERANK_MODEL]
     assert embed_usages == [Usage(dashscope.MODEL, 15)]
-    assert len(rerank_usages) == 1 and rerank_usages[0].input_tokens > 0
+    assert len(rerank_usages) == 1
+    assert rerank_usages[0].input_tokens > 0
     first_row = Telemetry(chat_db_path()).turns_since(0)[-1]
 
     reported.clear()
