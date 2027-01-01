@@ -177,7 +177,7 @@ def lab_pair_fact() -> str | None:
 
 def english_fact() -> str | None:
     recent = load("language").filter(
-        pl.col("year").is_between(data_year - 5, data_year)
+        pl.col("year").is_between(data_year - 4, data_year)
         & pl.col("source").is_in(["Artículo", "Congreso"])
     )
     if recent.is_empty():

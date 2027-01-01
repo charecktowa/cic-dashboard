@@ -2246,6 +2246,12 @@ def test_the_new_year_moves_no_window_past_the_catalog() -> None:
     card = next(m for m in home.metric if m.label == "Artículos y congresos")
     assert f"–{YEAR - 1})" in card.help
     assert f"No se incluye {YEAR} " in card.help
+    # "The last 5 years" are five, the snapshot's included.
+    recent = store.load("language").filter(
+        pl.col("year").is_between(YEAR - 4, YEAR) & pl.col("source").is_in(["Artículo", "Congreso"])
+    )
+    share = format_.ratio(recent["english"].sum(), recent["titles"].sum())
+    assert any(f"El **{share:.0%}** de los artículos" in m.value for m in home.markdown)
 
 
 @pytest.mark.usefixtures("tables")

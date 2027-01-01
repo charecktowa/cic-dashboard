@@ -62,9 +62,10 @@ def rising_terms(window: int, min_titles: int, *, year: int | None = None) -> pl
     if year is None:
         year = last_complete_year()
     period = (
-        pl.when(pl.col("year") > year - window)
+        # Both ends: the catalog has titles after `year`, those of the partial one.
+        pl.when(pl.col("year").is_between(year - window + 1, year))
         .then(pl.lit("recent"))
-        .when(pl.col("year") > year - 2 * window)
+        .when(pl.col("year").is_between(year - 2 * window + 1, year - window))
         .then(pl.lit("before"))
     )
     sizes = dict(

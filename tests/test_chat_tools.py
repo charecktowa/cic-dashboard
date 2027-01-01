@@ -293,6 +293,13 @@ def test_the_new_year_moves_no_window_past_the_catalog(chat: ChatTools) -> None:
         f"{YEAR - 4}–{YEAR - 1}",
         f"{YEAR - 8}–{YEAR - 5}",
     )
+    # The counts come from those same years, not only the labels.
+    used = load_table("term_year").group_by("term", "year").agg(pl.sum("titles"))
+    for key, last in (("reciente", YEAR - 1), ("anterior", YEAR - 5)):
+        period = used.filter(pl.col("year").is_between(last - 3, last))
+        for row in payload[f"mas_frecuentes_{key}"]:
+            titles = period.filter(pl.col("term") == row["termino"])["titles"].sum()
+            assert row[f"titulos_periodo_{key}"] == titles
     for definition in tools.definitions():
         since = definition["function"]["parameters"]["properties"].get("since_year")
         assert since is None or since["maximum"] == YEAR
