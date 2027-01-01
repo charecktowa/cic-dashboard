@@ -2,7 +2,7 @@
 # environments, so a different version checks with different rules than CI.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       # Check only: no hook rewrites the code being committed.
       - id: ruff-check
