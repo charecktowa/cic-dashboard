@@ -2224,12 +2224,12 @@ def test_tied_trend_terms_keep_their_order() -> None:
 
 @pytest.mark.usefixtures("after_new_year")
 def test_the_new_year_moves_no_window_past_the_catalog() -> None:
-    assert analytics.rising_terms(4, 1).equals(analytics.rising_terms(4, 1, year=YEAR))
+    assert analytics.rising_terms(4, 1).equals(analytics.rising_terms(4, 1, year=YEAR - 1))
 
     topics = open_page("temas")
     assert not topics.exception, topics.exception
     assert any(
-        f"**{YEAR - 3}–{YEAR}**" in m.value and f"**{YEAR - 7}–{YEAR - 4}**" in m.value
+        f"**{YEAR - 4}–{YEAR - 1}**" in m.value and f"**{YEAR - 8}–{YEAR - 5}**" in m.value
         for m in topics.markdown
     )
 
@@ -2246,6 +2246,18 @@ def test_the_new_year_moves_no_window_past_the_catalog() -> None:
     card = next(m for m in home.metric if m.label == "Artículos y congresos")
     assert f"–{YEAR - 1})" in card.help
     assert f"No se incluye {YEAR} " in card.help
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_snapshot_read_in_january_compares_complete_years(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    december = analytics.rising_terms(4, 1)
+    monkeypatch.setattr(store, "snapshot_date", lambda: datetime.date(YEAR + 1, 1, 2))
+    # The new export's own year, almost empty, stays out; the one that just ended comes in.
+    january = analytics.rising_terms(4, 1)
+    assert january.equals(analytics.rising_terms(4, 1, year=YEAR))
+    assert not january.equals(december)
 
 
 @pytest.mark.usefixtures("after_new_year")

@@ -167,7 +167,8 @@ FIELDS: dict[str, str] = {
         "de ellos cuenta dos veces"
     ),
     # Topic trends
-    "periodo_reciente": "años del periodo reciente, por ejemplo «2023–2026»",
+    "periodo_reciente": "años del periodo reciente, por ejemplo «2022–2025»; solo años "
+    "completos: el año en que se consultó el catálogo es parcial y no entra",
     "periodo_anterior": "años del periodo anterior, de la misma duración",
     "crecen": "términos que aparecen en una proporción mayor de títulos en el periodo reciente",
     "bajan": "términos que aparecen en una proporción menor de títulos en el periodo reciente",

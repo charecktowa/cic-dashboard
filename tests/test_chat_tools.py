@@ -272,7 +272,7 @@ def test_compare_labs_keeps_the_order_asked(chat: ChatTools) -> None:
 
 def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
     payload = run(chat, "topic_trends", years=3)
-    year = YEAR
+    year = YEAR - 1  # the last complete one
     assert (payload["periodo_reciente"], payload["periodo_anterior"]) == (
         f"{year - 2}–{year}",
         f"{year - 5}–{year - 3}",
@@ -290,8 +290,8 @@ def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
 def test_the_new_year_moves_no_window_past_the_catalog(chat: ChatTools) -> None:
     payload = run(chat, "topic_trends")
     assert (payload["periodo_reciente"], payload["periodo_anterior"]) == (
-        f"{YEAR - 3}–{YEAR}",
-        f"{YEAR - 7}–{YEAR - 4}",
+        f"{YEAR - 4}–{YEAR - 1}",
+        f"{YEAR - 8}–{YEAR - 5}",
     )
     for definition in tools.definitions():
         since = definition["function"]["parameters"]["properties"].get("since_year")

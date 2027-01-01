@@ -25,7 +25,12 @@ from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
 from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
-from cic_dashboard.snapshot.store import load, load_optional, snapshot_year
+from cic_dashboard.snapshot.store import (
+    last_complete_year,
+    load,
+    load_optional,
+    snapshot_year,
+)
 
 log = logging.getLogger("cic.chat")
 
@@ -259,7 +264,8 @@ def definitions() -> list[Payload]:
         function(
             "topic_trends",
             "Términos de los títulos del CIC: los más frecuentes, los que más crecen y los que "
-            "más bajan, en los últimos años y en el periodo anterior de la misma duración.",
+            "más bajan, en los últimos años completos y en el periodo anterior de la misma "
+            "duración.",
             {"years": {"type": "integer", "minimum": TREND_YEARS[0], "maximum": TREND_YEARS[1]}},
             [],
         ),
@@ -723,7 +729,7 @@ class ChatTools:
         return payload
 
     def topic_trends(self, years: int = DEFAULT_TREND_YEARS) -> Payload:
-        year = snapshot_year()
+        year = last_complete_year()
         every = rising_terms(years, 1, year=year)
         # Few titles say nothing of a trend; the most frequent need no such floor.
         trends = every.filter(pl.col("recent") + pl.col("before") >= TREND_MIN_TITLES)

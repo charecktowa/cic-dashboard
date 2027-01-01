@@ -158,7 +158,7 @@ def rising_fact() -> str | None:
     if not growing:
         return None
     return (
-        "Los temas que más crecieron en los títulos de los últimos 4 años son "
+        "Los temas que más crecieron en los títulos de los últimos 4 años completos son "
         + ", ".join(f"**{md_escape(term)}**" for term in growing)
         + "."
     )
@@ -249,7 +249,7 @@ def falling_fact() -> str | None:
         if text
     ]
     return (
-        "El tema que más cayó en proporción de los títulos de los últimos 4 años es "
+        "El tema que más cayó en proporción de los títulos de los últimos 4 años completos es "
         f"**{md_escape(top['term'])}** ({top['before']} → {top['recent']} títulos)"
         + (", mientras " + " y ".join(contrast) if contrast else "")
         + "."

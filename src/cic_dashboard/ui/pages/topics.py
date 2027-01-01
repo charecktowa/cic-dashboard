@@ -4,7 +4,7 @@ import streamlit as st
 
 from cic_dashboard import text
 from cic_dashboard.snapshot.analytics import rising_terms
-from cic_dashboard.snapshot.store import load, snapshot_year
+from cic_dashboard.snapshot.store import last_complete_year, load, snapshot_year
 from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.format import number, ratio
 from cic_dashboard.ui.theme import CHART_COLORS, CORAL, GOLD, LABELS, LANGUAGE_COLORS
@@ -138,9 +138,10 @@ st.markdown(
 left, right, note = st.columns([2, 2, 1])
 window = left.slider("Ventana (años)", 2, 8, 4)
 min_titles = right.slider("Mínimo de títulos", 3, 30, 8)
+trend_year = last_complete_year()
 note.markdown(
-    f"Ventana reciente: **{data_year - window + 1}–{data_year}**  \n"
-    f"Anterior: **{data_year - 2 * window + 1}–{data_year - window}**"
+    f"Ventana reciente: **{trend_year - window + 1}–{trend_year}**  \n"
+    f"Anterior: **{trend_year - 2 * window + 1}–{trend_year - window}**"
 )
 rising = rising_terms(window, min_titles)
 shown = (
@@ -193,7 +194,8 @@ Para cada término se calcula qué porcentaje de los títulos fechados (artícul
 proyectos) lo menciona en la ventana reciente, y se le resta ese porcentaje en la ventana
 anterior. Un **+0.5** significa que medio punto porcentual más de los títulos lo usan ahora.
 
-Los datos de {data_year} son parciales, y el catálogo puede tardar en registrar lo más reciente.
+Solo se comparan años completos: los datos de {data_year} son parciales y no entran. Además, el
+catálogo puede tardar en registrar lo más reciente.
 """
 )
 
