@@ -1,0 +1,122 @@
+{
+  "advisor_summary": [
+    {
+      "idea": "detección de objetos en tiempo real con YOLO",
+      "person": "Amadeo José Argüelles Cruz",
+      "works_count": 5,
+      "abstracts_found": 3,
+      "title_only": "Amadeo José Argüelles Cruz es un asesor ideal para tu tesis sobre detección de objetos en tiempo real con YOLO, ya que su investigación se centra específicamente en la optimización y aplicación de estas arquitecturas [1]. Su trabajo demuestra experiencia práctica en la implementación de modelos ligeros como Tiny-Yolov3 para dispositivos portátiles, lo cual es crucial para lograr eficiencia en tiempo real [4]. Además, cuenta con antecedentes sólidos en la creación de sistemas de visión artificial en tiempo real para inspección industrial, validando su capacidad técnica en este ámbito [3][5].",
+      "with_abstracts": "La investigación del asesor se alinea directamente con tu interés en YOLO, ya que ha realizado un benchmarking exhaustivo de múltiples arquitecturas recientes de esta familia [1]. Además, su experiencia en la implementación de modelos optimizados para dispositivos embebidos y tiempo real, como Tiny-YOLOv3, demuestra una competencia técnica clave para aplicaciones prácticas de detección [4][5]. Su trabajo combina el análisis teórico de rendimiento con la viabilidad computacional, esencial para sistemas en tiempo real [2]."
+    },
+    {
+      "idea": "detección de depresión y salud mental en redes sociales",
+      "person": "Grigori Sidorov",
+      "works_count": 5,
+      "abstracts_found": 3,
+      "title_only": "Grigori Sidorov es un asesor ideal para tu tesis, ya que su investigación se centra específicamente en la detección de salud mental a partir de texto en redes sociales. Sus trabajos recientes demuestran una sólida experiencia en el uso de modelos avanzados como Transformers y Deep Learning para clasificar enfermedades mentales [2][4]. Además, ha desarrollado enfoques para la clasificación multi-clase y la inferencia basada en emociones negativas, lo cual es fundamental para analizar indicadores de depresión [1][3]. Su publicación sobre clasificación de enfermedades mentales utilizando aprendizaje profundo complementa directamente tu enfoque tecnológico [5].",
+      "with_abstracts": "Grigori Sidorov es un candidato ideal para tu tesis porque su investigación se centra específicamente en el uso de técnicas de procesamiento de lenguaje natural para analizar textos de redes sociales con fines de salud mental. Sus trabajos demuestran experiencia directa en la detección de depresión mediante modelos avanzados como Transformers [2][4], así como en la clasificación general de enfermedades mentales utilizando aprendizaje profundo y transferencia [5]. Además, ha desarrollado métodos para la inferencia de salud mental a partir del comportamiento temporal en las redes [3], lo cual complementa perfectamente tu enfoque sobre la detección de depresión."
+    },
+    {
+      "idea": "análisis de señales sísmicas con aprendizaje automático",
+      "person": "Jesús Alberto Martínez Castro",
+      "works_count": 3,
+      "abstracts_found": 0,
+      "title_only": "La obra [1] es la más relevante, ya que aborda explícitamente el uso de técnicas de aprendizaje automático en el análisis de datos de detectores, lo cual comparte metodología con el procesamiento de señales sísmicas. Aunque la obra [3] trata sobre patrones en señales biomédicas y no geofísicas, demuestra experiencia en identificación de patrones en series temporales mediante algoritmos de aprendizaje automático. La relación con la idea de tesis es parcial, ya que el dominio de aplicación difiere, pero las herramientas computacionales son transferibles.",
+      "with_abstracts": "La obra [1] es la más relevante, ya que aborda explícitamente el uso de técnicas de aprendizaje automático en el análisis de datos de un detector físico, lo cual demuestra experiencia directa con tu metodología. Aunque se centra en datos astrofísicos del detector HAWC, las técnicas computacionales son transferibles al procesamiento de señales sísmicas. La obra [2] complementa esta idea al mostrar su capacidad para identificar patrones mediante algoritmos de aprendizaje automático, aunque en un contexto vehicular diferente."
+    }
+  ],
+  "chat": [
+    {
+      "label": "mix-turn1-search",
+      "question": "¿Quién trabaja en detección de objetos con YOLO?",
+      "outcome": "answered",
+      "body": "Amadeo José Argüelles Cruz, del laboratorio Cómputo Inteligente, tiene el artículo «Benchmarking Recent YOLO Architectures for Detecting Vehicles, Pedestrians, and Motorcycles at Complex Urban Intersections: Evidence from a Hybrid Mexico City–LISA Dataset».\nFrancisco Hiram Calvo Castro, del laboratorio Ciencias Cognitivas Computacionales, tiene el trabajo de congreso «Litter detection in Real-World Environments using YOLO models».",
+      "sources": [
+        {
+          "n": 1,
+          "label": "Amadeo José Argüelles Cruz",
+          "person": "Amadeo José Argüelles Cruz",
+          "doi": null
+        },
+        {
+          "n": 3,
+          "label": "Francisco Hiram Calvo Castro",
+          "person": "Francisco Hiram Calvo Castro",
+          "doi": null
+        }
+      ],
+      "notes": [
+        "Son los trabajos del catálogo que más se parecen a tu búsqueda, no todos los que hay; alguno puede tratar de otro tema.",
+        "Tengo el resumen en OpenAlex de artículos de Amadeo José Argüelles Cruz y Francisco Hiram Calvo Castro; si quieres, pregúntame de qué trata alguno o qué métodos usa."
+      ]
+    },
+    {
+      "label": "mix-turn2-abstract",
+      "question": "¿De qué trata el artículo sobre YOLO de Amadeo José Argüelles Cruz?",
+      "outcome": "answered",
+      "body": "Amadeo José Argüelles Cruz, del laboratorio Cómputo Inteligente, tiene el artículo «Benchmarking Recent YOLO Architectures for Detecting Vehicles, Pedestrians, and Motorcycles at Complex Urban Intersections: Evidence from a Hybrid Mexico City–LISA Dataset». El trabajo evalúa arquitecturas YOLO para detectar vehículos, motos y peatones en intersecciones urbanas complejas. Usa un conjunto de datos híbrido de 4983 imágenes (LISA y capturas en Ciudad de México) bajo un marco de tres etapas: comparación exploratoria de seis modelos medianos, evaluación confirmatoria con control de fuga en tres seleccionados y análisis de variantes nano. Incluye anotación manual unificada y métricas de reproducibilidad [1].",
+      "sources": [
+        {
+          "n": 1,
+          "label": "Benchmarking Recent YOLO Architectures for Detecting Vehicles, Pedestrians, and Motorcycles at Complex Urban Intersections: Evidence from a Hybrid Mexico City–LISA Dataset",
+          "person": null,
+          "doi": "https://doi.org/10.3390/smartcities9100160"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "label": "direct-work-abstract",
+      "question": "¿Qué métodos usa el artículo «Detection of Depression Severity in Social Media Text Using Transformer-Based Models»?",
+      "outcome": "answered",
+      "body": "El artículo «Detection of Depression Severity in Social Media Text Using Transformer-Based Models» aborda la clasificación de la depresión en textos de Reddit. Utiliza enfoques basados en contenido (N-grams) y métodos basados en contexto (Sentence Transformers), junto con modelos avanzados basados en transformers, para distinguir entre depresión leve, moderada y severa.",
+      "sources": [
+        {
+          "n": 1,
+          "label": "Detection of Depression Severity in Social Media Text Using Transformer-Based Models",
+          "person": null,
+          "doi": "https://doi.org/10.3390/info16020114"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "label": "thesis-no-abstract",
+      "question": "¿Tienes el resumen de la tesis sobre lengua de señas de Sergio Sandoval Reyes?",
+      "outcome": "no_results",
+      "body": "No encontré nada en el catálogo del CIC sobre eso. Quizá el tema se nombra de otra forma: prueba con sinónimos, un término más general o en inglés, o explora los temas en Encuentra tu lab.",
+      "sources": [],
+      "notes": []
+    },
+    {
+      "label": "regression-nahuatl",
+      "question": "Quiero hacer algo con náhuatl y computación, ¿con quién me acerco?",
+      "outcome": "answered",
+      "body": "José Luis Oropeza Rodríguez, del laboratorio Procesamiento Digital de Señales, tiene la tesis «Técnicas para el reconocimiento de voz en palabras aisladas en la lengua náhuatl».\nOlga Kolesnikova, del laboratorio Procesamiento de Lenguaje Natural, tiene el trabajo de congreso «Parallel Corpus for Indigenous Language Translation: Spanish-Mazatec and Spanish-Mixtec» y el trabajo de congreso «NLP Progress in Indigenous Latin American Languages» (2024).\nGrigori Sidorov, del laboratorio Procesamiento de Lenguaje Natural, tiene el trabajo de congreso «Parallel Corpus for Indigenous Language Translation: Spanish-Mazatec and Spanish-Mixtec» (2023).",
+      "sources": [
+        {
+          "n": 1,
+          "label": "Grigori Sidorov",
+          "person": "Grigori Sidorov",
+          "doi": null
+        },
+        {
+          "n": 3,
+          "label": "Olga Kolesnikova",
+          "person": "Olga Kolesnikova",
+          "doi": null
+        },
+        {
+          "n": 5,
+          "label": "José Luis Oropeza Rodríguez",
+          "person": "José Luis Oropeza Rodríguez",
+          "doi": null
+        }
+      ],
+      "notes": [
+        "Son los trabajos del catálogo que más se parecen a tu búsqueda, no todos los que hay; alguno puede tratar de otro tema.",
+        "Tengo el resumen en OpenAlex de artículos de Grigori Sidorov y Olga Kolesnikova; si quieres, pregúntame de qué trata alguno o qué métodos usa."
+      ]
+    }
+  ]
+}

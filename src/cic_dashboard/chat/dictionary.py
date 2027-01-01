@@ -121,6 +121,11 @@ FIELDS: dict[str, str] = {
         "sus trabajos más parecidos a la búsqueda, como «tipo · título (año)»; pueden tratar de "
         "otro tema: lo dice el título"
     ),
+    "resumen_cercano": (
+        "extracto breve del resumen en OpenAlex de trabajo_mas_cercano (la publicación tiene "
+        "resumen disponible si preguntan de qué trata), útil para confirmar si el trabajo "
+        "realmente trata del tema pedido; no lo copies en respuestas de búsqueda"
+    ),
     "tipo_y_titulo": "un trabajo del laboratorio, como «tipo · título (año)»",
     "personas_del_trabajo": (
         "las personas del CIC que hicieron ese trabajo, sean o no de ese laboratorio; no se lo "
@@ -245,6 +250,11 @@ FIELDS: dict[str, str] = {
         "identificador DOI del trabajo; no lo escribas en el texto: la página lo enlaza en las "
         "fuentes"
     ),
+    "resumen": (
+        "resumen (abstract) del trabajo en OpenAlex, o null si no está disponible; cuando "
+        "existe, resume en español de qué trata el trabajo usando solo este texto y citando [n]"
+    ),
+    "temas_openalex": "temas generales que OpenAlex asigna a ese trabajo",
     # Errors
     "error": (
         "por qué la herramienta no pudo responder; corrige los argumentos o explícaselo a la "

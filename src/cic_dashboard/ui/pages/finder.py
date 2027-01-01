@@ -20,6 +20,7 @@ from cic_dashboard.llm.dashscope import (
 from cic_dashboard.search.billing import QuotaExceededError, billed_action
 from cic_dashboard.search.limits import LimitReason
 from cic_dashboard.search.service import Fallback, Results
+from cic_dashboard.snapshot.abstracts import abstracts_version, find_abstract
 from cic_dashboard.snapshot.store import load
 from cic_dashboard.ui.charts import show
 from cic_dashboard.ui.format import count_label
@@ -194,13 +195,37 @@ def suggest_neighbors(results: Results) -> None:
 
 
 @st.cache_data(ttl=3600, max_entries=256, show_spinner=False)
-def cached_summary(query: str, person: str, works: tuple[str, ...]) -> Summary | None:
+def cached_summary(
+    query: str,
+    person: str,
+    works: tuple[str, ...],
+    work_abstracts: tuple[str | None, ...] = (),
+) -> Summary | None:
     """The summary of why a person fits an idea, once per idea and person."""
     charge()
-    return advisor_summary(DashScopeClient.from_env().chat_json, query, person, list(works))
+    return advisor_summary(
+        DashScopeClient.from_env().chat_json,
+        query,
+        person,
+        list(works),
+        work_abstracts if work_abstracts else None,
+    )
 
 
-def forget_summary(key: tuple[str, str, int | None]) -> None:
+def abstracts_for_works(person: str, works: tuple[str, ...]) -> tuple[str | None, ...]:
+    """OpenAlex abstracts aligned with `works` (None for theses, projects or missing abstracts)."""
+    return tuple(
+        hit.abstract
+        if (hit := find_abstract(work, person=person, require_abstract=True)) is not None
+        else None
+        for work in works
+    )
+
+
+SummaryKey = tuple[str, str, int | None, int | None]
+
+
+def forget_summary(key: SummaryKey) -> None:
     """Clears a failed summary from the session: the next time it is requested again."""
     st.session_state["summaries"].pop(key, None)
 
@@ -227,17 +252,18 @@ def render_fit(query: str, person: str, works: tuple[str, ...]) -> None:
 
 def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
     """The expander's content: requests the summary once and shows it."""
-    stored: dict[tuple[str, str, int | None], Summary | Failure | None] = (
-        st.session_state.setdefault("summaries", {})
+    stored: dict[SummaryKey, Summary | Failure | None] = st.session_state.setdefault(
+        "summaries", {}
     )
-    # With the index version: if the catalog changes, so do the related works.
-    key = (query, person, index_version())
+    # With both versions: if the catalog or OpenAlex abstracts change, the summary refreshes.
+    key: SummaryKey = (query, person, index_version(), abstracts_version())
+    work_abstracts = abstracts_for_works(person, works)
     if key not in stored:
         try:
             # No semaphore turn: the chat only waits on the network (3 to 5 s, or up to the
             # timeout) and must not hold up semantic searches.
             with st.spinner("Resumiendo por qué encaja con tu idea…"), billed_action():
-                stored[key] = cached_summary(query, person, works)
+                stored[key] = cached_summary(query, person, works, work_abstracts)
             log.info("AI summary: %s", "ready" if stored[key] else "no reliable summary")
         except QuotaExceededError as exceeded:
             log.info("AI summary: limit (%s)", exceeded.reason)
@@ -253,8 +279,14 @@ def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
         st.text(f"[{summary.work}] {works[summary.work - 1]}")
         st.caption("Sus obras afines, numeradas")
         st.text("\n".join(f"[{number}] {work}" for number, work in enumerate(works, start=1)))
+        has_abstracts = any(work_abstracts)
+        source_note = (
+            "a partir de sus obras afines y resúmenes de OpenAlex cuando están disponibles"
+            if has_abstracts
+            else "a partir de sus obras afines a tu idea"
+        )
         st.caption(
-            "Resumen generado por IA (Qwen) a partir de sus obras afines a tu idea; cada "
+            f"Resumen generado por IA (Qwen) {source_note}; cada "
             "número entre corchetes es una de las obras de la lista. Puede equivocarse: "
             "revisa sus trabajos antes de escribirle."
         )

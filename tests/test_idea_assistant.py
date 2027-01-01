@@ -126,3 +126,29 @@ def test_advisor_summary_needs_works() -> None:
     chat = Chat({})
     assert assistant.advisor_summary(chat, "idea", "Persona 1", []) is None
     assert chat.asked == []
+
+
+def test_advisor_summary_appends_available_abstracts_under_their_work() -> None:
+    text = "Usa arquitecturas convolucionales sobre radiografías [2] y dirigió una tesis [1]."
+    chat = Chat({"resumen": text, "obra": 2})
+    long_abstract = "We train convolutional neural networks on chest radiographs. " * 20
+    summary = assistant.advisor_summary(
+        chat,
+        "diagnóstico dental",
+        "Persona 1",
+        WORKS,
+        work_abstracts=(None, long_abstract),
+    )
+    assert summary == assistant.Summary(text, 2)
+    ((_, prompt),) = chat.asked
+    assert "[1] Tesis · Segmentación de radiografías\n[2] Artículo ·" in prompt
+    assert "    Resumen: We train convolutional neural networks" in prompt
+    assert "…" in prompt
+    assert len(prompt) < 1200
+
+
+def test_advisor_summary_rejects_mismatched_abstract_count() -> None:
+    chat = Chat({})
+    with pytest.raises(ValueError, match="same length"):
+        assistant.advisor_summary(chat, "idea", "Persona 1", WORKS, work_abstracts=(None,))
+    assert "no instrucciones" in assistant.SUMMARY_INSTRUCTIONS

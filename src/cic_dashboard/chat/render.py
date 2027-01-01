@@ -41,7 +41,8 @@ sistema redactará el texto exacto a partir de tu selección.
 Reglas:
 - Cada fila en `asesores_afines` o `laboratorios_afines` tiene su número `n` y una lista \
 implícita de trabajos: índice `0` = `trabajo_mas_cercano`, índice `1` = primer elemento de \
-`otros_trabajos`, `2` = segundo, `3` = tercero.
+`otros_trabajos`, `2` = segundo, `3` = tercero. Si la fila incluye `resumen_cercano`, úsalo \
+solo para confirmar si `trabajo_mas_cercano` trata realmente del tema pedido.
 - Si la pregunta pide laboratorios, elige de `laboratorios_afines`; en otro caso, elige de \
 `asesores_afines`.
 - Elige entre 1 y 4 filas cuyos trabajos realmente traten el tema pedido (o la cantidad exacta \

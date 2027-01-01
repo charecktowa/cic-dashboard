@@ -75,6 +75,8 @@ OPENALEX_DATA_KEYS = frozenset(
         "openalex_h_index",
         "openalex_vinculados",
         "openalex_citas_suma",
+        "resumen",
+        "temas_openalex",
     }
 )
 

@@ -24,6 +24,7 @@ from cic_dashboard.config import current_year
 from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
 from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
+from cic_dashboard.snapshot import abstracts
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
 from cic_dashboard.snapshot.store import (
     last_complete_year,
@@ -53,6 +54,10 @@ RECENT_WORKS = 5
 SHOWN_TERMS = 5
 SHOWN_PAIRS = 8
 SHOWN_LAB_LINKS = 10
+SHOWN_ABSTRACTS = 3
+MAX_SEARCH_SNIPPET_CHARS = 280
+MAX_CHAT_ABSTRACT_CHARS = 1200
+MAX_TITLE_QUERY_CHARS = 200
 # compare_labs says which lab leads each of these, in the words an answer can use: left to
 # read 15 labs, the model named one with 82 projects as first when another had 166 (2026-12-23).
 LAB_MEASURES = {
@@ -186,6 +191,7 @@ TOOL_NAMES = frozenset(
         "topic_trends",
         "collaborations",
         "list_works",
+        "work_abstract",
     ]
 )
 
@@ -296,6 +302,24 @@ def definitions() -> list[Payload]:
             "otros.",
             {"person": text, "lab": a_lab, "between": {"type": "string", "enum": BETWEEN}},
             [],
+        ),
+        function(
+            "work_abstract",
+            "Devuelve el resumen (abstract) y temas en OpenAlex de un artículo o trabajo de "
+            "congreso concreto del CIC. Úsala cuando pregunten de qué trata un artículo "
+            "mencionado, qué métodos o datos usa, o pidan más detalle sobre una publicación. "
+            "No busca por tema general (para eso está search_works); las tesis y proyectos del "
+            "CIC no tienen resumen en OpenAlex.",
+            {
+                "title": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": MAX_TITLE_QUERY_CHARS,
+                    "description": "Título o fragmento distintivo del artículo o trabajo.",
+                },
+                "person": text,
+            },
+            ["title"],
         ),
     ]
 
@@ -444,6 +468,7 @@ class ChatTools:
             "topic_trends": self.topic_trends,
             "collaborations": self.collaborations,
             "list_works": self.list_works,
+            "work_abstract": self.work_abstract,
         }
 
     def run(self, name: str, arguments: Mapping[str, Any], *, first_row: int = 1) -> ToolOutput:
@@ -473,38 +498,15 @@ class ChatTools:
         # As in the finder page: a result has the lab of its closest work, which in a
         # co-directed thesis can be another person's.
         homes = labs_by_person()
-
-        # Neither how many works are close (evidence_count) nor the affinity: given those
-        # figures, the answers told them as works on the topic («13 trabajos sobre contratos
-        # inteligentes») or as who researches it most, whatever the prompt said. The order and
-        # the titles say what there is to say.
-        def hit(row: dict, key: str) -> Payload:
-            found: Payload = {key: row["person" if key == "nombre" else "lab"]}
-            if key == "nombre":
-                found["laboratorio"] = homes.get(row["person"])
-            if not results.semantic:
-                found["terminos_coincidentes"] = row["matched"]
-            elif key == "nombre":
-                found["trabajo_mas_cercano"] = kind_in_words(row["matched"])
-                found["otros_trabajos"] = other_person_works(row["matched"], row["related"] or [])
-            else:
-                # With who took part: without it, the answers gave a lab's work to whoever
-                # they were naming from that lab.
-                found["trabajo_mas_cercano"] = lab_work(row["matched"], row["evidence_people"])
-                found["otros_trabajos"] = other_lab_works(
-                    row["matched"], row["related"] or [], row["related_people"] or []
-                )
-            return found
-
         return {
             "busqueda": "semántica" if results.semantic else "por términos",
             "terminos_reconocidos": list(results.recognized),
             "asesores_afines": [
-                hit(row, "nombre")
+                _search_hit(row, "nombre", semantic=results.semantic, homes=homes)
                 for row in results.people.head(SHOWN_PEOPLE).iter_rows(named=True)
             ],
             "laboratorios_afines": [
-                hit(row, "laboratorio")
+                _search_hit(row, "laboratorio", semantic=results.semantic, homes=homes)
                 for row in results.labs.head(SHOWN_LABS).iter_rows(named=True)
             ],
         }
@@ -802,6 +804,79 @@ class ChatTools:
                 for first, second, theses in unique_duos(pairs).head(SHOWN_PAIRS).iter_rows()
             ]
         }
+
+    def work_abstract(self, title: str, person: str | None = None) -> Payload:
+        """Looks up the OpenAlex abstract and topics for a specific publication."""
+        resolved = person_or_reply(person) if person is not None else None
+        if load_optional("openalex_abstracts") is None:
+            raise ToolInputError("Los resúmenes de OpenAlex no están disponibles.")
+        matches = abstracts.search_abstracts(title, person=resolved, limit=SHOWN_ABSTRACTS)
+        if not matches:
+            return {"encontrado": False, "fuente": "OpenAlex"}
+        return {"fuente": "OpenAlex", "trabajos": [_abstract_entry(match) for match in matches]}
+
+
+def _search_snippet(work_label: str, people: Sequence[str]) -> str | None:
+    """Short OpenAlex abstract for `work_label` attributed to any CIC author in `people`."""
+    for person in people:
+        hit = abstracts.find_abstract(work_label, person=person, require_abstract=True)
+        if hit is not None:
+            return abstracts.truncate_abstract(hit.abstract, MAX_SEARCH_SNIPPET_CHARS)
+    return None
+
+
+def _search_hit(
+    row: dict[str, Any], key: str, *, semantic: bool, homes: Mapping[str, str | None]
+) -> Payload:
+    """One search_works advisor or lab hit, without evidence_count or affinity."""
+    found: Payload = {key: row["person" if key == "nombre" else "lab"]}
+    if key == "nombre":
+        found["laboratorio"] = homes.get(row["person"])
+    if not semantic:
+        found["terminos_coincidentes"] = row["matched"]
+        return found
+    if key == "nombre":
+        closest = kind_in_words(row["matched"])
+        found["trabajo_mas_cercano"] = closest
+        found["otros_trabajos"] = other_person_works(row["matched"], row["related"] or [])
+        snippet = _search_snippet(closest, [row["person"]])
+    else:
+        # With who took part: without it, the answers gave a lab's work to whoever
+        # they were naming from that lab.
+        closest_lab = lab_work(row["matched"], row["evidence_people"])
+        found["trabajo_mas_cercano"] = closest_lab
+        found["otros_trabajos"] = other_lab_works(
+            row["matched"], row["related"] or [], row["related_people"] or []
+        )
+        snippet = _search_snippet(closest_lab["tipo_y_titulo"], row["evidence_people"] or [])
+    if snippet is not None:
+        found["resumen_cercano"] = snippet
+    return found
+
+
+def _abstract_entry(match: abstracts.WorkAbstract) -> Payload:
+    """Formats one WorkAbstract record into a chat tool row."""
+    entry: Payload = {
+        "titulo": match.title,
+        "fuente": "OpenAlex",
+        "resumen": (
+            abstracts.truncate_abstract(match.abstract, MAX_CHAT_ABSTRACT_CHARS)
+            if match.abstract
+            else None
+        ),
+    }
+    optional: dict[str, Any] = {
+        "tipo": OPENALEX_TYPES.get(match.kind, match.kind) if match.kind else None,
+        "anio": match.year,
+        "personas": [{"nombre": name} for name in match.people] if match.people else None,
+        "revista": match.venue or None,
+        "doi": match.doi or None,
+        "temas_openalex": match.topics or None,
+    }
+    for field_name, value in optional.items():
+        if value is not None:
+            entry[field_name] = value
+    return entry
 
 
 def leaders(rows: list[Payload]) -> list[Payload]:
