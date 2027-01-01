@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
-from cic_dashboard.chat import checks, dictionary, policy, responses, tools
+from cic_dashboard.chat import checks, dictionary, policy, render, responses, tools
 from cic_dashboard.chat.limits import STORE_ERRORS, ChatLimit, ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord, logged_arguments
 from cic_dashboard.llm.dashscope import (
@@ -396,8 +396,25 @@ class ChatService:
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
             return Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS)
+        return self._answer_from_rows(record, spend, conversation, rows, run)
+
+    def _answer_from_rows(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        conversation: Sequence[Mapping[str, str]],
+        rows: Mapping[int, Mapping[str, Any]],
+        run: ToolRun,
+    ) -> Turn:
+        """Builds a checked answer from tool rows via candidate render, select-render, or prose."""
+        candidates = None if run.failures else render.render_candidates(run.payloads)
+        if candidates is not None:
+            return self.checked(record, candidates, rows, run)
         answer_messages = [*conversation, results_message(run)]
-        answer = self.generate_answer(record, spend, answer_messages, rows)
+        if render.is_semantic_search(run.used, run.payloads):
+            answer = self.generate_search_answer(record, spend, answer_messages, rows)
+        else:
+            answer = self.generate_answer(record, spend, answer_messages, rows)
         return self.checked(record, answer, rows, run)
 
     def draft_answer(self, spend: Spend, messages: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -413,6 +430,32 @@ class ChatService:
         # of blocks, with nothing else wrong. No blocks means nothing fits.
         return {"sin_resultados": not answer.get("bloques"), **answer}
 
+    def draft_search_selection(
+        self, spend: Spend, messages: Sequence[Mapping[str, Any]]
+    ) -> dict[str, Any]:
+        """Calls the answer model for a compact semantic-search selection and records its spend."""
+        selection, usage = self.client.chat_structured(
+            ANSWER_MODEL,
+            render.SEARCH_SELECT_INSTRUCTIONS,
+            messages,
+            list_key="seleccion",
+        )
+        spend.add(usage)
+        return selection
+
+    def _draft_and_repair(
+        self,
+        spend: Spend,
+        messages: Sequence[Mapping[str, Any]],
+        rows: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Drafts a full prose answer and retries once if deterministic checks find a problem."""
+        answer = self.draft_answer(spend, messages)
+        problems = checks.check(answer, rows, self.roster())
+        if problems:
+            answer = self.draft_answer(spend, [*messages, repair_message(answer, problems)])
+        return answer
+
     def generate_answer(
         self,
         record: TurnRecord,
@@ -423,10 +466,42 @@ class ChatService:
         """Drafts an answer and retries once if deterministic checks find a fixable problem."""
         start = self.clock()
         try:
-            answer = self.draft_answer(spend, messages)
-            problems = checks.check(answer, rows, self.roster())
-            if problems:
-                answer = self.draft_answer(spend, [*messages, repair_message(answer, problems)])
+            return self._draft_and_repair(spend, messages, rows)
+        finally:
+            record.answer_ms = self.ms_since(start)
+
+    def generate_search_answer(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        messages: Sequence[Mapping[str, Any]],
+        rows: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Selects relevant semantic search works via compact JSON and renders them verbatim.
+
+        Falls back once to the standard prose answer flow if the selection JSON is invalid or
+        its rendered blocks fail deterministic checks.
+        """
+        start = self.clock()
+        try:
+            try:
+                selection = self.draft_search_selection(spend, messages)
+            except DashScopeError as error:
+                if error.usage is None:
+                    raise
+                spend.add(error.usage)
+                log.warning("search selection unreadable (%s); falling back to full answer", error)
+                return self._draft_and_repair(spend, messages, rows)
+            try:
+                answer = render.render_search_selection(selection, rows)
+                intro = render.parse_intro(selection.get("intro", ""))
+            except render.SelectionError as error:
+                log.warning("search selection invalid (%s); falling back to full answer", error)
+                return self._draft_and_repair(spend, messages, rows)
+            roster = self.roster()
+            if (intro and checks.check_reply(intro, roster)) or checks.check(answer, rows, roster):
+                log.warning("rendered search selection failed checks; falling back to full answer")
+                return self._draft_and_repair(spend, messages, rows)
             return answer
         finally:
             record.answer_ms = self.ms_since(start)
