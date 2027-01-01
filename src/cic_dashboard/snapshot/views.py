@@ -127,9 +127,19 @@ def cic_totals_view() -> pl.DataFrame:
 
 def lab_signature_view(lab: str) -> pl.DataFrame:
     """Most distinctive title terms for `lab`, sorted by descending signature score."""
+    signature = load_optional("signature")
+    if signature is None or signature.is_empty():
+        return pl.DataFrame(
+            schema={
+                "term": pl.String,
+                "here": pl.Int64,
+                "everywhere": pl.Int64,
+                "lift": pl.Float64,
+                "score": pl.Float64,
+            }
+        )
     return (
-        load("signature")
-        .filter(pl.col("lab") == lab)
+        signature.filter(pl.col("lab") == lab)
         .select(
             "term",
             here=pl.col("here").cast(pl.Int64),

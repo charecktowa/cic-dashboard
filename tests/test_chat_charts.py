@@ -36,9 +36,54 @@ def test_openalex_yearly_switches_to_citations_when_asked(tables: dict) -> None:
     cites_spec = charts.build_chart(
         "Grafica las citas de Persona 1 en OpenAlex por año", {"query_catalog"}, [payload]
     )
-    assert works_spec is not None and works_spec.series[0].name == "Trabajos en OpenAlex"
-    assert cites_spec is not None and cites_spec.series[0].name == "Citas en OpenAlex"
+    assert works_spec is not None
+    assert works_spec.series[0].name == "Trabajos en OpenAlex"
+    assert works_spec.series[0].values == tuple(
+        int(r["openalex_trabajos"]) for r in payload["serie_anual"]
+    )
+    assert cites_spec is not None
+    assert cites_spec.series[0].name == "Citas en OpenAlex"
+    assert cites_spec.series[0].values == tuple(
+        int(r["openalex_citas"]) for r in payload["serie_anual"]
+    )
+    assert cites_spec.series[0].values != works_spec.series[0].values
     assert works_spec.color_mode == "openalex"
+
+
+def test_produccion_anual_fills_missing_years_with_zero() -> None:
+    payload = {
+        "vista": "produccion_anual",
+        "fuente": "catálogo del CIC",
+        "laboratorio_consultado": "Ciberseguridad",
+        "serie_anual": [
+            {"anio": 2021, "articulos": 2, "congresos": 1, "publicaciones": 3},
+            {"anio": 2024, "articulos": 1, "congresos": 3, "publicaciones": 4},
+        ],
+    }
+    spec = charts.build_chart("Producción anual de Ciberseguridad", {"query_catalog"}, [payload])
+    assert spec is not None
+    assert spec.kind is ChartKind.LINE
+    assert spec.categories == (2021, 2022, 2023, 2024)
+    assert spec.series[0].values == (2, 0, 0, 1)
+    assert spec.series[1].values == (1, 0, 0, 3)
+
+
+def test_topic_trends_recognizes_decline_synonyms() -> None:
+    payload = {
+        "periodo_anterior": "2018-2020",
+        "periodo_reciente": "2021-2023",
+        "crecen": [
+            {"termino": "llm", "titulos_periodo_anterior": 1, "titulos_periodo_reciente": 9}
+        ],
+        "bajan": [
+            {"termino": "grid", "titulos_periodo_anterior": 7, "titulos_periodo_reciente": 2}
+        ],
+    }
+    for ask in ("Grafica los temas que disminuyen", "Haz una gráfica de temas que decrecen"):
+        spec = charts.build_chart(ask, {"topic_trends"}, [payload])
+        assert spec is not None
+        assert spec.categories == ("grid",)
+        assert "bajan" in spec.title
 
 
 def test_explicit_chart_builds_for_ranking_labs_venues_snii_and_trends(tables: dict) -> None:
@@ -53,7 +98,8 @@ def test_explicit_chart_builds_for_ranking_labs_venues_snii_and_trends(tables: d
     rank_spec = charts.build_chart(
         "Grafica quién tiene más publicaciones", {"rank_people"}, [rank_payload]
     )
-    assert rank_spec is not None and rank_spec.kind is ChartKind.BAR
+    assert rank_spec is not None
+    assert rank_spec.kind is ChartKind.BAR
     assert len(ui_charts._chat_bar_figure(rank_spec).data) >= 1
 
     # Compare labs (2 labs -> grouped bar; 1 metric named -> horizontal bar).
@@ -61,13 +107,15 @@ def test_explicit_chart_builds_for_ranking_labs_venues_snii_and_trends(tables: d
     grouped_spec = charts.build_chart(
         "Haz una gráfica comparando Ciberseguridad y Robótica", {"compare_labs"}, [labs_payload]
     )
-    assert grouped_spec is not None and grouped_spec.kind is ChartKind.GROUPED_BAR
+    assert grouped_spec is not None
+    assert grouped_spec.kind is ChartKind.GROUPED_BAR
     assert len(ui_charts._chat_grouped_bar_figure(grouped_spec).data) == 2
 
     metric_spec = charts.build_chart(
         "Grafica las tesis de Ciberseguridad vs Robótica", {"compare_labs"}, [labs_payload]
     )
-    assert metric_spec is not None and metric_spec.kind is ChartKind.BAR
+    assert metric_spec is not None
+    assert metric_spec.kind is ChartKind.BAR
     assert metric_spec.color_mode == "lab"
 
     # Venues (catalog -> stacked bar; OpenAlex -> purple horizontal bar).
@@ -77,7 +125,8 @@ def test_explicit_chart_builds_for_ranking_labs_venues_snii_and_trends(tables: d
         {"query_catalog"},
         [venues_payload],
     )
-    assert venues_spec is not None and venues_spec.kind is ChartKind.STACKED_BAR
+    assert venues_spec is not None
+    assert venues_spec.kind is ChartKind.STACKED_BAR
     assert len(ui_charts._chat_stacked_bar_figure(venues_spec).data) == 2
 
     # SNII grouped counts -> bar chart.
@@ -87,14 +136,16 @@ def test_explicit_chart_builds_for_ranking_labs_venues_snii_and_trends(tables: d
     snii_spec = charts.build_chart(
         "Grafica cuántas personas hay en cada nivel del SNII", {"query_catalog"}, [snii_payload]
     )
-    assert snii_spec is not None and snii_spec.kind is ChartKind.BAR
+    assert snii_spec is not None
+    assert snii_spec.kind is ChartKind.BAR
 
     # Topic trends -> grouped bar.
     trends_payload = ct.run("topic_trends", {"years": 3}).payload
     trends_spec = charts.build_chart(
         "Haz un gráfico de los temas que más crecen", {"topic_trends"}, [trends_payload]
     )
-    assert trends_spec is not None and trends_spec.kind is ChartKind.GROUPED_BAR
+    assert trends_spec is not None
+    assert trends_spec.kind is ChartKind.GROUPED_BAR
 
 
 def test_semantic_search_never_gets_a_chart(tables: dict) -> None:

@@ -805,6 +805,24 @@ def _cited_abstract_offer(
     return responses.abstract_offer_note(people_with_abstract) if any_abstract else None
 
 
+def _ranking_note(run: ToolRun) -> str | None:
+    """Builds the ranking coverage note if `rank_people` actually returned a metric."""
+    metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
+    if not metrics:
+        return None
+    sources = {
+        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC" for m in metrics
+    }
+    return responses.ranking_note(sources)
+
+
+def _uses_snii_catalog(run: ToolRun) -> bool:
+    """True when a `query_catalog` payload filtered or grouped by SNII level."""
+    return "query_catalog" in run.used and any(
+        "snii_nivel_filtrado" in p or p.get("agrupar_por") == "snii_nivel" for p in run.payloads
+    )
+
+
 def notes(
     run: ToolRun,
     *,
@@ -821,20 +839,8 @@ def notes(
             offer = _cited_abstract_offer(rows, paragraphs)
             if offer is not None:
                 found.append(offer)
-    if "rank_people" in run.used:
-        metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
-        # None when the tool asked which lab was meant instead of ranking.
-        if metrics:
-            found.append(
-                responses.ranking_note(
-                    {
-                        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC"
-                        for m in metrics
-                    }
-                )
-            )
-    if "query_catalog" in run.used and any(
-        "snii_nivel_filtrado" in p or p.get("agrupar_por") == "snii_nivel" for p in run.payloads
-    ):
+    if "rank_people" in run.used and (ranking := _ranking_note(run)) is not None:
+        found.append(ranking)
+    if _uses_snii_catalog(run):
         found.append(responses.SNII_NOTE)
     return tuple(found)

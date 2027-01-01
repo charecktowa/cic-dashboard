@@ -149,6 +149,11 @@ CIC_TOTAL_LABELS = {
     "Proyectos": "proyectos de investigación",
     "Artículos y congresos": "artículos y trabajos en congreso",
 }
+CATALOG_SOURCE = "catálogo del CIC"
+PERSON_OR_LAB_ERROR = "Usa person o lab, no los dos."
+SCOPE_ALL_CIC = "todo el CIC"
+SCOPE_THAT_LAB = "ese laboratorio"
+SCOPE_THAT_PERSON = "esa persona"
 
 # list_works: what it lists, and the order each kind allows.
 WORK_KINDS = [
@@ -701,7 +706,7 @@ class ChatTools:
             ranked = ranked.filter(pl.col("posicion") <= ranked["posicion"][limit - 1])
         payload: Payload = {
             "metrica": metric,
-            "fuente": "OpenAlex" if metric in OPENALEX_METRICS else "catálogo del CIC",
+            "fuente": "OpenAlex" if metric in OPENALEX_METRICS else CATALOG_SOURCE,
             "alcance": "todo el CIC, todos los temas"
             if lab is None
             else "ese laboratorio, todos los temas",
@@ -743,7 +748,7 @@ class ChatTools:
         if role is not None and (person is None or kind not in LEADING):
             raise ToolInputError("role solo aplica a los proyectos o las tesis de una persona.")
         if person is not None and lab is not None:
-            raise ToolInputError("Usa person o lab, no los dos.")
+            raise ToolInputError(PERSON_OR_LAB_ERROR)
         if order == "citas" and kind != "openalex":
             raise ToolInputError(
                 "order=citas solo aplica a kind=openalex: el catálogo no tiene citas."
@@ -1064,7 +1069,7 @@ def _query_resumen_cic(lab: str | None) -> Payload:
     lang_df = views.language_summary_view()
     payload = {
         "vista": "resumen_cic",
-        "alcance": "todo el CIC",
+        "alcance": SCOPE_ALL_CIC,
         "totales": [
             {"medida": CIC_TOTAL_LABELS.get(r["metric"], r["metric"]), "valor": r["value"]}
             for r in totals_df.iter_rows(named=True)
@@ -1155,11 +1160,11 @@ def _personas_metadata(
     elif uses_snii:
         source_label = "padrón del SNII"
     else:
-        source_label = "catálogo del CIC"
+        source_label = CATALOG_SOURCE
 
     payload: Payload = {
         "vista": "personas",
-        "alcance": "ese laboratorio" if resolved_lab is not None else "todo el CIC",
+        "alcance": SCOPE_THAT_LAB if resolved_lab is not None else SCOPE_ALL_CIC,
         "fuente": source_label,
     }
     if resolved_lab is not None:
@@ -1336,6 +1341,30 @@ def _yearly_series_body(frame: pl.DataFrame, fuente: str) -> Payload:
     return body
 
 
+def _catalog_scope_fields(
+    who: str | None, where: str | None, *, vista: str, fuente: str
+) -> Payload:
+    """Builds the shared scope/source header fields for `produccion_anual` and `revistas`."""
+    if who is not None:
+        scope = SCOPE_THAT_PERSON
+    elif where is not None:
+        scope = SCOPE_THAT_LAB
+    else:
+        scope = SCOPE_ALL_CIC
+
+    payload: Payload = {
+        "vista": vista,
+        "alcance": scope,
+        "fuente": "OpenAlex" if fuente == "openalex" else CATALOG_SOURCE,
+    }
+    if who is not None:
+        payload["persona_consultada"] = who
+        payload["laboratorio"] = labs_by_person().get(who)
+    if where is not None:
+        payload["laboratorio_consultado"] = where
+    return payload
+
+
 def _query_produccion_anual(
     *,
     lab: str | None,
@@ -1346,7 +1375,7 @@ def _query_produccion_anual(
 ) -> Payload:
     """Yearly publications for all of CIC (deduplicated), one lab, or one person."""
     if person is not None and lab is not None:
-        raise ToolInputError("Usa person o lab, no los dos.")
+        raise ToolInputError(PERSON_OR_LAB_ERROR)
     if anio_desde is not None and anio_hasta is not None and anio_desde > anio_hasta:
         raise ToolInputError("anio_desde no puede ser mayor que anio_hasta.")
     if fuente == "openalex" and person is None:
@@ -1360,17 +1389,7 @@ def _query_produccion_anual(
         who=who, where=where, fuente=fuente, anio_desde=anio_desde, anio_hasta=anio_hasta
     )
 
-    scope = "esa persona" if who else ("ese laboratorio" if where else "todo el CIC")
-    payload: Payload = {
-        "vista": "produccion_anual",
-        "alcance": scope,
-        "fuente": "OpenAlex" if fuente == "openalex" else "catálogo del CIC",
-    }
-    if who is not None:
-        payload["persona_consultada"] = who
-        payload["laboratorio"] = labs_by_person().get(who)
-    if where is not None:
-        payload["laboratorio_consultado"] = where
+    payload = _catalog_scope_fields(who, where, vista="produccion_anual", fuente=fuente)
     if anio_desde is not None:
         payload["desde_anio"] = anio_desde
     if frame.is_empty():
@@ -1381,7 +1400,7 @@ def _query_produccion_anual(
 def _query_revistas(*, lab: str | None, person: str | None, fuente: str) -> Payload:
     """Top journals and conferences for all of CIC (deduplicated), one lab, or one person."""
     if person is not None and lab is not None:
-        raise ToolInputError("Usa person o lab, no los dos.")
+        raise ToolInputError(PERSON_OR_LAB_ERROR)
     who = person_or_reply(person) if person is not None else None
     where = lab_or_reply(lab) if lab is not None else None
 
@@ -1392,18 +1411,8 @@ def _query_revistas(*, lab: str | None, person: str | None, fuente: str) -> Payl
     else:
         frame = views.catalog_venues_view(lab=where, person=who)
 
-    scope = "esa persona" if who else ("ese laboratorio" if where else "todo el CIC")
-    payload: Payload = {
-        "vista": "revistas",
-        "alcance": scope,
-        "fuente": "OpenAlex" if fuente == "openalex" else "catálogo del CIC",
-        "total_revistas_distintas": frame.height,
-    }
-    if who is not None:
-        payload["persona_consultada"] = who
-        payload["laboratorio"] = labs_by_person().get(who)
-    if where is not None:
-        payload["laboratorio_consultado"] = where
+    payload = _catalog_scope_fields(who, where, vista="revistas", fuente=fuente)
+    payload["total_revistas_distintas"] = frame.height
 
     top = frame.head(SHOWN_VENUES)
     if fuente == "openalex":

@@ -503,6 +503,10 @@ def _snii_cut_suffix(payload: Mapping[str, Any]) -> str:
     return f" ({cut.strip()})" if isinstance(cut, str) and cut.strip() else ""
 
 
+def _people_count_label(count: int) -> str:
+    return "1 persona" if count == 1 else f"{count} personas"
+
+
 def _threshold_clause(payload: Mapping[str, Any], *, include_missing: bool) -> list[str]:
     """Formats the optional minimum-metric clause (and OpenAlex coverage note when requested)."""
     metric_key = payload.get("filtro_metrica")
@@ -522,7 +526,7 @@ def _threshold_clause(payload: Mapping[str, Any], *, include_missing: bool) -> l
         and type(sin_dato) is int
         and sin_dato > 0
     ):
-        missing_noun = "1 persona" if sin_dato == 1 else f"{sin_dato} personas"
+        missing_noun = _people_count_label(sin_dato)
         parts.append(f"(sin perfil vinculado en OpenAlex para {missing_noun})")
     return parts
 
@@ -532,7 +536,7 @@ def _people_list_lead(payload: Mapping[str, Any], total: int) -> str:
     lab = payload.get("laboratorio")
     snii_filter = payload.get("snii_nivel_filtrado")
     metric_key = payload.get("filtro_metrica")
-    count_noun = "1 persona" if total == 1 else f"{total} personas"
+    count_noun = _people_count_label(total)
     cut_text = _snii_cut_suffix(payload)
 
     if isinstance(lab, str) and lab.strip():
@@ -655,7 +659,7 @@ def _groups_lead(payload: Mapping[str, Any], axis: str) -> str:
         return _snii_groups_lead(payload, cut_text)
 
     total = payload.get("total_coincidencias")
-    count_noun = "1 persona" if total == 1 else f"{total} personas"
+    count_noun = _people_count_label(total) if type(total) is int else f"{total} personas"
     snii_filter = payload.get("snii_nivel_filtrado")
     parts = [f"En el catálogo del CIC hay {count_noun} por laboratorio"]
     if snii_filter == "cualquiera":
