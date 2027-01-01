@@ -30,6 +30,7 @@ from cic_dashboard.config import chat_db_path
 from cic_dashboard.llm.dashscope import DashScopeClient, MissingKeyError
 from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.store import load
+from cic_dashboard.ui.charts import show_chat_chart
 from cic_dashboard.ui.markdown import doi_link, md_escape
 from cic_dashboard.ui.search import search, visitor
 from cic_dashboard.ui.widgets import footer
@@ -243,13 +244,15 @@ def shown_text(turn: Turn) -> str:
     if turn.fixed is not None:
         return "\n\n".join([*lines, turn.fixed])
     lines += [with_citations(p) for p in turn.paragraphs]
+    if turn.chart is not None:
+        lines.append(f"[Gráfica: {turn.chart.title}]")
     if turn.sources:
         lines.append("Fuentes: " + " · ".join(f"[{s.n}] {s.label}" for s in turn.sources))
     lines.extend(turn.notes)
     return "\n\n".join(lines)
 
 
-def draw_turn(turn: Turn) -> None:
+def draw_turn(turn: Turn, *, key_prefix: str = "turn") -> None:
     if turn.preface is not None:
         st.markdown(turn.preface)
     if turn.fixed is not None:
@@ -257,6 +260,8 @@ def draw_turn(turn: Turn) -> None:
         return
     for paragraph in turn.paragraphs:
         st.markdown(cited(paragraph))
+    if turn.chart is not None:
+        show_chat_chart(turn.chart, key=f"{key_prefix}-chart")
     if turn.sources:
         st.caption("Fuentes: " + " · ".join(source_line(s) for s in turn.sources))
     for note in turn.notes:
@@ -268,7 +273,7 @@ def draw_exchange(session: str, exchange: Exchange) -> None:
         # What the visitor wrote is shown as text, never as Markdown.
         st.text(exchange.question)
     with st.chat_message("assistant"):
-        draw_turn(exchange.turn)
+        draw_turn(exchange.turn, key_prefix=f"chat-{session}-{exchange.number}")
         if exchange.turn.outcome not in RATED:
             return
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):

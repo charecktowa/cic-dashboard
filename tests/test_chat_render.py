@@ -470,3 +470,172 @@ def test_selection_error_never_echoes_raw_model_text() -> None:
             {"sin_resultados": False, "seleccion": [{"n": sentinel, "trabajos": [0]}]}, rows
         )
     assert sentinel not in str(exc_info.value)
+
+
+# --- Complete people listings (query_catalog vista=personas) ----------------------------------
+
+
+def test_render_people_list_for_lab_cites_every_member_and_passes_checks() -> None:
+    payload = {
+        "vista": "personas",
+        "alcance": "ese laboratorio",
+        "fuente": "catálogo del CIC",
+        "laboratorio": "Procesamiento de Lenguaje Natural",
+        "total_coincidencias": 3,
+        "integrantes": [
+            {
+                "n": 1,
+                "nombre": "Alexander Gelbukh",
+                "laboratorio": "Procesamiento de Lenguaje Natural",
+            },
+            {
+                "n": 2,
+                "nombre": "Grigori Sidorov",
+                "laboratorio": "Procesamiento de Lenguaje Natural",
+            },
+            {"n": 3, "nombre": "Irina Gelbukh", "laboratorio": "Procesamiento de Lenguaje Natural"},
+        ],
+    }
+    rendered = render.render_people_list({"query_catalog"}, [payload])
+    assert rendered is not None
+    assert rendered["bloques"] == [
+        {
+            "texto": (
+                "En el laboratorio Procesamiento de Lenguaje Natural hay 3 personas registradas "
+                "en el catálogo del CIC: Alexander Gelbukh [1], Grigori Sidorov [2] e "
+                "Irina Gelbukh [3]."
+            ),
+            "fuentes": [1, 2, 3],
+        }
+    ]
+    assert checks.check(rendered, checks.numbered_rows([payload]), ROSTER, max_words=None) == []
+
+
+def test_render_people_list_groups_large_snii_rosters_without_truncating() -> None:
+    members = [
+        {
+            "n": i,
+            "nombre": f"Integrante {i} Apellido {i}",
+            "laboratorio": f"Lab {(i % 3) + 1}",
+            "snii_nivel": "Nivel III" if i <= 3 else "Nivel I",
+        }
+        for i in range(1, 21)
+    ]
+    roster = [str(m["nombre"]) for m in members]
+    payload = {
+        "vista": "personas",
+        "alcance": "todo el CIC",
+        "fuente": "padrón del SNII",
+        "snii_nivel_filtrado": "cualquiera",
+        "snii_corte": "1.º semestre de 2026",
+        "total_coincidencias": 20,
+        "integrantes": members,
+    }
+    rendered = render.render_people_list({"query_catalog"}, [payload])
+    assert rendered is not None
+    assert len(rendered["bloques"]) == 2
+    assert "Nivel III:" in rendered["bloques"][0]["texto"]
+    assert "Nivel I:" in rendered["bloques"][1]["texto"]
+    all_sources = [n for b in rendered["bloques"] for n in b["fuentes"]]
+    assert all_sources == list(range(1, 21))
+    assert checks.check(rendered, checks.numbered_rows([payload]), roster, max_words=None) == []
+
+
+def test_render_people_list_includes_openalex_coverage_for_openalex_thresholds() -> None:
+    payload = {
+        "vista": "personas",
+        "alcance": "todo el CIC",
+        "fuente": "OpenAlex",
+        "filtro_metrica": "openalex_citas",
+        "valor_minimo": 500,
+        "personas_consideradas": 12,
+        "con_dato": 1,
+        "sin_dato": 11,
+        "total_coincidencias": 1,
+        "integrantes": [
+            {
+                "n": 1,
+                "nombre": "Alexander Gelbukh",
+                "laboratorio": "Procesamiento de Lenguaje Natural",
+                "valor": 900,
+            }
+        ],
+    }
+    rendered = render.render_people_list({"query_catalog"}, [payload])
+    assert rendered is not None
+    text = rendered["bloques"][0]["texto"]
+    assert "al menos 500 citas en OpenAlex" in text
+    assert "sin perfil vinculado en OpenAlex para 11 personas" in text
+    assert "Alexander Gelbukh (900) [1]" in text
+    assert checks.check(rendered, checks.numbered_rows([payload]), ROSTER, max_words=None) == []
+
+
+def test_render_people_list_renders_snii_groups_and_skips_unfiltered_lab_groups() -> None:
+    snii_grouped = {
+        "vista": "personas",
+        "fuente": "padrón del SNII",
+        "snii_corte": "1.º semestre de 2026",
+        "agrupar_por": "snii_nivel",
+        "personas_consideradas": 12,
+        "snii_registrados": 7,
+        "sin_dato": 5,
+        "grupos": [
+            {"n": 1, "snii_nivel": "Nivel III", "personas_en_grupo": 2},
+            {"n": 2, "snii_nivel": "Nivel I", "personas_en_grupo": 5},
+        ],
+    }
+    rendered = render.render_people_list({"query_catalog"}, [snii_grouped])
+    assert rendered is not None
+    assert rendered["bloques"] == [
+        {
+            "texto": (
+                "En el padrón del SNII consultado (1.º semestre de 2026), de 12 personas del CIC "
+                "hay 7 con nivel registrado y 5 sin dato en el padrón: Nivel III (2) [1] y "
+                "Nivel I (5) [2]."
+            ),
+            "fuentes": [1, 2],
+        }
+    ]
+    assert checks.check(rendered, checks.numbered_rows([snii_grouped]), ROSTER) == []
+
+    unfiltered_lab_groups = {
+        "vista": "personas",
+        "agrupar_por": "laboratorio",
+        "total_coincidencias": 12,
+        "grupos": [{"n": 1, "laboratorio": "Ciberseguridad", "personas_en_grupo": 6}],
+    }
+    assert render.render_people_list({"query_catalog"}, [unfiltered_lab_groups]) is None
+    assert render.render_people_list({"query_catalog", "compare_labs"}, [snii_grouped]) is None
+    unfiltered = {
+        "vista": "personas",
+        "total_coincidencias": 1,
+        "integrantes": [{"n": 1, "nombre": "Alexander Gelbukh", "laboratorio": "PLN"}],
+    }
+    assert render.render_people_list({"query_catalog"}, [unfiltered]) is None
+
+
+def test_render_yearly_series_cites_span_and_peak_and_passes_checks() -> None:
+    payload = {
+        "vista": "produccion_anual",
+        "alcance": "ese laboratorio",
+        "fuente": "catálogo del CIC",
+        "laboratorio_consultado": "Robótica y Mecatrónica",
+        "total_periodo": 57,
+        "total_articulos_periodo": 40,
+        "total_congresos_periodo": 17,
+        "anio_pico": 2024,
+        "valor_pico": 34,
+        "ultimo_anio_parcial": 2025,
+        "serie_anual": [
+            {"n": 1, "anio": 2023, "articulos": 10, "congresos": 3, "publicaciones": 13},
+            {"n": 2, "anio": 2024, "articulos": 24, "congresos": 10, "publicaciones": 34},
+            {"n": 3, "anio": 2025, "articulos": 6, "congresos": 4, "publicaciones": 10},
+        ],
+    }
+    rendered = render.render_people_list({"query_catalog"}, [payload])
+    assert rendered is not None
+    assert rendered["bloques"][0]["fuentes"] == [1, 2, 3]
+    assert "57 publicaciones entre 2023 [1] y 2025 [3]" in rendered["bloques"][0]["texto"]
+    assert "máximo de 34 en 2024 [2]" in rendered["bloques"][0]["texto"]
+    assert "Los datos de 2025 (10) [3] son parciales." in rendered["bloques"][0]["texto"]
+    assert checks.check(rendered, checks.numbered_rows([payload]), ROSTER) == []

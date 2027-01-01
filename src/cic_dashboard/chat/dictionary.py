@@ -255,6 +255,60 @@ FIELDS: dict[str, str] = {
         "existe, resume en español de qué trata el trabajo usando solo este texto y citando [n]"
     ),
     "temas_openalex": "temas generales que OpenAlex asigna a ese trabajo",
+    # Curated catalog views (query_catalog)
+    "vista": (
+        "vista curada consultada en el catálogo: «personas», «resumen_cic», "
+        "«produccion_anual» o «revistas»"
+    ),
+    "total_coincidencias": (
+        "cuántas personas del CIC cumplen los filtros pedidos; la lista incluye a todas sin "
+        "recortar a nadie"
+    ),
+    "integrantes": "lista completa de personas del CIC que cumplen la consulta",
+    "snii_nivel_filtrado": (
+        "nivel del SNII aplicado como filtro («cualquiera» significa cualquier nivel registrado "
+        "en el padrón consultado)"
+    ),
+    "filtro_metrica": "métrica sobre la que se aplicó el umbral mínimo",
+    "valor_minimo": "valor mínimo exigido en la métrica filtrada",
+    "agrupar_por": "criterio usado para agrupar y contar personas («laboratorio» o «snii_nivel»)",
+    "grupos": "conteo de personas del CIC por grupo",
+    "personas_en_grupo": "cantidad de personas del CIC en ese grupo",
+    "totales": (
+        "totales generales deduplicados de todo el CIC (cada obra cuenta una sola vez aunque "
+        "participen varios laboratorios)"
+    ),
+    "idiomas": "proporción de títulos registrados en inglés por tipo de trabajo en el catálogo",
+    "titulos_totales": "títulos de ese tipo con idioma identificado en el catálogo del CIC",
+    "titulos_en_ingles": "títulos de ese tipo escritos en inglés",
+    "porcentaje_ingles": "porcentaje de títulos de ese tipo escritos en inglés",
+    "resumen_laboratorio": "cifras generales del laboratorio consultado en el catálogo del CIC",
+    "temas_distintivos": (
+        "términos frecuentes en los títulos de ese laboratorio y poco comunes en el resto del CIC"
+    ),
+    "titulos_en_lab": "títulos de ese laboratorio que usan el término",
+    "titulos_en_cic": "títulos de todo el CIC que usan el término",
+    "veces_mas_frecuente": (
+        "cuántas veces más frecuente es el término en ese laboratorio frente al resto del CIC"
+    ),
+    "serie_anual": "producción por año en orden cronológico",
+    "total_periodo": "total de publicaciones en los años mostrados en serie_anual",
+    "total_articulos_periodo": "total de artículos en revista en los años mostrados",
+    "total_congresos_periodo": "total de trabajos en congreso en los años mostrados",
+    "total_trabajos_periodo": "total de trabajos indexados en OpenAlex en los años mostrados",
+    "total_citas_periodo": "total de citas en OpenAlex en los años mostrados",
+    "anio_pico": "año con mayor producción dentro de los años mostrados",
+    "valor_pico": "producción registrada en el año con mayor producción",
+    "ultimo_anio_parcial": (
+        "año en que se consultó el catálogo; sus datos son parciales porque el año no había "
+        "terminado"
+    ),
+    "revistas": "revistas, congresos o series editoriales con más publicaciones, de más a menos",
+    "total_revistas_distintas": (
+        "cantidad total de revistas o congresos distintos con al menos una publicación"
+    ),
+    "primer_anio": "primer año registrado con publicación en esa revista o congreso",
+    "ultimo_anio": "último año registrado con publicación en esa revista o congreso",
     # Errors
     "error": (
         "por qué la herramienta no pudo responder; corrige los argumentos o explícaselo a la "

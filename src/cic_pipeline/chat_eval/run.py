@@ -88,6 +88,8 @@ class Result:
     # None until the judge reads it, or when it could not.
     flags: list[Flag] | None = None
     judge_error: str | None = None
+    # Declarative chart title when the turn produced a chart, else None.
+    chart: str | None = None
 
 
 class EvalClient(JudgeClient, ChatClient, Protocol):
@@ -274,11 +276,14 @@ class WatchedService(ChatService):
         answer: dict[str, Any],
         rows: Mapping[int, Mapping[str, Any]],
         run: ToolRun,
+        *,
+        message: str = "",
+        max_words: int | None = checks.MAX_ANSWER_WORDS,
     ) -> Turn:
         self.results = results_message(run)["content"]
-        self.problems = checks.check(answer, rows, self.roster())
+        self.problems = checks.check(answer, rows, self.roster(), max_words=max_words)
         self.rejected = str(answer) if self.problems else ""
-        return super().checked(record, answer, rows, run)
+        return super().checked(record, answer, rows, run, message=message, max_words=max_words)
 
 
 def got(turn: Turn) -> str:
@@ -340,6 +345,7 @@ class Evaluation:
             rejected=service.rejected,
             record=record,
             results=service.results,
+            chart=turn.chart.title if turn.chart is not None else None,
         )
         if self.judged and result.shown:
             self.read(result, recent(case.messages()))
