@@ -568,9 +568,8 @@ def test_past_gate_decision_answers_every_question() -> None:
     assert verdict.search_first
 
 
-def test_direct_backend_reports_usage_only_on_cache_misses(
-    tables: dict[str, pl.DataFrame],
-) -> None:
+def prepared_title_index() -> tuple[list[float], search_index.TitleIndex]:
+    """Builds a minimal uniform TitleIndex from the test snapshot for DirectBackend tests."""
     unit = [1.0] + [0.0] * (dashscope.DIMENSION - 1)
     documents = title_documents.collect_title_documents(data_dir())
     frame = documents.with_columns(
@@ -579,7 +578,13 @@ def test_direct_backend_reports_usage_only_on_cache_misses(
         dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
         snapshot=pl.lit(snapshot_date()),
     )
-    prepared = search_index.prepare_index(frame)
+    return unit, search_index.prepare_index(frame)
+
+
+def test_direct_backend_reports_usage_only_on_cache_misses(
+    tables: dict[str, pl.DataFrame],
+) -> None:
+    unit, prepared = prepared_title_index()
     embed_usage = Usage(dashscope.MODEL, 19)
     rerank_usage = Usage(dashscope.RERANK_MODEL, 640)
 
@@ -608,15 +613,7 @@ def test_direct_backend_reports_usage_only_on_cache_misses(
 def test_direct_backend_deduplicates_concurrent_cache_misses(
     tables: dict[str, pl.DataFrame],
 ) -> None:
-    unit = [1.0] + [0.0] * (dashscope.DIMENSION - 1)
-    documents = title_documents.collect_title_documents(data_dir())
-    frame = documents.with_columns(
-        embedding=pl.Series([unit] * documents.height, dtype=pl.List(pl.Float32)),
-        model=pl.lit(dashscope.MODEL),
-        dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
-        snapshot=pl.lit(snapshot_date()),
-    )
-    prepared = search_index.prepare_index(frame)
+    unit, prepared = prepared_title_index()
     embed_started = threading.Event()
     release_embed = threading.Event()
     calls = {"embed": 0, "rerank": 0}
@@ -660,15 +657,7 @@ def test_direct_backend_deduplicates_concurrent_cache_misses(
 def test_direct_backend_shares_failure_with_waiters_and_allows_later_retry(
     tables: dict[str, pl.DataFrame],
 ) -> None:
-    unit = [1.0] + [0.0] * (dashscope.DIMENSION - 1)
-    documents = title_documents.collect_title_documents(data_dir())
-    frame = documents.with_columns(
-        embedding=pl.Series([unit] * documents.height, dtype=pl.List(pl.Float32)),
-        model=pl.lit(dashscope.MODEL),
-        dimension=pl.lit(dashscope.DIMENSION, dtype=pl.Int16),
-        snapshot=pl.lit(snapshot_date()),
-    )
-    prepared = search_index.prepare_index(frame)
+    unit, prepared = prepared_title_index()
     started = threading.Event()
     release = threading.Event()
     calls = 0
