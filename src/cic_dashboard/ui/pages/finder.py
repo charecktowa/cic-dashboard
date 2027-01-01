@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 from functools import partial
+from typing import Any
 
 import plotly.express as px
 import polars as pl
@@ -38,6 +39,7 @@ EXAMPLES = {
     "Educación": "aprendizaje automático aplicado a la educación",
 }
 NO_LAB = "Sin laboratorio en el CIC"
+LABS_SHOWN = 5
 # Advisors shown at first, and how many more each "Mostrar más" adds.
 ADVISOR_PAGE_SIZE = 5
 # One line per AI helper call, without the idea; searches log theirs in SearchService.
@@ -269,6 +271,19 @@ def show_fit(query: str, person: str, works: tuple[str, ...]) -> None:
         st.caption("No se pudo generar un resumen confiable para esta persona.")
 
 
+def render_related_works(row: dict[str, Any], label: str) -> None:
+    """The closest works of a row of recommend(), person or lab, in a closed expander."""
+    total, works = row["evidence_count"], row["related"]
+    with st.expander(f"{label} ({total})", icon=":material/library_books:"):
+        # Plain text: a title with * or _ must not turn into formatting.
+        st.text("\n".join(f"• {work}" for work in works))
+        if total > len(works):
+            st.caption(
+                f"Los {len(works)} más afines de "
+                f"{count_label(total, 'título')} relacionados con tu idea."
+            )
+
+
 def show_more_advisors() -> None:
     shown = st.session_state.get("advisor_limit", ADVISOR_PAGE_SIZE)
     st.session_state["advisor_limit"] = shown + ADVISOR_PAGE_SIZE
@@ -446,7 +461,7 @@ st.caption(
 left, right = st.columns(2, gap="large")
 with left:
     st.subheader("Laboratorios afines")
-    top_labs = labs.head(5).sort("affinity")
+    top_labs = labs.head(LABS_SHOWN).sort("affinity")
     if top_labs.is_empty():
         st.info("No hay laboratorios con títulos relacionados.")
     else:
@@ -501,6 +516,17 @@ with right:
         fig.update_xaxes(range=[0, 105])
         show(fig)
 
+# Full width under both charts, closed: in the labs' column it would leave a gap beside it, and
+# on a phone it would push the advisors far down.
+if semantic and not labs.is_empty():
+    st.subheader("Obras de cada laboratorio")
+    st.caption(
+        "Por qué aparece cada uno: sus obras más cercanas a tu idea. Un laboratorio puede tener "
+        "obras de tu tema sin que sea su especialidad."
+    )
+    for row in labs.head(LABS_SHOWN).iter_rows(named=True):
+        render_related_works(row, md_escape(row["lab"]))
+
 st.subheader("Asesores y obras relacionadas")
 people_rows = list(visible_people.iter_rows(named=True))
 for start in range(0, len(people_rows), 2):
@@ -517,15 +543,7 @@ for start in range(0, len(people_rows), 2):
             if semantic:
                 st.caption("Obra más afín")
                 st.text(f"{row['evidence_source']}: {row['evidence_title']}")
-                total = row["evidence_count"]
-                with st.expander(f"Obras afines ({total})", icon=":material/library_books:"):
-                    # Plain text: a title with * or _ must not turn into formatting.
-                    st.text("\n".join(f"• {work}" for work in row["related"]))
-                    if total > len(row["related"]):
-                        st.caption(
-                            f"Los {len(row['related'])} más afines de "
-                            f"{count_label(total, 'título')} relacionados con tu idea."
-                        )
+                render_related_works(row, "Obras afines")
             else:
                 st.caption(f"En común contigo: {row['matched']}")
             if st.button(
@@ -591,11 +609,11 @@ esta búsqueda; no es una probabilidad de éxito ni una evaluación de la calida
 Cada recomendación muestra la obra por la que esa persona entró a la lista: casi siempre su
 obra más afín, salvo cuando esa obra ya respaldó a otra persona y entra por la siguiente. En
 **Obras afines** están hasta cinco de sus trabajos más relacionados con tu idea, del más afín
-al menos. Primero, cada obra respalda a una
-sola persona y a un solo laboratorio, el de quien la dirige o encabeza, para que un proyecto
-con muchos integrantes no llene la lista; los demás pueden aparecer por otra obra suya. Si
-después sobran lugares, una obra ya usada puede respaldar a alguien más, como un coasesor que
-no tiene otra obra relacionada.
+al menos; **Obras de cada laboratorio** muestra lo mismo de los laboratorios. Primero, cada
+obra respalda a una sola persona y a un solo laboratorio, el de quien la dirige o encabeza,
+para que un proyecto con muchos integrantes no llene la lista; los demás pueden aparecer por
+otra obra suya. Si después sobran lugares, una obra ya usada puede respaldar a alguien más,
+como un coasesor que no tiene otra obra relacionada.
 
 **El orden.** Va primero quien trabaja tu tema de fondo: cuenta la relevancia de sus tres
 obras más afines, la mejor completa, la segunda a la mitad y la tercera a un cuarto. Una obra
