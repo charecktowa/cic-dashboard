@@ -142,7 +142,8 @@ Dos ayudas usan además Qwen3.7 Flash (~$0.03 por millón de tokens de entrada y
 salida), por la ruta compatible con OpenAI del mismo servidor y con la misma llave, y solo
 cuando el visitante las pide: sugerir áreas cercanas cuando una palabra no tiene trabajos en
 el catálogo, y resumir por qué una persona encaja al abrir el desplegable de su perfil desde
-«Encuentra tu lab».
+«Encuentra tu lab» (apoyándose en los resúmenes de `openalex_abstracts.parquet` cuando están
+disponibles).
 Cada una cuesta unos $0.0001, cuenta en los mismos topes y se verifica contra el catálogo
 (`llm/assistant.py`): una sugerencia necesita un par de palabras con títulos, y el resumen
 solo puede citar, por número, las obras que recibió.
@@ -163,9 +164,13 @@ rota los logs (3 archivos de 10 MB como máximo) y los fecha en la hora del cent
 
 `openalex.py` vincula a cada persona investigadora con su perfil de
 [OpenAlex](https://openalex.org) y trae citas, índice h, citas por año, en qué revistas y
-congresos publica y sus trabajos más citados. También cuenta las revistas de todo el CIC y
+congresos publica, sus trabajos más citados y los resúmenes y temas de sus publicaciones
+(`data/openalex_abstracts.parquet`). También cuenta las revistas de todo el CIC y
 de cada laboratorio con una sola consulta por grupo, para que un trabajo con varios autores
-del CIC cuente una vez. Los datos de OpenAlex son de dominio público (CC0). Corre en tu
+del CIC cuente una vez. Los resúmenes de OpenAlex no cambian el orden de la búsqueda semántica
+(ver `evals/abstracts-2026-12/`): se usan después de recuperar las obras, tanto en los resúmenes
+con IA de «Encuentra tu lab» como en el chat para explicar de qué trata una publicación concreta
+cuando el visitante lo pide. Los datos de OpenAlex son de dominio público (CC0). Corre en tu
 máquina, después de `cic-export`; el VPS nunca llama a OpenAlex.
 
 Si tienes una [llave gratuita de OpenAlex](https://openalex.org/settings/api-key), ponla en

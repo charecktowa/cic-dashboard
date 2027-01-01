@@ -1,5 +1,7 @@
 """The chat's tools on the fake snapshot: right numbers, honest gaps, no guesses."""
 
+import os
+from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -66,7 +68,7 @@ def run(chat: ChatTools, tool: str, /, **arguments: Any) -> dict[str, Any]:
     return chat.run(tool, arguments).payload
 
 
-def test_the_model_sees_seven_strict_tools() -> None:
+def test_the_model_sees_eight_strict_tools() -> None:
     definitions = tools.definitions()
     assert [d["function"]["name"] for d in definitions] == [
         "search_works",
@@ -76,6 +78,7 @@ def test_the_model_sees_seven_strict_tools() -> None:
         "topic_trends",
         "list_works",
         "collaborations",
+        "work_abstract",
     ]
     assert all(d["function"]["parameters"]["additionalProperties"] is False for d in definitions)
 
@@ -703,3 +706,119 @@ def test_same_work_matches_exact_title_or_year_suffix_only() -> None:
     assert tools.same_work("Artículo · Control difuso (2024)", closest)
     assert not tools.same_work("Artículo · Control difuso (revisión) (2024)", closest)
     assert not tools.same_work("Artículo · Control difuso (revisión)", closest)
+
+
+def _write_fake_abstracts(data_dir: Path, rows: list[dict[str, Any]]) -> None:
+    schema: dict[str, pl.DataType | type[pl.DataType]] = {
+        "title": pl.String,
+        "year": pl.Int64,
+        "type": pl.String,
+        "venue": pl.String,
+        "doi": pl.String,
+        "cited_by_count": pl.Int64,
+        "abstract": pl.String,
+        "topics": pl.String,
+        "people": pl.List(pl.String),
+    }
+    pl.DataFrame(rows, schema=schema).write_parquet(data_dir / "openalex_abstracts.parquet")
+
+
+def test_work_abstract_returns_matching_abstract_and_glossary(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = Path(os.environ["CIC_DATA_DIR"])
+    for path in source.glob("*.parquet"):
+        (tmp_path / path.name).write_bytes(path.read_bytes())
+    _write_fake_abstracts(
+        tmp_path,
+        [
+            {
+                "title": "Deep Learning for Medical Radiology Segmentation",
+                "year": 2024,
+                "type": "article",
+                "venue": "IEEE Access",
+                "doi": "https://doi.org/10.1000/med",
+                "cited_by_count": 11,
+                "abstract": (
+                    "We evaluate U-Net architectures on chest CT scans with 94.2% Dice accuracy."
+                ),
+                "topics": "Medical Imaging · Deep Learning",
+                "people": ["Persona 1"],
+            },
+            {
+                "title": "Topics Only Publication Without Abstract",
+                "year": 2023,
+                "type": "conference-paper",
+                "venue": "MICAI",
+                "doi": "",
+                "cited_by_count": 1,
+                "abstract": "",
+                "topics": "Natural Language Processing",
+                "people": ["Persona 1"],
+            },
+        ],
+    )
+    monkeypatch.setenv("CIC_DATA_DIR", str(tmp_path))
+
+    output = chat.run("work_abstract", {"title": "Medical Radiology Segmentation"})
+    assert "resumen:" in output.glossary
+    assert "temas_openalex:" in output.glossary
+    assert output.payload["fuente"] == "OpenAlex"
+    (work,) = output.payload["trabajos"]
+    assert work["n"] == 1
+    assert work["titulo"] == "Deep Learning for Medical Radiology Segmentation"
+    assert work["tipo"] == "artículo"
+    assert work["doi"] == "https://doi.org/10.1000/med"
+    assert "94.2%" in work["resumen"]
+
+    topics_only = run(
+        chat, "work_abstract", title="Topics Only Publication Without Abstract", person="Persona 1"
+    )
+    assert topics_only["trabajos"][0]["resumen"] is None
+    assert topics_only["trabajos"][0]["temas_openalex"] == "Natural Language Processing"
+
+    missing = run(chat, "work_abstract", title="Completely Unrelated Work Title")
+    assert missing == {"encontrado": False, "fuente": "OpenAlex"}
+
+
+def test_work_abstract_reports_error_when_table_is_missing(chat: ChatTools) -> None:
+    assert "error" in run(chat, "work_abstract", title="Deep Learning for Robots")
+
+
+def test_search_works_attaches_resumen_cercano_for_matched_article_only(
+    tables: dict[str, pl.DataFrame], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = Path(os.environ["CIC_DATA_DIR"])
+    for path in source.glob("*.parquet"):
+        (tmp_path / path.name).write_bytes(path.read_bytes())
+    _write_fake_abstracts(
+        tmp_path,
+        [
+            {
+                "title": "Robots móviles",
+                "year": 2024,
+                "type": "article",
+                "venue": "Sensors",
+                "doi": "https://doi.org/10.1000/rob",
+                "cited_by_count": 7,
+                "abstract": "Control predictivo para robots móviles autónomos en interiores.",
+                "topics": "Robotics",
+                "people": ["Persona 1"],
+            }
+        ],
+    )
+    monkeypatch.setenv("CIC_DATA_DIR", str(tmp_path))
+
+    def article_and_thesis_results(query: str) -> Results:
+        base = semantic_results(query)
+        people = base.people.with_columns(
+            matched=pl.Series(["Artículo · Robots móviles", "Tesis · Robots móviles"])
+        )
+        return Results(query, ["robots"], base.labs, people)
+
+    output = ChatTools(article_and_thesis_results).run("search_works", {"query": "robots"})
+    assert "resumen_cercano:" in output.glossary
+    rows = output.payload["asesores_afines"]
+    assert "Control predictivo" in rows[0]["resumen_cercano"]
+    # The second hit is a Thesis, so it never gets an OpenAlex abstract attached.
+    assert "resumen_cercano" not in rows[1]

@@ -24,6 +24,7 @@ from cic_dashboard.config import current_year
 from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
 from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
+from cic_dashboard.snapshot import abstracts
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
 from cic_dashboard.snapshot.store import (
     last_complete_year,
@@ -53,6 +54,10 @@ RECENT_WORKS = 5
 SHOWN_TERMS = 5
 SHOWN_PAIRS = 8
 SHOWN_LAB_LINKS = 10
+SHOWN_ABSTRACTS = 3
+MAX_SEARCH_SNIPPET_CHARS = 280
+MAX_CHAT_ABSTRACT_CHARS = 1200
+MAX_TITLE_QUERY_CHARS = 200
 # compare_labs says which lab leads each of these, in the words an answer can use: left to
 # read 15 labs, the model named one with 82 projects as first when another had 166 (2026-12-23).
 LAB_MEASURES = {
@@ -186,6 +191,7 @@ TOOL_NAMES = frozenset(
         "topic_trends",
         "collaborations",
         "list_works",
+        "work_abstract",
     ]
 )
 
@@ -296,6 +302,24 @@ def definitions() -> list[Payload]:
             "otros.",
             {"person": text, "lab": a_lab, "between": {"type": "string", "enum": BETWEEN}},
             [],
+        ),
+        function(
+            "work_abstract",
+            "Devuelve el resumen (abstract) y temas en OpenAlex de un artículo o trabajo de "
+            "congreso concreto del CIC. Úsala cuando pregunten de qué trata un artículo "
+            "mencionado, qué métodos o datos usa, o pidan más detalle sobre una publicación. "
+            "No busca por tema general (para eso está search_works); las tesis y proyectos del "
+            "CIC no tienen resumen en OpenAlex.",
+            {
+                "title": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": MAX_TITLE_QUERY_CHARS,
+                    "description": "Título o fragmento distintivo del artículo o trabajo.",
+                },
+                "person": text,
+            },
+            ["title"],
         ),
     ]
 
@@ -444,6 +468,7 @@ class ChatTools:
             "topic_trends": self.topic_trends,
             "collaborations": self.collaborations,
             "list_works": self.list_works,
+            "work_abstract": self.work_abstract,
         }
 
     def run(self, name: str, arguments: Mapping[str, Any], *, first_row: int = 1) -> ToolOutput:
@@ -487,6 +512,13 @@ class ChatTools:
             elif key == "nombre":
                 found["trabajo_mas_cercano"] = kind_in_words(row["matched"])
                 found["otros_trabajos"] = other_person_works(row["matched"], row["related"] or [])
+                snippet = abstracts.find_abstract(
+                    found["trabajo_mas_cercano"], person=row["person"], require_abstract=True
+                )
+                if snippet is not None:
+                    found["resumen_cercano"] = abstracts.truncate_abstract(
+                        snippet.abstract, MAX_SEARCH_SNIPPET_CHARS
+                    )
             else:
                 # With who took part: without it, the answers gave a lab's work to whoever
                 # they were naming from that lab.
@@ -802,6 +834,40 @@ class ChatTools:
                 for first, second, theses in unique_duos(pairs).head(SHOWN_PAIRS).iter_rows()
             ]
         }
+
+    def work_abstract(self, title: str, person: str | None = None) -> Payload:
+        """Looks up the OpenAlex abstract and topics for a specific publication."""
+        resolved = person_or_reply(person) if person is not None else None
+        if load_optional("openalex_abstracts") is None:
+            raise ToolInputError("Los resúmenes de OpenAlex no están disponibles.")
+        matches = abstracts.search_abstracts(title, person=resolved, limit=SHOWN_ABSTRACTS)
+        if not matches:
+            return {"encontrado": False, "fuente": "OpenAlex"}
+        listed: list[Payload] = []
+        for match in matches:
+            entry: Payload = {
+                "titulo": match.title,
+                "fuente": "OpenAlex",
+                "resumen": (
+                    abstracts.truncate_abstract(match.abstract, MAX_CHAT_ABSTRACT_CHARS)
+                    if match.abstract
+                    else None
+                ),
+            }
+            if match.kind:
+                entry["tipo"] = OPENALEX_TYPES.get(match.kind, match.kind)
+            if match.year is not None:
+                entry["anio"] = match.year
+            if match.people:
+                entry["personas"] = [{"nombre": name} for name in match.people]
+            if match.venue:
+                entry["revista"] = match.venue
+            if match.doi:
+                entry["doi"] = match.doi
+            if match.topics:
+                entry["temas_openalex"] = match.topics
+            listed.append(entry)
+        return {"fuente": "OpenAlex", "trabajos": listed}
 
 
 def leaders(rows: list[Payload]) -> list[Payload]:

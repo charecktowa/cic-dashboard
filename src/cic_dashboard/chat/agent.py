@@ -27,6 +27,7 @@ from cic_dashboard.llm.dashscope import (
     ToolStep,
 )
 from cic_dashboard.llm.prices import Usage, cost
+from cic_dashboard.snapshot import abstracts
 from cic_dashboard.snapshot.store import snapshot_date
 
 TOOLS_MODEL = "qwen3.7-flash"
@@ -45,7 +46,9 @@ TOOL_INSTRUCTIONS = (
     "Computación). Respondes en español. Para cualquier dato sobre personas, laboratorios, "
     "tesis, proyectos o publicaciones del CIC debes usar las herramientas; nunca inventes "
     "nombres ni cifras. Si preguntan si hay o existen estudios, tesis o trabajos sobre algo, "
-    "búscalo siempre. Puedes llamar hasta tres herramientas a la vez. Si preguntan de dónde "
+    "búscalo siempre. Si preguntan de qué trata un artículo mencionado, qué métodos usa o piden "
+    "su resumen, consulta el resumen de ese trabajo. Puedes llamar hasta tres herramientas a la "
+    "vez. Si preguntan de dónde "
     "salen tus datos: del catálogo público de investigación del CIC, del padrón del SNII y de "
     "OpenAlex. No sabes nada de la conducta de nadie ni del ambiente de los laboratorios: si lo "
     "preguntan, dilo. Para saludos, "
@@ -88,6 +91,9 @@ de uno de sus trabajos copiado tal cual, con el tipo antes de las comillas: "Nom
 laboratorio X, tiene la tesis «Título»". Con una o dos personas puedes dar dos títulos de cada \
 una. No resumas a qué se dedica ni describas sus trabajos con otras palabras. Máximo cuatro \
 personas; deja fuera a quien no tenga un título del tema.
+- Cuando una fila traiga "resumen" (de una consulta de detalle de artículo), resume en español \
+de qué trata el trabajo, sus métodos o enfoque usando solo ese resumen y citando su fila; si \
+"resumen" es null, dilo y limita tu respuesta a los campos disponibles (título, revista o temas).
 - No escribas si hay o no hay trabajos de un tema, ni «no encontré»: empieza con la primera \
 persona. La página aclara debajo que son los más parecidos a la búsqueda.
 - Si la pregunta pide un tipo de trabajo (tesis, proyectos, publicaciones), da los de ese tipo.
@@ -420,7 +426,8 @@ class ChatService:
             record.error = "tools"
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
-            return Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS)
+            fixed = responses.NO_ABSTRACT if run.used == {"work_abstract"} else responses.NO_RESULTS
+            return Turn(Outcome.NO_RESULTS, fixed=fixed)
         return self._answer_from_rows(record, spend, conversation, rows, run, on_stage=on_stage)
 
     def _answer_from_rows(
@@ -626,7 +633,7 @@ class ChatService:
                 replace(p, text=checks.with_catalog_labs(p.text, labs)) for p in parsed.paragraphs
             ),
             sources=tuple(source(n, rows[n], roster) for n in cited),
-            notes=notes(run),
+            notes=notes(run, rows=rows, paragraphs=parsed.paragraphs),
         )
 
     def ms_since(self, start: float) -> int:
@@ -727,13 +734,52 @@ def source(n: int, row: Mapping[str, Any], roster: set[str]) -> Source:
     return Source(n, f"Resultado {n}")
 
 
-def notes(run: ToolRun) -> tuple[str, ...]:
+def _shown_with_abstract(row: Mapping[str, Any], shown_text: str) -> bool:
+    """Whether `row` has an OpenAlex snippet AND its closest work was actually shown in text."""
+    if not (isinstance(row.get("resumen_cercano"), str) and row["resumen_cercano"].strip()):
+        return False
+    closest = row.get("trabajo_mas_cercano")
+    if not isinstance(closest, str) or not closest.strip():
+        return False
+    _, title, _ = abstracts.parse_work_label(closest)
+    title_norm = abstracts.title_key(title)
+    return bool(title_norm) and title_norm in abstracts.title_key(shown_text)
+
+
+def _cited_abstract_offer(
+    rows: Mapping[int, Mapping[str, Any]], paragraphs: Sequence[checks.Paragraph]
+) -> str | None:
+    """Returns a follow-up offer when at least one shown publication has `resumen_cercano`."""
+    people_with_abstract: list[str] = []
+    any_abstract = False
+    for paragraph in paragraphs:
+        for row_n in paragraph.sources:
+            row = rows.get(row_n)
+            if not isinstance(row, Mapping) or not _shown_with_abstract(row, paragraph.text):
+                continue
+            any_abstract = True
+            person = row.get("nombre")
+            if isinstance(person, str) and person.strip():
+                people_with_abstract.append(person.strip())
+    return responses.abstract_offer_note(people_with_abstract) if any_abstract else None
+
+
+def notes(
+    run: ToolRun,
+    *,
+    rows: Mapping[int, Mapping[str, Any]] | None = None,
+    paragraphs: Sequence[checks.Paragraph] = (),
+) -> tuple[str, ...]:
     """What a search shows, and what a ranking counts and where.
     Fixed texts: left to say whether there are works on a topic, the model wrote «no encontré
     trabajos sobre misoginia» above three of them (2026-12-24)."""
     found = []
     if "search_works" in run.used:
         found.append(responses.SEARCH_NOTE)
+        if rows and paragraphs and "work_abstract" not in run.used:
+            offer = _cited_abstract_offer(rows, paragraphs)
+            if offer is not None:
+                found.append(offer)
     if "rank_people" in run.used:
         metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
         # None when the tool asked which lab was meant instead of ranking.

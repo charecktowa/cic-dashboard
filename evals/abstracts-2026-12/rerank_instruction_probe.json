@@ -1,0 +1,62 @@
+{
+  "yolo-object-detection": {
+    "v1": 0.6,
+    "v3_title_inst": 0.2,
+    "v3_neutral_inst": 0.4,
+    "top5_neutral": [
+      "Juan Humberto Sossa Azuela",
+      "Marco Antonio Moreno Armendáriz",
+      "Jesús Alberto Martínez Castro",
+      "Francisco Hiram Calvo Castro",
+      "Elsa Rubio Espino"
+    ]
+  },
+  "unet-medical-segmentation": {
+    "v1": 0.6,
+    "v3_title_inst": 0.6,
+    "v3_neutral_inst": 0.6,
+    "top5_neutral": [
+      "José Eduardo Valdez Rodriguez",
+      "Edgardo Manuel Felipe Riverón",
+      "Jesús Alberto Martínez Castro",
+      "Francisco Hiram Calvo Castro",
+      "Juan Humberto Sossa Azuela"
+    ]
+  },
+  "transfer-learning-cnn": {
+    "v1": 0.8,
+    "v3_title_inst": 0.8,
+    "v3_neutral_inst": 0.8,
+    "top5_neutral": [
+      "Ricardo Barrón Fernández",
+      "Edgardo Manuel Felipe Riverón",
+      "Alexander Gelbukh",
+      "Juan Humberto Sossa Azuela",
+      "Erik Zamora Gómez"
+    ]
+  },
+  "imbalanced-smote": {
+    "v1": 0.8,
+    "v3_title_inst": 0.8,
+    "v3_neutral_inst": 0.8,
+    "top5_neutral": [
+      "Cornelio Yáñez Márquez",
+      "Grigori Sidorov",
+      "Francisco Hiram Calvo Castro",
+      "Antonio Alarcón Paredes",
+      "Salvador Godoy Calderón"
+    ]
+  },
+  "hawc-gamma-astrophysics": {
+    "v1": 1.0,
+    "v3_title_inst": 1.0,
+    "v3_neutral_inst": 1.0,
+    "top5_neutral": [
+      "Jesús Alberto Martínez Castro",
+      "Rene Luna García",
+      "Amadeo José Argüelles Cruz",
+      "Miguel Jesús Torres Ruiz",
+      "Cornelio Yáñez Márquez"
+    ]
+  }
+}

@@ -15,6 +15,7 @@ are data in a file reviewed by hand.
 
 import csv
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -70,6 +71,29 @@ WORK_SCHEMA = {
     "cited_by_count": pl.Int64,
     "is_oa": pl.Boolean,
 }
+ABSTRACT_SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
+    "title": pl.String,
+    "year": pl.Int64,
+    "type": pl.String,
+    "venue": pl.String,
+    "doi": pl.String,
+    "cited_by_count": pl.Int64,
+    "abstract": pl.String,
+    "topics": pl.String,
+    "people": pl.List(pl.String),
+}
+ABSTRACT_PAGE_SIZE = 200
+ABSTRACT_MIN_WORDS = 10
+ABSTRACT_TOPICS = 3
+ABSTRACT_SELECT = (
+    "id,title,publication_year,type,doi,cited_by_count,"
+    "primary_location,abstract_inverted_index,topics,authorships"
+)
+# Leading label some publishers embed inside the inverted index ("Abstract:", "Resumen.").
+ABSTRACT_PREFIX = re.compile(r"^(?:abstract|resumen)\s*[:.\-–—]?\s*", re.IGNORECASE)
+# Bare links inside abstracts would trip the chat's LINK check if repeated verbatim; the
+# work's DOI lives in its own column instead.
+ABSTRACT_URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 
 
 class Throttle:
@@ -264,9 +288,9 @@ def cic_venue_counts(mapping: list[dict[str, str]]) -> list[dict[str, Any]]:
 
 
 def fetch() -> None:
-    """Metrics, citations per year, venues and most-cited works of the reviewed authors.
+    """Metrics, citations per year, venues, most-cited works and abstracts of reviewed authors.
 
-    The five tables are published together, under data/'s lock: never some from this run
+    All six tables are published together, under data/'s lock: never some from this run
     and others from the previous one.
     """
     with snapshot_lock(DATA):
@@ -330,8 +354,113 @@ def work_row(person: str, work: dict) -> dict:
     }
 
 
+def reconstruct_abstract(inverted_index: dict[str, list[int]] | None) -> str:
+    """Rebuilds plain text from OpenAlex's inverted index, dropping labels, URLs and stubs."""
+    if not inverted_index:
+        return ""
+    pairs = [
+        (position, word)
+        for word, positions in inverted_index.items()
+        if isinstance(word, str)
+        for position in positions
+    ]
+    if not pairs:
+        return ""
+    pairs.sort(key=lambda item: item[0])
+    cleaned = ABSTRACT_URL.sub("", " ".join(word for _, word in pairs))
+    cleaned = ABSTRACT_PREFIX.sub("", " ".join(cleaned.split())).strip()
+    return cleaned if len(cleaned.split()) >= ABSTRACT_MIN_WORDS else ""
+
+
+def author_id_tail(raw: str | None) -> str:
+    """The short OpenAlex author id ('A123') from a full URL or bare id."""
+    return raw.rsplit("/", 1)[-1].strip() if isinstance(raw, str) and raw.strip() else ""
+
+
+def abstract_row(work: dict[str, Any], people_by_id: dict[str, set[str]]) -> dict[str, Any] | None:
+    """One openalex_abstracts row, or None when the work has neither abstract nor topics."""
+    title = (work.get("title") or "").strip()
+    if not title:
+        return None
+    abstract = reconstruct_abstract(work.get("abstract_inverted_index"))
+    topics = [
+        t["display_name"]
+        for t in (work.get("topics") or [])[:ABSTRACT_TOPICS]
+        if isinstance(t, dict) and t.get("display_name")
+    ]
+    topics_text = " · ".join(dict.fromkeys(topics))
+    if not abstract and not topics_text:
+        return None
+    source = ((work.get("primary_location") or {}).get("source") or {}).get("display_name")
+    matched_people = sorted(
+        {
+            person
+            for authorship in work.get("authorships") or []
+            if isinstance(authorship, dict)
+            for person in people_by_id.get(
+                author_id_tail((authorship.get("author") or {}).get("id")), ()
+            )
+        }
+    )
+    return {
+        "title": title,
+        "year": work.get("publication_year"),
+        "type": work.get("type") or "",
+        "venue": source or "",
+        "doi": work.get("doi") or "",
+        "cited_by_count": work.get("cited_by_count", 0),
+        "abstract": abstract,
+        "topics": topics_text,
+        "people": matched_people,
+    }
+
+
+def fetch_abstracts(mapping: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Every non-dissertation work of the mapped authors that has an abstract or topics.
+
+    Queries OpenAlex in chunks of MAX_FILTER_VALUES author ids with cursor pagination and
+    deduplicates works across chunks by OpenAlex work id.
+    """
+    people_by_id: dict[str, set[str]] = {}
+    for row in mapping:
+        for author_id in split_ids(row):
+            people_by_id.setdefault(author_id, set()).add(row["person"])
+    unique_ids = list(people_by_id)
+    if not unique_ids:
+        return []
+
+    seen: set[str] = set()
+    rows: list[dict[str, Any]] = []
+    for start in range(0, len(unique_ids), MAX_FILTER_VALUES):
+        chunk = unique_ids[start : start + MAX_FILTER_VALUES]
+        cursor: str | None = "*"
+        while cursor:
+            page = get(
+                "/works",
+                filter=works_filter(chunk),
+                per_page=ABSTRACT_PAGE_SIZE,
+                cursor=cursor,
+                select=ABSTRACT_SELECT,
+            )
+            results = page.get("results") or []
+            for work in results:
+                work_id = work.get("id")
+                if isinstance(work_id, str) and work_id:
+                    if work_id in seen:
+                        continue
+                    seen.add(work_id)
+                built = abstract_row(work, people_by_id)
+                if built is not None:
+                    rows.append(built)
+            next_cursor = (page.get("meta") or {}).get("next_cursor")
+            if not results or not next_cursor or next_cursor == cursor:
+                break
+            cursor = next_cursor
+    return rows
+
+
 def fetch_tables() -> dict[str, pl.DataFrame]:
-    """The five OpenAlex tables, with every query done before anything is written."""
+    """The six OpenAlex tables, with every query done before anything is written."""
     mapping = [row for row in read_mapping() if row["openalex_ids"].strip()]
     authors, years, works, venues = [], [], [], []
     for row in mapping:
@@ -348,7 +477,9 @@ def fetch_tables() -> dict[str, pl.DataFrame]:
     # If OpenAlex fails halfway (say, the day's budget runs out), nothing is written and
     # the previous files stay as they were.
     cic_venues = cic_venue_counts(mapping)
-    print(f"\n{len(authors)} OpenAlex profiles ready for {DATA}")
+    abstracts = fetch_abstracts(mapping)
+    with_text = sum(1 for row in abstracts if row["abstract"])
+    print(f"\n{len(authors)} OpenAlex profiles and {with_text:,} abstracts ready for {DATA}")
     return {
         "openalex_authors": pl.DataFrame(authors, schema=AUTHOR_SCHEMA),
         # With a schema, an empty list still gives the columns the app reads.
@@ -356,6 +487,7 @@ def fetch_tables() -> dict[str, pl.DataFrame]:
         .group_by("person", "year")
         .agg(pl.sum("works", "citations")),
         "openalex_works": pl.DataFrame(works, schema=WORK_SCHEMA),
+        "openalex_abstracts": pl.DataFrame(abstracts, schema=ABSTRACT_SCHEMA),
         "openalex_venues": pl.DataFrame(
             venues, schema={"person": pl.String, "venue": pl.String, "works": pl.Int64}
         ),

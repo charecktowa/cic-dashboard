@@ -7,12 +7,13 @@ The prompts and their JSON keys stay in Spanish: they shape what visitors read.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from cic_dashboard import text
 from cic_dashboard.search.corpus import Corpus
+from cic_dashboard.snapshot.abstracts import truncate_abstract
 
 # (instructions, message) -> the JSON object the model answered, like
 # DashScopeClient.chat_json. Passed in as a parameter: tests pass a fake one.
@@ -103,14 +104,16 @@ def neighbor_areas(
 
 SUMMARY_INSTRUCTIONS = """\
 Explicas a un estudiante por qué una persona asesora del CIC podría encajar con su idea de \
-tesis, usando solo la lista numerada de sus obras que se te da.
+tesis, usando solo la lista numerada de sus obras (y sus resúmenes cuando se incluyan).
 Responde solo un objeto JSON con esta forma:
 {"resumen": "3 a 5 oraciones en español, dirigidas al estudiante; cita las obras que apoyan \
 cada afirmación con su número entre corchetes, como [1] o [2][3]", \
 "obra": el número de la obra que más se relaciona con la idea}
 No copies los títulos completos: cítalos por su número. No inventes obras, cargos, fechas ni \
-datos que no estén en los títulos. Si la relación es parcial, dilo."""
+datos que no estén en los títulos ni en los resúmenes proporcionados. Si la relación es parcial, \
+dilo."""
 MAX_SUMMARY_CHARS = 900
+MAX_WORK_ABSTRACT_CHARS = 700
 # Every bracketed group with a digit is a citation and must be a single number: "[2, 99]"
 # or "[1-3]" would show works nobody validated. Groups are found first, then the digit,
 # without a regex that can backtrack too far. ASCII digits only: "[٢]" is not "[2]".
@@ -131,18 +134,33 @@ class Summary:
 
 
 def advisor_summary(
-    chat_json: ChatJson, idea: str, person: str, works: list[str]
+    chat_json: ChatJson,
+    idea: str,
+    person: str,
+    works: list[str],
+    work_abstracts: Sequence[str | None] | None = None,
 ) -> Summary | None:
     """A summary of why `person` fits the idea, citing `works` by number.
 
     `works` are titles as the visitor sees them ("Tesis · título (año)"), numbered from 1.
-    The summary must cite at least one work, and every citation and the chosen work must be
-    numbers on the list; otherwise, or if the answer has another shape, None. Raises
-    dashscope.ChatError if the model does not answer.
+    Optional `work_abstracts` (aligned with `works`) appends each available OpenAlex abstract
+    below its title so the model can ground methods and domain details without changing the
+    citation list. The summary must cite at least one work, and every citation and the chosen
+    work must be numbers on the list; otherwise, or if the answer has another shape, None.
+    Raises dashscope.ChatError if the model does not answer.
     """
     if not works:
         return None
-    listed = "\n".join(f"[{number}] {work}" for number, work in enumerate(works, start=1))
+    if work_abstracts is not None and len(work_abstracts) != len(works):
+        raise ValueError("work_abstracts must have the same length as works")
+    lines: list[str] = []
+    for number, work in enumerate(works, start=1):
+        lines.append(f"[{number}] {work}")
+        raw_abstract = work_abstracts[number - 1] if work_abstracts is not None else None
+        if raw_abstract and raw_abstract.strip():
+            snippet = truncate_abstract(raw_abstract, MAX_WORK_ABSTRACT_CHARS)
+            lines.append(f"    Resumen: {snippet}")
+    listed = "\n".join(lines)
     answer = chat_json(SUMMARY_INSTRUCTIONS, f"Idea: {idea}\nPersona: {person}\nObras:\n{listed}")
     summary, chosen = answer.get("resumen"), answer.get("obra")
     # bool is an int in Python: true is not a work.

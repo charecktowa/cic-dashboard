@@ -980,3 +980,106 @@ def test_search_selection_with_person_name_in_intro_falls_back(
     assert turn.outcome is Outcome.ANSWERED
     assert client.calls == ["decide", "tools", "answer", "answer"]
     assert client.list_keys == ["seleccion", "bloques"]
+
+
+def test_notes_offer_abstracts_when_shown_search_work_has_resumen_cercano() -> None:
+    run = agent.ToolRun(used={"search_works"}, payloads=[])
+    rows = {
+        1: {
+            "n": 1,
+            "nombre": "Ana López",
+            "trabajo_mas_cercano": "Artículo · Deep learning for medical images",
+            "resumen_cercano": "Resumen breve del artículo.",
+        },
+        2: {
+            "n": 2,
+            "nombre": "Luis Pérez",
+            "trabajo_mas_cercano": "Artículo · Control predictivo",
+            "resumen_cercano": "Otro resumen breve.",
+        },
+    }
+    paragraphs = [
+        checks.Paragraph("Ana López tiene el artículo «Deep learning for medical images».", (1,)),
+        # Luis's shown work is a thesis, not trabajo_mas_cercano: must not be offered.
+        checks.Paragraph("Luis Pérez tiene la tesis «Control clásico».", (2,)),
+    ]
+    found = agent.notes(run, rows=rows, paragraphs=paragraphs)
+    assert found[0] == responses.SEARCH_NOTE
+    assert len(found) == 2
+    assert "Ana López" in found[1]
+    assert "Luis Pérez" not in found[1]
+
+    # Once work_abstract already ran in the turn, no follow-up offer is repeated.
+    already_used = agent.ToolRun(used={"search_works", "work_abstract"}, payloads=[])
+    assert agent.notes(already_used, rows=rows, paragraphs=paragraphs) == (responses.SEARCH_NOTE,)
+
+
+def test_checks_allow_openalex_attribution_on_work_abstract_rows() -> None:
+    rows = {
+        1: {
+            "n": 1,
+            "titulo": "Deep Learning for Medical Imaging",
+            "fuente": "OpenAlex",
+            "anio": 2024,
+            "doi": "https://doi.org/10.1000/med",
+            "resumen": "We train U-Net on 120 CT scans achieving 94.2% Dice score.",
+            "temas_openalex": "Medical Imaging",
+        }
+    }
+    answer = {
+        "sin_resultados": False,
+        "bloques": [
+            {
+                "texto": (
+                    "Según el resumen en OpenAlex, el trabajo «Deep Learning for Medical "
+                    "Imaging» (2024) entrena U-Net con 120 tomografías y logra 94.2% en Dice."
+                ),
+                "fuentes": [1],
+            }
+        ],
+    }
+    assert checks.check(answer, rows, ["Persona 1"]) == []
+
+    # Internal tool/field names still cannot leak to visitors.
+    leaked = {
+        "sin_resultados": False,
+        "bloques": [
+            {
+                "texto": "La herramienta work_abstract devuelve temas_openalex del artículo.",
+                "fuentes": [1],
+            }
+        ],
+    }
+    problems = checks.check(leaked, rows, ["Persona 1"])
+    assert any(p.rule == "forma" and p.detail == "work_abstract" for p in problems)
+
+
+def test_missing_work_abstract_gets_specific_honest_response(
+    roster: list[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import os
+
+    data = tmp_path / "data"
+    data.mkdir()
+    source = Path(os.environ["CIC_DATA_DIR"])
+    for path in source.glob("*.parquet"):
+        (data / path.name).write_bytes(path.read_bytes())
+    pl.DataFrame(
+        schema={
+            "title": pl.String,
+            "year": pl.Int64,
+            "type": pl.String,
+            "venue": pl.String,
+            "doi": pl.String,
+            "cited_by_count": pl.Int64,
+            "abstract": pl.String,
+            "topics": pl.String,
+            "people": pl.List(pl.String),
+        }
+    ).write_parquet(data / "openalex_abstracts.parquet")
+    monkeypatch.setenv("CIC_DATA_DIR", str(data))
+
+    client = Client(decision(), [step(("work_abstract", {"title": "Tesis sin resumen"}))])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Tienes el resumen de esa tesis?")
+    assert (turn.outcome, turn.fixed) == (Outcome.NO_RESULTS, responses.NO_ABSTRACT)

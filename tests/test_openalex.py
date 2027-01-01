@@ -208,9 +208,10 @@ def test_fetch_counts_every_work_by_venue(
             ]
         },
         {"results": []},
-        # The whole CIC's venues, then their lab's.
+        # The whole CIC's venues, then their lab's, then the abstracts page.
         {"group_by": [ieee]},
         {"group_by": [ieee]},
+        {"results": [], "meta": {}},
     ]
 
     openalex.fetch()
@@ -343,11 +344,11 @@ def test_a_failed_fetch_keeps_the_previous_files(
     ]
 
 
-def test_a_failed_write_keeps_all_five_previous_files(
+def test_a_failed_write_keeps_all_six_previous_files(
     api: FakeApi, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # The five tables are read together (a profile joins authors, years and works): a
-    # failure on the third file must not leave two new ones next to three old ones.
+    # All six tables are read together: a failure on one file must not leave new ones next to
+    # old ones.
     mapping = tmp_path / "openalex_authors.csv"
     mapping.write_text(
         "person,openalex_ids,display_name,works_count,institution,status\n"
@@ -356,7 +357,7 @@ def test_a_failed_write_keeps_all_five_previous_files(
     pl.DataFrame({"person": ["Ana López"], "lab": ["IA"]}).write_parquet(
         tmp_path / "people.parquet"
     )
-    names = ["authors", "years", "works", "venues", "cic_venues"]
+    names = ["authors", "years", "works", "abstracts", "venues", "cic_venues"]
     for name in names:
         pl.DataFrame({"v": [1]}).write_parquet(tmp_path / f"openalex_{name}.parquet")
     monkeypatch.setattr(openalex, "DATA", tmp_path)
@@ -367,6 +368,7 @@ def test_a_failed_write_keeps_all_five_previous_files(
         {"results": []},
         {"group_by": []},  # the lab
         {"group_by": []},  # the whole CIC
+        {"results": [], "meta": {}},  # abstracts
     ]
     original = pl.DataFrame.write_parquet
 
@@ -395,8 +397,98 @@ def test_no_linked_profiles_still_publish_tables_the_pages_can_read(
     monkeypatch.setattr(openalex, "MAPPING", mapping)
     openalex.fetch()
     published = sorted(tmp_path.glob("openalex_*.parquet"))
-    assert len(published) == 5
+    assert len(published) == 6
     for path in published:
         frame = pl.read_parquet(path)
         assert frame.is_empty()
-        assert "person" in frame.columns or "lab" in frame.columns, path.name
+        assert {"person", "lab", "abstract"} & set(frame.columns), path.name
+
+
+def test_reconstruct_abstract_strips_prefix_urls_and_short_stubs() -> None:
+    inverted = {
+        "Abstract:": [0],
+        "This": [1],
+        "paper": [2],
+        "trains": [3],
+        "neural": [4],
+        "networks": [5],
+        "for": [6],
+        "medical": [7],
+        "images": [8],
+        "using": [9],
+        "clinical": [10],
+        "data": [11],
+        "https://example.org/code": [12],
+        "and": [13],
+        "validation.": [14],
+    }
+    text = openalex.reconstruct_abstract(inverted)
+    assert text == (
+        "This paper trains neural networks for medical images using clinical data and validation."
+    )
+    assert "https://" not in text
+    assert openalex.reconstruct_abstract({"Too": [0], "short": [1]}) == ""
+    assert openalex.reconstruct_abstract(None) == ""
+
+
+def test_fetch_abstracts_paginates_deduplicates_and_maps_people(api: FakeApi) -> None:
+    long_inv = {f"word{i}": [i] for i in range(12)}
+    work_a = {
+        "id": "https://openalex.org/W1",
+        "title": "Deep learning for seismic signals",
+        "publication_year": 2024,
+        "type": "article",
+        "doi": "https://doi.org/10.1000/w1",
+        "cited_by_count": 15,
+        "primary_location": {"source": {"display_name": "IEEE Access"}},
+        "abstract_inverted_index": long_inv,
+        "topics": [{"display_name": "Seismology"}, {"display_name": "Deep Learning"}],
+        "authorships": [
+            {"author": {"id": "https://openalex.org/A1"}},
+            {"author": {"id": "https://openalex.org/A2"}},
+        ],
+    }
+    work_b = {
+        "id": "https://openalex.org/W2",
+        "title": "Topics only paper",
+        "publication_year": 2023,
+        "type": "conference-paper",
+        "abstract_inverted_index": None,
+        "topics": [{"display_name": "Computer Vision"}],
+        "authorships": [{"author": {"id": "https://openalex.org/A2"}}],
+    }
+    api.replies = [
+        {"results": [work_a], "meta": {"next_cursor": "C2"}},
+        {"results": [work_a, work_b], "meta": {"next_cursor": None}},
+    ]
+    mapping = [
+        {"person": "Ana López", "openalex_ids": "A1"},
+        {"person": "Luis Pérez", "openalex_ids": "A2"},
+    ]
+
+    rows = openalex.fetch_abstracts(mapping)
+
+    assert len(rows) == 2
+    assert rows[0]["title"] == "Deep learning for seismic signals"
+    assert rows[0]["people"] == ["Ana López", "Luis Pérez"]
+    assert rows[0]["topics"] == "Seismology · Deep Learning"
+    assert rows[0]["abstract"].startswith("word0 word1")
+    assert rows[1]["title"] == "Topics only paper"
+    assert rows[1]["abstract"] == ""
+    assert rows[1]["people"] == ["Luis Pérez"]
+    assert len(api.requests) == 2
+    assert "cursor=C2" in api.requests[1].full_url
+
+
+def test_fetch_abstracts_chunks_more_than_max_filter_values(api: FakeApi) -> None:
+    mapping = [
+        {"person": f"Person {i}", "openalex_ids": f"A{i}"}
+        for i in range(openalex.MAX_FILTER_VALUES + 5)
+    ]
+    api.replies = [
+        {"results": [], "meta": {"next_cursor": None}},
+        {"results": [], "meta": {"next_cursor": None}},
+    ]
+
+    assert openalex.fetch_abstracts(mapping) == []
+    assert len(api.requests) == 2
