@@ -17,7 +17,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Feedback
 
 from cic_dashboard.chat import responses
-from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
+from cic_dashboard.chat.agent import ChatService, Outcome, Source, Stage, Turn
 from cic_dashboard.chat.checks import Paragraph
 from cic_dashboard.chat.limits import ChatLimit
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord
@@ -951,7 +951,7 @@ def test_a_lab_without_openalex_profiles_says_so() -> None:
 @pytest.fixture
 def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """Encuentra tu lab with a key and an index, and a fake API that records each call."""
-    from cic_dashboard.llm import dashscope
+    from cic_dashboard.llm import dashscope, prices
     from cic_pipeline import title_documents
 
     documents = title_documents.collect_title_documents(DATA)
@@ -967,17 +967,19 @@ def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     index.write_parquet(path)
     calls: list[str] = []
 
-    def embed(query: str) -> list[float]:
+    def embed(query: str) -> tuple[list[float], prices.Usage]:
         calls.append(f"embedding: {query}")
-        return unit
+        return unit, prices.Usage(dashscope.MODEL, 15)
 
-    def rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
+    def rerank(query: str, titles: tuple[str, ...]) -> tuple[list[tuple[int, float]], prices.Usage]:
         calls.append(f"rerank: {query}")
-        return [(i, 1.0 - i / 1000) for i in range(len(titles))]
+        return [(i, 1.0 - i / 1000) for i in range(len(titles))], prices.Usage(
+            dashscope.RERANK_MODEL, len(titles) * 20
+        )
 
     monkeypatch.setenv("DASHSCOPE_API_KEY", "llave-de-prueba")
-    monkeypatch.setattr(dashscope.DashScopeClient, "embed_query", staticmethod(embed))
-    monkeypatch.setattr(dashscope.DashScopeClient, "rerank_titles", staticmethod(rerank))
+    monkeypatch.setattr(dashscope.DashScopeClient, "embed_query_with_usage", staticmethod(embed))
+    monkeypatch.setattr(dashscope.DashScopeClient, "rerank_titles_with_usage", staticmethod(rerank))
     yield calls
     path.unlink()
 
@@ -1687,6 +1689,8 @@ class ChatTurns:
     )
     answers: list[Turn] = field(default_factory=list)
     tabs: list[str | None] = field(default_factory=list)
+    emit_stages: list[str] = field(default_factory=list)
+    received_on_stage: list[bool] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -1703,9 +1707,14 @@ def chat_turns(monkeypatch: pytest.MonkeyPatch) -> ChatTurns:
         *,
         number: int | None = None,
         tab: str | None = None,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         recorder.tabs.append(tab)
         recorder.calls.append((session, visitor, list(history), message, number))
+        recorder.received_on_stage.append(on_stage is not None)
+        if on_stage is not None:
+            for label in recorder.emit_stages:
+                on_stage(label)
         if recorder.answers:
             return recorder.answers.pop(0)
         return chat_answer(f"Respuesta a {message}")
@@ -1896,6 +1905,19 @@ def test_the_chat_searches_through_the_finder_limits(
         return allow_chat(self, visitor, **kwargs)
 
     monkeypatch.setattr(ChatLimiter, "allow", counted)
+    # Cache miss billed both embedding (15 tokens) and rerank tokens into telemetry; a second
+    # identical search hits @st.cache_data and records zero search tokens.
+    from cic_dashboard.llm import dashscope, prices
+
+    reported: list[Usage] = []
+    real_report = prices.report_usage
+
+    def capture_usage(usage: Usage | None) -> None:
+        if usage is not None:
+            reported.append(usage)
+        real_report(usage)
+
+    monkeypatch.setattr(prices, "report_usage", capture_usage)
     st.cache_data.clear()
     app = ask_chat(open_page("pregunta"), "¿Quién trabaja en visión por computadora?")
     assert not app.exception, app.exception
@@ -1905,6 +1927,58 @@ def test_the_chat_searches_through_the_finder_limits(
     [(counter, client)] = charged
     assert counter is search_limiter()
     assert chat_visitors == [client]
+    embed_usages = [u for u in reported if u.model == dashscope.MODEL]
+    rerank_usages = [u for u in reported if u.model == dashscope.RERANK_MODEL]
+    assert embed_usages == [Usage(dashscope.MODEL, 15)]
+    assert len(rerank_usages) == 1
+    assert rerank_usages[0].input_tokens > 0
+    first_row = Telemetry(chat_db_path()).turns_since(0)[-1]
+
+    reported.clear()
+    app = ask_chat(app, "¿Quién trabaja en visión por computadora?")
+    assert not app.exception, app.exception
+    assert reported == []
+    second_row = Telemetry(chat_db_path()).turns_since(0)[-1]
+    assert first_row["input_tokens"] - second_row["input_tokens"] == (
+        embed_usages[0].input_tokens + rerank_usages[0].input_tokens
+    )
+    assert first_row["cost_usd"] - second_row["cost_usd"] == pytest.approx(
+        prices.cost(embed_usages[0]) + prices.cost(rerank_usages[0])
+    )
+
+
+@pytest.mark.usefixtures("tables")
+def test_chat_page_updates_status_widget_with_turn_stages(
+    chat_turns: ChatTurns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import contextmanager
+
+    import streamlit as st
+
+    opened: list[tuple[str, str]] = []
+    updates: list[dict[str, Any]] = []
+
+    class FakeStatus:
+        def update(self, **kwargs: Any) -> None:
+            updates.append(kwargs)
+
+    @contextmanager
+    def fake_status(label: str, *, state: str = "running", **_kwargs: Any) -> Iterator[FakeStatus]:
+        opened.append((label, state))
+        yield FakeStatus()
+
+    monkeypatch.setattr(st, "status", fake_status)
+    chat_turns.emit_stages = [str(Stage.CHECKING), str(Stage.TOOLS), str(Stage.ANSWERING)]
+    app = ask_chat(open_page("pregunta"), "¿Quién trabaja en robots?")
+    assert not app.exception, app.exception
+    assert chat_turns.received_on_stage == [True]
+    assert opened == [(str(Stage.CHECKING), "running")]
+    assert updates == [
+        {"label": str(Stage.CHECKING)},
+        {"label": str(Stage.TOOLS)},
+        {"label": str(Stage.ANSWERING)},
+        {"label": "Listo", "state": "complete", "expanded": False},
+    ]
 
 
 @pytest.mark.usefixtures("tables")

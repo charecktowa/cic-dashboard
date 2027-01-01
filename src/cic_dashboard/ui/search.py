@@ -12,6 +12,7 @@ from contextlib import ExitStack, contextmanager
 import polars as pl
 import streamlit as st
 
+from cic_dashboard.llm import prices
 from cic_dashboard.llm.dashscope import MAX_RERANK_DOCUMENTS, DashScopeClient, DashScopeError
 from cic_dashboard.search import billing, corpus, index, ranking
 from cic_dashboard.search.billing import billed_action
@@ -68,16 +69,36 @@ def title_index(version: int) -> TitleIndex:
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_query_embedding(query: str) -> list[float]:
-    """Avoids repeating the external call when Streamlit reruns the page."""
+    """Avoids repeating the external call when Streamlit reruns the page.
+
+    Reports token usage to the active usage collector only on cache misses so cached
+    lookups are never double-billed.
+    """
     charge()
-    return DashScopeClient.from_env().embed_query(query)
+    try:
+        vector, usage = DashScopeClient.from_env().embed_query_with_usage(query)
+    except DashScopeError as error:
+        prices.report_usage(error.usage)
+        raise
+    prices.report_usage(usage)
+    return vector
 
 
 @st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
 def cached_title_rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
-    """Avoids repeating the reranking when Streamlit reruns the page."""
+    """Avoids repeating the reranking when Streamlit reruns the page.
+
+    Reports token usage to the active usage collector only on cache misses so cached
+    rerankings are never double-billed.
+    """
     charge()
-    return DashScopeClient.from_env().rerank_titles(query, titles)
+    try:
+        ranked, usage = DashScopeClient.from_env().rerank_titles_with_usage(query, titles)
+    except DashScopeError as error:
+        prices.report_usage(error.usage)
+        raise
+    prices.report_usage(usage)
+    return ranked
 
 
 # `_index` is the index SearchService already checked, passed in rather than loaded again:
