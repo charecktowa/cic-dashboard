@@ -25,7 +25,12 @@ from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
 from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
-from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.snapshot.store import (
+    last_complete_year,
+    load,
+    load_optional,
+    snapshot_year,
+)
 
 log = logging.getLogger("cic.chat")
 
@@ -190,6 +195,7 @@ def definitions() -> list[Payload]:
     text = {"type": "string", "minLength": 1, "maxLength": 120}
     # Named, or «el h-index más alto en Ciberseguridad» reads as a topic to search.
     a_lab = text | {"description": f"Un laboratorio del CIC: {'; '.join(lab_names())}."}
+    data_year = last_data_year()
     return [
         function(
             "search_works",
@@ -234,7 +240,7 @@ def definitions() -> list[Payload]:
             "laboratorio, pásalo en lab.",
             {
                 "metric": {"type": "string", "enum": METRICS},
-                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": current_year()},
+                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": data_year},
                 "lab": a_lab,
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
             },
@@ -258,7 +264,8 @@ def definitions() -> list[Payload]:
         function(
             "topic_trends",
             "Términos de los títulos del CIC: los más frecuentes, los que más crecen y los que "
-            "más bajan, en los últimos años y en el periodo anterior de la misma duración.",
+            "más bajan, en los últimos años completos y en el periodo anterior de la misma "
+            "duración.",
             {"years": {"type": "integer", "minimum": TREND_YEARS[0], "maximum": TREND_YEARS[1]}},
             [],
         ),
@@ -274,7 +281,7 @@ def definitions() -> list[Payload]:
                 "kind": {"type": "string", "enum": WORK_KINDS},
                 "person": text,
                 "lab": a_lab,
-                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": current_year()},
+                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": data_year},
                 "order": {"type": "string", "enum": WORK_ORDERS},
                 "role": {"type": "string", "enum": [LEADS]},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
@@ -409,6 +416,15 @@ def lab_names() -> list[str]:
         return load("lab_stats")["lab"].sort().to_list()
     except (OSError, pl.exceptions.PolarsError):
         return []
+
+
+def last_data_year() -> int:
+    """The snapshot's year, for the tools' descriptions; the clock's if the snapshot cannot
+    be read (the tool that is called says so)."""
+    try:
+        return snapshot_year()
+    except (OSError, pl.exceptions.PolarsError):
+        return current_year()
 
 
 def labs_by_person() -> dict[str, str | None]:
@@ -713,7 +729,7 @@ class ChatTools:
         return payload
 
     def topic_trends(self, years: int = DEFAULT_TREND_YEARS) -> Payload:
-        year = current_year()
+        year = last_complete_year()
         every = rising_terms(years, 1, year=year)
         # Few titles say nothing of a trend; the most frequent need no such floor.
         trends = every.filter(pl.col("recent") + pl.col("before") >= TREND_MIN_TITLES)

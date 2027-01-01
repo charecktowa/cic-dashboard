@@ -3,8 +3,7 @@
 import polars as pl
 
 from cic_dashboard import text
-from cic_dashboard.config import current_year
-from cic_dashboard.snapshot.store import load
+from cic_dashboard.snapshot.store import last_complete_year, load
 
 
 def idf() -> pl.DataFrame:
@@ -56,13 +55,17 @@ def match(idea: str) -> tuple[list[str], pl.DataFrame, pl.DataFrame]:
 
 
 def rising_terms(window: int, min_titles: int, *, year: int | None = None) -> pl.DataFrame:
-    """Change in the share of titles with each term between two windows ending in `year`."""
+    """Change in the share of titles with each term between two windows ending in `year`.
+
+    By default, the last complete year: a partial one would make the windows uneven.
+    """
     if year is None:
-        year = current_year()
+        year = last_complete_year()
     period = (
-        pl.when(pl.col("year") > year - window)
+        # Both ends: the catalog has titles after `year`, those of the partial one.
+        pl.when(pl.col("year").is_between(year - window + 1, year))
         .then(pl.lit("recent"))
-        .when(pl.col("year") > year - 2 * window)
+        .when(pl.col("year").is_between(year - 2 * window + 1, year - window))
         .then(pl.lit("before"))
     )
     sizes = dict(

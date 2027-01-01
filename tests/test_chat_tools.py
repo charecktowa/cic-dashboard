@@ -7,7 +7,6 @@ import pytest
 
 from cic_dashboard.chat import dictionary, tools
 from cic_dashboard.chat.tools import ChatTools
-from cic_dashboard.config import current_year
 from cic_dashboard.search.service import Fallback, Results
 from cic_dashboard.snapshot.store import load as load_table
 from tests.conftest import YEAR
@@ -273,7 +272,7 @@ def test_compare_labs_keeps_the_order_asked(chat: ChatTools) -> None:
 
 def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
     payload = run(chat, "topic_trends", years=3)
-    year = current_year()
+    year = YEAR - 1  # the last complete one
     assert (payload["periodo_reciente"], payload["periodo_anterior"]) == (
         f"{year - 2}–{year}",
         f"{year - 5}–{year - 3}",
@@ -285,6 +284,33 @@ def test_topic_trends_split_rising_and_falling_terms(chat: ChatTools) -> None:
         titles = [row[f"titulos_periodo_{key}"] for row in payload[f"mas_frecuentes_{key}"]]
         assert titles == sorted(titles, reverse=True)
         assert titles[0] >= max(row[f"titulos_periodo_{key}"] for row in payload["crecen"])
+
+
+@pytest.mark.usefixtures("after_new_year")
+def test_the_new_year_moves_no_window_past_the_catalog(chat: ChatTools) -> None:
+    payload = run(chat, "topic_trends")
+    assert (payload["periodo_reciente"], payload["periodo_anterior"]) == (
+        f"{YEAR - 4}–{YEAR - 1}",
+        f"{YEAR - 8}–{YEAR - 5}",
+    )
+    # The counts come from those same years, not only the labels.
+    used = load_table("term_year").group_by("term", "year").agg(pl.sum("titles"))
+    for key, last in (("reciente", YEAR - 1), ("anterior", YEAR - 5)):
+        period = used.filter(pl.col("year").is_between(last - 3, last))
+        for row in payload[f"mas_frecuentes_{key}"]:
+            titles = period.filter(pl.col("term") == row["termino"])["titles"].sum()
+            assert row[f"titulos_periodo_{key}"] == titles
+    for definition in tools.definitions():
+        since = definition["function"]["parameters"]["properties"].get("since_year")
+        assert since is None or since["maximum"] == YEAR
+
+
+def test_the_tools_are_defined_without_a_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreadable() -> int:
+        raise FileNotFoundError("meta.parquet")
+
+    monkeypatch.setattr(tools, "snapshot_year", unreadable)
+    assert {d["function"]["name"] for d in tools.definitions()} == tools.TOOL_NAMES
 
 
 def test_the_most_frequent_terms_need_no_minimum(

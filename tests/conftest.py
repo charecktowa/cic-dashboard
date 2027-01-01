@@ -10,6 +10,7 @@ import os
 import random
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -20,6 +21,7 @@ os.environ["CIC_DATA_DIR"] = str(FAKE_DATA)
 # The chat page's telemetry, never the repository's var/chat.sqlite.
 os.environ["CIC_CHAT_DB"] = str(FAKE_DATA / "chat.sqlite")
 
+from cic_dashboard import config  # noqa: E402
 from cic_pipeline import export  # noqa: E402
 
 YEAR = datetime.date.today().year
@@ -231,3 +233,14 @@ def write_fake_openalex(people: pl.DataFrame) -> None:
         {"lab": [None, lab], "venue": ["IEEE Access"] * 2, "works": [9, 9]},
         schema={"lab": pl.String, "venue": pl.String, "works": pl.Int64},
     ).write_parquet(FAKE_DATA / "openalex_cic_venues.parquet")
+
+
+@pytest.fixture
+def after_new_year(tables: dict[str, pl.DataFrame], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The clock a year ahead of the snapshot, as on January 1st with a December export.
+
+    Only config's clock moves: whoever calls current_year(), however it was imported, sees it.
+    """
+    new_year = datetime.date(YEAR + 1, 1, 1)
+    clock = SimpleNamespace(date=SimpleNamespace(today=lambda: new_year))
+    monkeypatch.setattr(config, "datetime", clock)

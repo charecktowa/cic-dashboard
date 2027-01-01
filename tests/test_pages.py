@@ -2262,6 +2262,56 @@ def test_tied_trend_terms_keep_their_order() -> None:
     assert rising.equals(rising.sort("change", "term"))
 
 
+@pytest.mark.usefixtures("after_new_year")
+def test_the_new_year_moves_no_window_past_the_catalog() -> None:
+    assert analytics.rising_terms(4, 1).equals(analytics.rising_terms(4, 1, year=YEAR - 1))
+
+    topics = open_page("temas")
+    assert not topics.exception, topics.exception
+    assert any(
+        f"**{YEAR - 4}–{YEAR - 1}**" in m.value and f"**{YEAR - 8}–{YEAR - 5}**" in m.value
+        for m in topics.markdown
+    )
+
+    production = open_page("produccion")
+    assert not production.exception, production.exception
+    years = production.slider[0]
+    assert (years.max, years.value[1]) == (YEAR, YEAR)
+    race = next(spec for spec in chart_specs(production) if spec.get("frames"))
+    assert race["frames"][-1]["name"] == str(YEAR)
+
+    # Inicio leaves out the year the catalog was read in: its data is partial.
+    home = open_page("inicio")
+    assert not home.exception, home.exception
+    card = next(m for m in home.metric if m.label == "Artículos y congresos")
+    assert f"–{YEAR - 1})" in card.help
+    assert f"No se incluye {YEAR} " in card.help
+    # "The last 5 years" are five, the snapshot's included.
+    recent = store.load("language").filter(
+        pl.col("year").is_between(YEAR - 4, YEAR) & pl.col("source").is_in(["Artículo", "Congreso"])
+    )
+    share = format_.ratio(recent["english"].sum(), recent["titles"].sum())
+    assert any(f"El **{share:.0%}** de los artículos" in m.value for m in home.markdown)
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_snapshot_read_in_january_compares_complete_years(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    december = analytics.rising_terms(4, 1)
+    monkeypatch.setattr(store, "snapshot_date", lambda: datetime.date(YEAR + 1, 1, 2))
+    # The new export's own year, almost empty, stays out; the one that just ended comes in.
+    january = analytics.rising_terms(4, 1)
+    assert january.equals(analytics.rising_terms(4, 1, year=YEAR))
+    assert not january.equals(december)
+
+
+@pytest.mark.usefixtures("after_new_year")
+def test_the_year_of_the_snapshot_stays_partial_after_the_new_year() -> None:
+    assert "son parciales" in (charts.sparkline_help(pl.DataFrame({"year": [YEAR]})) or "")
+    assert "son parciales" not in (charts.sparkline_help(pl.DataFrame({"year": [YEAR - 1]})) or "")
+
+
 def test_acquire_slot_times_out_instead_of_hanging() -> None:
     import threading
 
