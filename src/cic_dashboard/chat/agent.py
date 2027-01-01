@@ -15,9 +15,10 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
-from cic_dashboard.chat import checks, dictionary, policy, responses, tools
+from cic_dashboard.chat import checks, dictionary, policy, render, responses, tools
 from cic_dashboard.chat.limits import STORE_ERRORS, ChatLimit, ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord, logged_arguments
+from cic_dashboard.llm import prices
 from cic_dashboard.llm.dashscope import (
     DashScopeError,
     Decision,
@@ -124,6 +125,14 @@ class Outcome(StrEnum):
     LIMITED = "limited"
     UNAVAILABLE = "unavailable"
     UNRELIABLE = "unreliable"
+
+
+class Stage(StrEnum):
+    """Human-readable Spanish progress labels emitted during a chat turn."""
+
+    CHECKING = "Revisando la pregunta…"
+    TOOLS = "Buscando en el catálogo del CIC…"
+    ANSWERING = "Redactando la respuesta…"
 
 
 @dataclass(frozen=True)
@@ -241,6 +250,7 @@ class ChatService:
         *,
         number: int | None = None,
         tab: str | None = None,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         """Answers `message` after `history` (alternating user/assistant turns).
 
@@ -248,6 +258,7 @@ class ChatService:
         per-conversation limit; by default, one more than the questions in `history`. The
         page passes it because its history leaves out the exchanges that ended in a fixed
         text, and those still count. `tab` is the visitor's browser tab, for its own limit.
+        `on_stage`, if provided, receives a Spanish progress label before each stage.
         """
         if number is None:
             number = sum(1 for t in history if t["role"] == "user") + 1
@@ -255,7 +266,9 @@ class ChatService:
         start = self.clock()
         spend = Spend()
         try:
-            result = self.limited_turn(record, spend, visitor, history, message, tab)
+            result = self.limited_turn(
+                record, spend, visitor, history, message, tab, on_stage=on_stage
+            )
         except Exception as error:
             # A bug must not show a trace to a visitor, nor lose what the turn spent.
             log.exception("chat turn failed")
@@ -286,6 +299,8 @@ class ChatService:
         history: Sequence[Mapping[str, str]],
         message: str,
         tab: str | None,
+        *,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         limit = self.limiter.allow(visitor, message=message, earlier_turns=record.turn - 1, tab=tab)
         if limit is not None:
@@ -298,7 +313,7 @@ class ChatService:
             # Checked with the slot held: the turns this one waited for may have spent the rest.
             if not self.budget.allows():
                 return limited(ChatLimit.BUDGET)
-            return self.gated_turn(record, spend, history, message)
+            return self.gated_turn(record, spend, history, message, on_stage=on_stage)
 
     def gated_turn(
         self,
@@ -306,8 +321,11 @@ class ChatService:
         spend: Spend,
         history: Sequence[Mapping[str, str]],
         message: str,
+        *,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         start = self.clock()
+        notify(on_stage, Stage.CHECKING)
         try:
             verdict = policy.gate(self.client, history, message)
         except DashScopeError as error:
@@ -333,11 +351,15 @@ class ChatService:
             return Turn(Outcome.REPLIED, fixed=fixed, reason="data_dates")
         try:
             if not verdict.by_sex:
-                return self.answered_turn(record, spend, history, message, verdict)
+                return self.answered_turn(
+                    record, spend, history, message, verdict, on_stage=on_stage
+                )
             # "¿Qué profesoras trabajan en IA?": the models see "¿Qué personas…?", and the
             # visitor reads first why the answer is not filtered, also over "No encontré…",
             # which could read as "no women". A failed answer needs no reason.
-            turn = self.answered_turn(record, spend, history, policy.neutral(message), verdict)
+            turn = self.answered_turn(
+                record, spend, history, policy.neutral(message), verdict, on_stage=on_stage
+            )
             if turn.outcome is Outcome.UNRELIABLE:
                 return turn
             return replace(turn, preface=responses.BY_SEX)
@@ -354,6 +376,8 @@ class ChatService:
         history: Sequence[Mapping[str, str]],
         message: str,
         verdict: policy.Verdict,
+        *,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         conversation = [*recent(history), {"role": "user", "content": message}]
         start = self.clock()
@@ -372,7 +396,8 @@ class ChatService:
         if not calls:
             record.tools_ms = self.ms_since(start)
             return self.reply(record, step.text)
-        run = self.run_tools(calls)
+        notify(on_stage, Stage.TOOLS)
+        run = self.run_tools(spend, calls)
         if run.failures:
             # Bad arguments go back to the tool model once, with what was wrong. Only the
             # failed calls are redone: at most MAX_TOOL_CALLS calls return data in a turn.
@@ -383,7 +408,7 @@ class ChatService:
             )
             again = retry.calls[: len(run.failures)]
             if again:
-                retried = self.run_tools(again, run)
+                retried = self.run_tools(spend, again, run)
                 retried.failures += unresolved(run.failures, retried.succeeded)
                 run = retried
         record.tools = run.calls
@@ -396,8 +421,28 @@ class ChatService:
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
             return Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS)
+        return self._answer_from_rows(record, spend, conversation, rows, run, on_stage=on_stage)
+
+    def _answer_from_rows(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        conversation: Sequence[Mapping[str, str]],
+        rows: Mapping[int, Mapping[str, Any]],
+        run: ToolRun,
+        *,
+        on_stage: Callable[[str], None] | None = None,
+    ) -> Turn:
+        """Builds a checked answer from tool rows via candidate render, select-render, or prose."""
+        candidates = None if run.failures else render.render_candidates(run.payloads)
+        if candidates is not None:
+            return self.checked(record, candidates, rows, run)
         answer_messages = [*conversation, results_message(run)]
-        answer = self.generate_answer(record, spend, answer_messages, rows)
+        notify(on_stage, Stage.ANSWERING)
+        if render.is_semantic_search(run.used, run.payloads):
+            answer = self.generate_search_answer(record, spend, answer_messages, rows)
+        else:
+            answer = self.generate_answer(record, spend, answer_messages, rows)
         return self.checked(record, answer, rows, run)
 
     def draft_answer(self, spend: Spend, messages: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -413,6 +458,32 @@ class ChatService:
         # of blocks, with nothing else wrong. No blocks means nothing fits.
         return {"sin_resultados": not answer.get("bloques"), **answer}
 
+    def draft_search_selection(
+        self, spend: Spend, messages: Sequence[Mapping[str, Any]]
+    ) -> dict[str, Any]:
+        """Calls the answer model for a compact semantic-search selection and records its spend."""
+        selection, usage = self.client.chat_structured(
+            ANSWER_MODEL,
+            render.SEARCH_SELECT_INSTRUCTIONS,
+            messages,
+            list_key="seleccion",
+        )
+        spend.add(usage)
+        return selection
+
+    def _draft_and_repair(
+        self,
+        spend: Spend,
+        messages: Sequence[Mapping[str, Any]],
+        rows: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Drafts a full prose answer and retries once if deterministic checks find a problem."""
+        answer = self.draft_answer(spend, messages)
+        problems = checks.check(answer, rows, self.roster())
+        if problems:
+            answer = self.draft_answer(spend, [*messages, repair_message(answer, problems)])
+        return answer
+
     def generate_answer(
         self,
         record: TurnRecord,
@@ -423,10 +494,42 @@ class ChatService:
         """Drafts an answer and retries once if deterministic checks find a fixable problem."""
         start = self.clock()
         try:
-            answer = self.draft_answer(spend, messages)
-            problems = checks.check(answer, rows, self.roster())
-            if problems:
-                answer = self.draft_answer(spend, [*messages, repair_message(answer, problems)])
+            return self._draft_and_repair(spend, messages, rows)
+        finally:
+            record.answer_ms = self.ms_since(start)
+
+    def generate_search_answer(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        messages: Sequence[Mapping[str, Any]],
+        rows: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Selects relevant semantic search works via compact JSON and renders them verbatim.
+
+        Falls back once to the standard prose answer flow if the selection JSON is invalid or
+        its rendered blocks fail deterministic checks.
+        """
+        start = self.clock()
+        try:
+            try:
+                selection = self.draft_search_selection(spend, messages)
+            except DashScopeError as error:
+                if error.usage is None:
+                    raise
+                spend.add(error.usage)
+                log.warning("search selection unreadable (%s); falling back to full answer", error)
+                return self._draft_and_repair(spend, messages, rows)
+            try:
+                answer = render.render_search_selection(selection, rows)
+                intro = render.parse_intro(selection.get("intro", ""))
+            except render.SelectionError as error:
+                log.warning("search selection invalid (%s); falling back to full answer", error)
+                return self._draft_and_repair(spend, messages, rows)
+            roster = self.roster()
+            if (intro and checks.check_reply(intro, roster)) or checks.check(answer, rows, roster):
+                log.warning("rendered search selection failed checks; falling back to full answer")
+                return self._draft_and_repair(spend, messages, rows)
             return answer
         finally:
             record.answer_ms = self.ms_since(start)
@@ -448,9 +551,19 @@ class ChatService:
         spend.add(step.usage)
         return step
 
-    def run_tools(self, calls: Sequence[ToolCall], earlier: ToolRun | None = None) -> ToolRun:
+    def run_tools(
+        self,
+        spend: Spend,
+        calls: Sequence[ToolCall],
+        earlier: ToolRun | None = None,
+    ) -> ToolRun:
         """Runs the calls, numbering rows after `earlier`'s; a failed call's error is kept
-        for the retry and its payload dropped."""
+        for the retry and its payload dropped.
+
+        Collects any paid backend usage reported during tool execution (such as query
+        embeddings and title reranking on cache misses) and adds it to `spend`, even if a
+        later step fails.
+        """
         run = (
             ToolRun()
             if earlier is None
@@ -463,17 +576,22 @@ class ChatService:
         )
         catalog = {*self.roster(), *tools.METRICS}
         keys = tools.argument_names()
-        for call in calls:
-            output = self.tools.run(call.name, call.arguments, first_row=run.next_row)
-            arguments = logged_arguments(call.arguments, catalog, keys.get(call.name, ()))
-            run.calls.append({"name": call.name, "arguments": arguments})
-            if "error" in output.payload:
-                run.failures.append((call.name, str(output.payload["error"])))
-                continue
-            run.succeeded.append(call.name)
-            run.payloads.append(output.payload)
-            run.used.add(call.name)
-            run.next_row = output.next_row
+        with prices.collect_usage() as search_usages:
+            try:
+                for call in calls:
+                    output = self.tools.run(call.name, call.arguments, first_row=run.next_row)
+                    arguments = logged_arguments(call.arguments, catalog, keys.get(call.name, ()))
+                    run.calls.append({"name": call.name, "arguments": arguments})
+                    if "error" in output.payload:
+                        run.failures.append((call.name, str(output.payload["error"])))
+                        continue
+                    run.succeeded.append(call.name)
+                    run.payloads.append(output.payload)
+                    run.used.add(call.name)
+                    run.next_row = output.next_row
+            finally:
+                for usage in search_usages:
+                    spend.add(usage)
         return run
 
     def reply(self, record: TurnRecord, text: str) -> Turn:
@@ -513,6 +631,16 @@ class ChatService:
 
     def ms_since(self, start: float) -> int:
         return round((self.clock() - start) * 1000)
+
+
+def notify(on_stage: Callable[[str], None] | None, stage: Stage) -> None:
+    """Emits the current turn stage label to `on_stage`, isolating any UI observer errors."""
+    if on_stage is None:
+        return
+    try:
+        on_stage(str(stage))
+    except Exception:
+        log.debug("chat stage callback failed", exc_info=True)
 
 
 def limited(limit: ChatLimit) -> Turn:

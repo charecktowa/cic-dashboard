@@ -800,3 +800,87 @@ def test_json_nested_too_deep_is_a_rejected_answer_with_its_cost(api: FakePost) 
     )
     with pytest.raises(dashscope.ChatError, match="invalid arguments"):
         CLIENT.chat_tools("qwen3.7-flash", "Usa las herramientas.", MESSAGES, TOOLS)
+
+
+def test_embed_and_rerank_with_usage_report_total_tokens(api: FakePost) -> None:
+    api.reply = embeddings([vector()])
+    vec, embed_usage = CLIENT.embed_query_with_usage("redes neuronales")
+    assert vec == vector()
+    assert embed_usage == prices.Usage(dashscope.MODEL, 7)
+
+    api.reply = {**reranked([(1, 0.9), (0, 0.4)]), "usage": {"total_tokens": 315}}
+    ranked, rerank_usage = CLIENT.rerank_titles_with_usage("redes", ["título A", "título B"])
+    assert ranked == [(1, 0.9), (0, 0.4)]
+    assert rerank_usage == prices.Usage(dashscope.RERANK_MODEL, 315)
+
+
+def test_embed_and_rerank_with_usage_return_zero_tokens_for_empty_input(api: FakePost) -> None:
+    assert CLIENT.embed_texts_with_usage([]) == ([], prices.Usage(dashscope.MODEL, 0))
+    assert CLIENT.rerank_titles_with_usage("redes", []) == (
+        [],
+        prices.Usage(dashscope.RERANK_MODEL, 0),
+    )
+    assert api.calls == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {},
+        {"usage": None},
+        {"usage": {}},
+        {"usage": "not a mapping"},
+        {"usage": {"total_tokens": -3}},
+        {"usage": {"total_tokens": True}},
+        {"usage": {"total_tokens": 12.5}},
+    ],
+)
+def test_parse_total_usage_uses_fallback_and_warns(
+    reply: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING", logger="cic.dashscope"):
+        usage = dashscope.parse_total_usage(dashscope.MODEL, reply, fallback_tokens=42)
+    assert usage == prices.Usage(dashscope.MODEL, 42)
+    assert any("missing or invalid usage.total_tokens" in m for m in caplog.messages)
+
+
+def test_embed_and_rerank_estimate_tokens_when_reply_omits_usage(api: FakePost) -> None:
+    api.reply = {"output": {"embeddings": [{"text_index": 0, "embedding": vector()}]}}
+    _, embed_usage = CLIENT.embed_query_with_usage("redes neuronales")
+    expected_embed = dashscope.estimate_tokens(
+        ["redes neuronales"], extra_chars=len(dashscope.QUERY_INSTRUCTION)
+    )
+    assert embed_usage == prices.Usage(dashscope.MODEL, expected_embed)
+    assert embed_usage.input_tokens > 0
+
+    api.reply = reranked([(1, 0.9), (0, 0.4)])
+    _, rerank_usage = CLIENT.rerank_titles_with_usage("redes", ["título A", "título B"])
+    expected_rerank = dashscope.estimate_tokens(
+        ["título A", "título B"], extra_chars=2 * (len("redes") + len(dashscope.RERANK_INSTRUCTION))
+    )
+    assert rerank_usage == prices.Usage(dashscope.RERANK_MODEL, expected_rerank)
+    assert rerank_usage.input_tokens > 0
+
+
+def test_rejected_embedding_or_rerank_attaches_billed_usage(api: FakePost) -> None:
+    api.reply = {"output": {"embeddings": []}, "usage": {"total_tokens": 11}}
+    with pytest.raises(dashscope.EmbeddingError) as embed_err:
+        CLIENT.embed_query_with_usage("redes")
+    assert embed_err.value.usage == prices.Usage(dashscope.MODEL, 11)
+
+    api.reply = {"output": {"results": []}, "usage": {"total_tokens": 220}}
+    with pytest.raises(dashscope.RerankError) as rerank_err:
+        CLIENT.rerank_titles_with_usage("redes", ["título A"])
+    assert rerank_err.value.usage == prices.Usage(dashscope.RERANK_MODEL, 220)
+
+
+def test_embed_and_rerank_require_a_priced_model_before_calling(
+    api: FakePost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dashscope, "MODEL", "unpriced-embed")
+    monkeypatch.setattr(dashscope, "RERANK_MODEL", "unpriced-rerank")
+    with pytest.raises(prices.UnknownModelError):
+        CLIENT.embed_query_with_usage("redes")
+    with pytest.raises(prices.UnknownModelError):
+        CLIENT.rerank_titles_with_usage("redes", ["título A"])
+    assert api.calls == []

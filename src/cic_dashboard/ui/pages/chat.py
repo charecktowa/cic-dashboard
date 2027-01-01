@@ -15,7 +15,7 @@ from urllib.parse import quote
 import streamlit as st
 
 from cic_dashboard.chat import policy, responses
-from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
+from cic_dashboard.chat.agent import ChatService, Outcome, Source, Stage, Turn
 from cic_dashboard.chat.checks import Paragraph, cited_in
 from cic_dashboard.chat.limits import (
     MAX_MESSAGE_CHARS,
@@ -164,6 +164,7 @@ def asked(exchange: Exchange) -> str:
 
 
 def ask(question: str) -> None:
+    """Runs one chat turn with live stage progress and appends the exchange to session state."""
     chat = conversation()
     exchanges: list[Exchange] = chat["exchanges"]
     number = len(exchanges) + 1
@@ -172,10 +173,17 @@ def ask(question: str) -> None:
     except MissingKeyError:
         turn = Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
     else:
-        with st.spinner("Buscando en el catálogo del CIC…"):
+        with st.status(str(Stage.CHECKING), state="running") as status:
             turn = chat_service.turn(
-                chat["id"], visitor(), history(exchanges), question, number=number, tab=tab()
+                chat["id"],
+                visitor(),
+                history(exchanges),
+                question,
+                number=number,
+                tab=tab(),
+                on_stage=lambda label: status.update(label=label),
             )
+            status.update(label="Listo", state="complete", expanded=False)
     exchanges.append(Exchange(number, question, turn))
 
 

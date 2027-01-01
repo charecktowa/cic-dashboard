@@ -11,15 +11,16 @@ import polars as pl
 import pytest
 
 from cic_dashboard.chat import agent, checks, responses, tools
-from cic_dashboard.chat.agent import ChatService, Outcome
+from cic_dashboard.chat.agent import ChatService, Outcome, Stage
 from cic_dashboard.chat.limits import ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.policy import Block
 from cic_dashboard.chat.telemetry import Telemetry
 from cic_dashboard.chat.tools import ChatTools
+from cic_dashboard.llm import dashscope, prices
 from cic_dashboard.llm.dashscope import ChatError, Decision, DecisionError, ToolCall, ToolStep
-from cic_dashboard.llm.prices import Usage
+from cic_dashboard.llm.prices import Usage, cost
 from tests.test_chat_policy import decision
-from tests.test_chat_tools import semantic_results
+from tests.test_chat_tools import semantic_results, term_results
 
 IDEA = "quiero hacer mi tesis sobre detección de fraude en pagos"
 
@@ -48,6 +49,7 @@ class Client:
         self.answers = list(answers) if answers is not None else None
         self.calls: list[str] = []
         self.tool_choices: list[str] = []
+        self.list_keys: list[str | None] = []
         self.answer_messages: Sequence[Mapping[str, Any]] = []
         self.tool_messages: Sequence[Mapping[str, Any]] = []
 
@@ -80,7 +82,8 @@ class Client:
         list_key: str | None = None,
     ) -> tuple[dict[str, Any], Usage]:
         self.calls.append("answer")
-        assert list_key == "bloques"
+        assert list_key in {"bloques", "seleccion"}
+        self.list_keys.append(list_key)
         self.answer_messages = messages
         reply = self.answers.pop(0) if self.answers else self.answer
         if isinstance(reply, Exception):
@@ -251,7 +254,7 @@ def test_a_catalog_question_makes_the_tool_model_call(roster: list[str], tmp_pat
     client = Client(
         decision(needs_catalog=0.9),
         [step(("search_works", {"query": "deep learning adenoides"}))],
-        {"bloques": [], "sin_resultados": True},
+        {"sin_resultados": True, "intro": "", "seleccion": []},
     )
     chat, _ = service(client, roster, tmp_path)
     chat.turn("s1", "v1", [], "quisiera dos personas de diferentes laboratorios")
@@ -273,7 +276,7 @@ def test_the_catalog_is_searched_when_the_tool_model_only_writes(
     client = Client(
         decision(needs_catalog=0.9),
         [step(text="Puedo ayudarte con eso.")],
-        {"bloques": [], "sin_resultados": True},
+        {"sin_resultados": True, "intro": "", "seleccion": []},
     )
     chat, _ = service(client, roster, tmp_path)
     turn = chat.turn("s1", "v1", [], IDEA)
@@ -626,3 +629,354 @@ def test_a_failed_tool_retry_keeps_required_tool_choice(roster: list[str], tmp_p
     turn = chat.turn("s1", "v1", [], "¿Quién publica más?")
     assert turn.outcome is Outcome.ANSWERED
     assert client.tool_choices == ["required", "required"]
+
+
+def test_search_tool_usage_is_counted_in_turn_record_and_budget(
+    roster: list[str], tmp_path: Path
+) -> None:
+    embed_usage = Usage(dashscope.MODEL, 25)
+    rerank_usage = Usage(dashscope.RERANK_MODEL, 4_000)
+
+    def billed_search(query: str) -> Any:
+        prices.report_usage(embed_usage)
+        prices.report_usage(rerank_usage)
+        return semantic_results(query)
+
+    gate = decision()
+    tool_step = step(("search_works", {"query": "robots"}))
+    client = Client(gate, [tool_step], {"sin_resultados": True, "intro": "", "seleccion": []})
+    store = Store()
+    chat = ChatService(
+        client,
+        ChatTools(billed_search),
+        roster=lambda: roster,
+        limiter=ChatLimiter(),
+        budget=MonthlyBudget(store, month=lambda: "2026-12"),
+        telemetry=Telemetry(tmp_path / "chat.sqlite"),
+        slots=Slots(wait=0.01),
+    )
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.NO_RESULTS
+    (row,) = recorded(tmp_path)
+    answer_usage = Usage(agent.ANSWER_MODEL, 1500, 120, cached_tokens=900)
+    expected_usages = [gate.usage, tool_step.usage, embed_usage, rerank_usage, answer_usage]
+    assert row["input_tokens"] == sum(u.input_tokens for u in expected_usages)
+    assert row["cost_usd"] == pytest.approx(sum(cost(u) for u in expected_usages))
+    assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_search_spend_is_kept_even_when_a_tool_raises_mid_run(
+    roster: list[str], tmp_path: Path
+) -> None:
+    embed_usage = Usage(dashscope.MODEL, 40)
+
+    def failing_search(_query: str) -> Any:
+        prices.report_usage(embed_usage)
+        raise RuntimeError("rerank crashed after embedding")
+
+    gate = decision()
+    tool_step = step(("search_works", {"query": "robots"}))
+    client = Client(gate, [tool_step])
+    store = Store()
+    chat = ChatService(
+        client,
+        ChatTools(failing_search),
+        roster=lambda: roster,
+        limiter=ChatLimiter(),
+        budget=MonthlyBudget(store, month=lambda: "2026-12"),
+        telemetry=Telemetry(tmp_path / "chat.sqlite"),
+        slots=Slots(wait=0.01),
+    )
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.UNRELIABLE
+    (row,) = recorded(tmp_path)
+    expected_usages = [gate.usage, tool_step.usage, embed_usage]
+    assert row["input_tokens"] == sum(u.input_tokens for u in expected_usages)
+    assert row["cost_usd"] == pytest.approx(sum(cost(u) for u in expected_usages))
+    assert store.usd == pytest.approx(row["cost_usd"])
+
+
+def test_turn_emits_stage_updates_in_order(roster: list[str], tmp_path: Path) -> None:
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    chat, _ = service(client, roster, tmp_path)
+    client.answer = ranking_answer(chat)
+    stages: list[str] = []
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más?", on_stage=stages.append)
+    assert turn.outcome is Outcome.ANSWERED
+    assert stages == [Stage.CHECKING, Stage.TOOLS, Stage.ANSWERING]
+
+    # A blocked turn only runs the gate stage.
+    blocked_stages: list[str] = []
+    blocked_chat, _ = service(Client(decision(personal_traits=0.9), []), roster, tmp_path)
+    blocked_chat.turn("s2", "v1", [], "¿Cuántas hay?", on_stage=blocked_stages.append)
+    assert blocked_stages == [Stage.CHECKING]
+
+    # A turn stopped by a limit emits no stages.
+    limited_stages: list[str] = []
+    limited_chat, _ = service(Client(decision(), []), roster, tmp_path, per_visitor_per_hour=0)
+    limited_chat.turn("s3", "v1", [], "hola", on_stage=limited_stages.append)
+    assert limited_stages == []
+
+    # A direct reply without tool calls never emits the catalog-search stage.
+    direct_stages: list[str] = []
+    direct_chat, _ = service(
+        Client(decision(needs_catalog=0.1), [step(text="Hola, ¿en qué tema te ayudo?")]),
+        roster,
+        tmp_path,
+    )
+    direct = direct_chat.turn("s4", "v1", [], "hola", on_stage=direct_stages.append)
+    assert direct.outcome is Outcome.REPLIED
+    assert direct_stages == [Stage.CHECKING]
+
+    # A failing on_stage observer never breaks a valid turn.
+    broken_client = Client(decision(), [step(("rank_people", {"metric": "publicaciones"}))])
+    broken_chat, _ = service(broken_client, roster, tmp_path)
+    broken_client.answer = ranking_answer(broken_chat)
+
+    def broken_stage(_label: str) -> None:
+        raise RuntimeError("ui widget disconnected")
+
+    resilient = broken_chat.turn("s5", "v1", [], "¿Quién publica más?", on_stage=broken_stage)
+    assert resilient.outcome is Outcome.ANSWERED
+
+
+def test_candidates_disambiguation_skips_the_answer_model(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(decision(), [step(("person_profile", {"name": "Persona"}))])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Qué ha publicado Persona?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools"]
+    assert len(turn.paragraphs) == 1
+    assert "Hay varias personas que coinciden con ese nombre:" in turn.paragraphs[0].text
+    assert "¿A cuál te refieres?" in turn.paragraphs[0].text
+    assert len(turn.sources) == tools.names.MAX_CANDIDATES
+    for src in turn.sources:
+        assert f"{src.label} [{src.n}]" in turn.paragraphs[0].text
+    (row,) = recorded(tmp_path)
+    assert row["answer_ms"] == 0
+    assert row["output_tokens"] == 30
+
+
+def test_lab_candidates_disambiguation_skips_the_answer_model(
+    roster: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ambiguous = tools.names.Match(
+        found=None,
+        candidates=("Ciberseguridad", "Ciencias de la Información Cuántica"),
+    )
+    monkeypatch.setattr(tools.names, "lab", lambda query: ambiguous)
+    client = Client(decision(), [step(("rank_people", {"metric": "publicaciones", "lab": "ci"}))])
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién publica más en ci?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools"]
+    assert turn.notes == ()
+    assert "Hay varios laboratorios que coinciden con ese nombre:" in turn.paragraphs[0].text
+    assert "Ciberseguridad [1]" in turn.paragraphs[0].text
+    assert "Ciencias de la Información Cuántica [2]" in turn.paragraphs[0].text
+    assert [s.label for s in turn.sources] == [
+        "Ciberseguridad",
+        "Ciencias de la Información Cuántica",
+    ]
+    assert recorded(tmp_path)[0]["answer_ms"] == 0
+
+
+def test_semantic_search_selects_and_renders_verbatim_works(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        {
+            "sin_resultados": False,
+            "intro": "",
+            "seleccion": [{"n": 1, "trabajos": [0, 1]}, {"n": 2, "trabajos": [0]}],
+        },
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer"]
+    assert client.list_keys == ["seleccion"]
+    assert turn.notes == (responses.SEARCH_NOTE,)
+    assert [s.n for s in turn.sources] == [1, 2]
+    assert (
+        "tiene la tesis de maestría «Robots móviles» y "
+        "el trabajo de congreso «Navegación autónoma»." in turn.paragraphs[0].text
+    )
+    assert "tiene el artículo «Control difuso»." in turn.paragraphs[1].text
+
+
+def test_invalid_search_selection_falls_back_to_full_answer(
+    roster: list[str], tmp_path: Path
+) -> None:
+    fallback = {
+        "bloques": [
+            {
+                "texto": "Persona 1 tiene la tesis de maestría «Robots móviles».",
+                "fuentes": [1],
+            }
+        ],
+        "sin_resultados": False,
+    }
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        answers=[
+            {"sin_resultados": False, "intro": "", "seleccion": [{"n": 99, "trabajos": [0]}]},
+            fallback,
+        ],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer", "answer"]
+    assert client.list_keys == ["seleccion", "bloques"]
+
+
+def test_search_selection_with_invalid_intro_falls_back_to_full_answer(
+    roster: list[str], tmp_path: Path
+) -> None:
+    fallback = {
+        "bloques": [
+            {
+                "texto": "Persona 1 tiene la tesis de maestría «Robots móviles».",
+                "fuentes": [1],
+            }
+        ],
+        "sin_resultados": False,
+    }
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        answers=[
+            {
+                "sin_resultados": False,
+                "intro": "Hay 9999 trabajos sobre este tema.",
+                "seleccion": [{"n": 1, "trabajos": [0]}],
+            },
+            fallback,
+        ],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer", "answer"]
+    assert client.list_keys == ["seleccion", "bloques"]
+
+
+def test_term_fallback_search_uses_full_answer_path(roster: list[str], tmp_path: Path) -> None:
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        {
+            "bloques": [{"texto": "Persona 3 coincide con el término robots.", "fuentes": [1]}],
+            "sin_resultados": False,
+        },
+    )
+    chat, _ = service(client, roster, tmp_path)
+    chat.tools = ChatTools(term_results)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer"]
+    assert client.list_keys == ["bloques"]
+
+
+def test_candidates_shortcut_is_skipped_when_another_tool_failed(
+    roster: list[str], tmp_path: Path
+) -> None:
+    first = step(
+        ("person_profile", {"name": "Persona"}),
+        ("rank_people", {"metric": "no_existe"}),
+    )
+    retry = step(("rank_people", {"metric": "tampoco_existe"}))
+    prose = {
+        "bloques": [{"texto": "Hay varias personas que coinciden [1].", "fuentes": [1]}],
+        "sin_resultados": False,
+    }
+    client = Client(decision(), [first, retry], prose)
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "Perfil de Persona y ranking raro")
+    assert turn.outcome is Outcome.ANSWERED
+    assert "answer" in client.calls
+    assert client.list_keys == ["bloques"]
+
+
+def test_billed_selection_parse_error_falls_back_to_full_answer(
+    roster: list[str], tmp_path: Path
+) -> None:
+    fallback = {
+        "bloques": [
+            {
+                "texto": "Persona 1 tiene la tesis de maestría «Robots móviles».",
+                "fuentes": [1],
+            }
+        ],
+        "sin_resultados": False,
+    }
+    bad_json = ChatError("malformed selection JSON")
+    bad_json.usage = Usage(agent.ANSWER_MODEL, 900, 35)
+    gate = decision()
+    tool_step = step(("search_works", {"query": "robots"}))
+    client = Client(gate, [tool_step], answers=[bad_json, fallback])
+    chat, store = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer", "answer"]
+    assert client.list_keys == ["seleccion", "bloques"]
+    (row,) = recorded(tmp_path)
+    fallback_usage = Usage(agent.ANSWER_MODEL, 1500, 120, cached_tokens=900)
+    expected_usages = [gate.usage, tool_step.usage, bad_json.usage, fallback_usage]
+    assert row["input_tokens"] == 2900
+    assert row["output_tokens"] == 185
+    assert store.usd == pytest.approx(sum(cost(u) for u in expected_usages))
+
+
+def test_unbilled_selection_error_does_not_fall_back(roster: list[str], tmp_path: Path) -> None:
+    outage = ChatError("provider timeout")
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        answers=[outage],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.UNRELIABLE
+    assert client.calls == ["decide", "tools", "answer"]
+    assert client.list_keys == ["seleccion"]
+
+
+def test_search_selection_with_person_name_in_intro_falls_back(
+    roster: list[str], tmp_path: Path
+) -> None:
+    test_roster = [*roster, "Elena Gómez"]
+    intro = "Solo muestro lo más cercano sobre Elena Gómez."
+    assert [p.rule for p in checks.check_reply(intro, test_roster)] == ["nombres"]
+    fallback = {
+        "bloques": [
+            {
+                "texto": "Persona 1 tiene la tesis de maestría «Robots móviles».",
+                "fuentes": [1],
+            }
+        ],
+        "sin_resultados": False,
+    }
+    client = Client(
+        decision(),
+        [step(("search_works", {"query": "robots"}))],
+        answers=[
+            {
+                "sin_resultados": False,
+                "intro": intro,
+                "seleccion": [{"n": 1, "trabajos": [0]}],
+            },
+            fallback,
+        ],
+    )
+    chat, _ = service(client, test_roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quién trabaja en robots?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools", "answer", "answer"]
+    assert client.list_keys == ["seleccion", "bloques"]
