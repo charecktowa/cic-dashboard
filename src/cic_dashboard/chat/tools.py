@@ -154,7 +154,6 @@ PERSON_OR_LAB_ERROR = "Usa person o lab, no los dos."
 SCOPE_ALL_CIC = "todo el CIC"
 SCOPE_THAT_LAB = "ese laboratorio"
 SCOPE_THAT_PERSON = "esa persona"
-OPENALEX_VENUE_PAGE_CAP = 200
 
 # list_works: what it lists, and the order each kind allows.
 WORK_KINDS = [
@@ -1398,6 +1397,26 @@ def _query_produccion_anual(
     return payload | _yearly_series_body(frame, fuente)
 
 
+def _format_venue_rows(top: pl.DataFrame, fuente: str) -> list[Payload]:
+    """Formats the top venue rows for OpenAlex or catalog `revistas` payloads."""
+    if fuente == "openalex":
+        return [
+            {"revista": r["venue"], "openalex_trabajos": int(r["works"])}
+            for r in top.iter_rows(named=True)
+        ]
+    return [
+        {
+            "revista": r["venue"],
+            "articulos": int(r["articles"]),
+            "congresos": int(r["conferences"]),
+            "publicaciones": int(r["outputs"]),
+            "primer_anio": int(r["first"]) if r["first"] is not None else None,
+            "ultimo_anio": int(r["last"]) if r["last"] is not None else None,
+        }
+        for r in top.iter_rows(named=True)
+    ]
+
+
 def _query_revistas(*, lab: str | None, person: str | None, fuente: str) -> Payload:
     """Top journals and conferences for all of CIC (deduplicated), one lab, or one person."""
     if person is not None and lab is not None:
@@ -1413,30 +1432,15 @@ def _query_revistas(*, lab: str | None, person: str | None, fuente: str) -> Payl
         frame = views.catalog_venues_view(lab=where, person=who)
 
     payload = _catalog_scope_fields(who, where, vista="revistas", fuente=fuente)
-    if fuente == "openalex" and frame.height >= OPENALEX_VENUE_PAGE_CAP:
+    if fuente == "openalex":
+        # OpenAlex venue tables store at most the top 200 API groups per scope (dropping unnamed
+        # sources and merging duplicate display names), so the row count is always a lower bound.
         payload["total_revistas_distintas_al_menos"] = frame.height
         payload["total_revistas_truncado"] = True
     else:
         payload["total_revistas_distintas"] = frame.height
 
-    top = frame.head(SHOWN_VENUES)
-    if fuente == "openalex":
-        payload["revistas"] = [
-            {"revista": r["venue"], "openalex_trabajos": int(r["works"])}
-            for r in top.iter_rows(named=True)
-        ]
-    else:
-        payload["revistas"] = [
-            {
-                "revista": r["venue"],
-                "articulos": int(r["articles"]),
-                "congresos": int(r["conferences"]),
-                "publicaciones": int(r["outputs"]),
-                "primer_anio": int(r["first"]) if r["first"] is not None else None,
-                "ultimo_anio": int(r["last"]) if r["last"] is not None else None,
-            }
-            for r in top.iter_rows(named=True)
-        ]
+    payload["revistas"] = _format_venue_rows(frame.head(SHOWN_VENUES), fuente)
     return payload
 
 

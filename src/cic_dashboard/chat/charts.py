@@ -41,16 +41,15 @@ DECLINE_HINTS = (
 )
 ANNUAL_TARGET_HINTS = (
     "anual",
-    "anio",
-    "ano",
-    "anos",
-    "anios",
+    "por ano",
+    "por anio",
+    "cada ano",
+    "cada anio",
     "evolucion",
-    "tiempo",
-    "serie",
+    "a lo largo del tiempo",
+    "serie anual",
     "historico",
     "historica",
-    "tendencia",
 )
 PREVIOUS_PERIOD_HINTS = ("anterior", "antes", "previo", "previa", "pasado", "pasada")
 MAX_GAP_FILL_SPAN = 100

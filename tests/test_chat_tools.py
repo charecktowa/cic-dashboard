@@ -1038,20 +1038,22 @@ def test_query_catalog_revistas_handles_null_years_and_openalex_200_cap(
     assert top["primer_anio"] is None
     assert top["ultimo_anio"] is None
 
-    capped = pl.DataFrame(
+    # Even when grouping duplicate display names shrinks a 200-group OpenAlex page below 200 rows,
+    # OpenAlex venue counts stay reported as a lower bound rather than an exact total.
+    capped_with_dups = pl.DataFrame(
         {
-            "lab": pl.Series([None] * 200, dtype=pl.String),
-            "venue": [f"Venue {i}" for i in range(200)],
-            "works": [200 - i for i in range(200)],
+            "lab": pl.Series([None] * 198, dtype=pl.String),
+            "venue": [f"Venue {i}" for i in range(197)] + ["Venue 0"],
+            "works": [200 - i for i in range(198)],
         }
     )
     orig_load_opt = views.load_optional
     monkeypatch.setattr(
         views,
         "load_optional",
-        lambda name: capped if name == "openalex_cic_venues" else orig_load_opt(name),
+        lambda name: capped_with_dups if name == "openalex_cic_venues" else orig_load_opt(name),
     )
     oa = run(chat, "query_catalog", vista="revistas", fuente="openalex")
-    assert oa["total_revistas_distintas_al_menos"] == 200
+    assert oa["total_revistas_distintas_al_menos"] == 197
     assert oa["total_revistas_truncado"] is True
     assert "total_revistas_distintas" not in oa

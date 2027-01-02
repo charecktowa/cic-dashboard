@@ -114,14 +114,14 @@ def test_explicit_chart_target_wins_over_automatic_annual_chart(tables: dict) ->
     ct = ChatTools(semantic_results)
     annual = ct.run("query_catalog", {"vista": "produccion_anual"}).payload
     ranking = ct.run("rank_people", {"metric": "publicaciones"}).payload
-    spec = charts.build_chart(
+    for ask in (
         "Dame la producción anual y grafica el ranking de publicaciones",
-        {"query_catalog", "rank_people"},
-        [annual, ranking],
-    )
-    assert spec is not None
-    assert spec.kind is ChartKind.BAR
-    assert spec.title.startswith("Ranking por ")
+        "Dame la producción anual y grafica el ranking de publicaciones desde el año 2024",
+    ):
+        spec = charts.build_chart(ask, {"query_catalog", "rank_people"}, [annual, ranking])
+        assert spec is not None
+        assert spec.kind is ChartKind.BAR
+        assert spec.title.startswith("Ranking por ")
 
 
 def test_single_year_catalog_chart_preserves_both_article_and_conference_series() -> None:

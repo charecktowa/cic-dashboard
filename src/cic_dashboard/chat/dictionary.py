@@ -309,15 +309,15 @@ FIELDS: dict[str, str] = {
     ),
     "revistas": "revistas, congresos o series editoriales con más publicaciones, de más a menos",
     "total_revistas_distintas": (
-        "cantidad total de revistas o congresos distintos con al menos una publicación"
+        "cantidad total exacta de revistas o congresos distintos en el catálogo del CIC"
     ),
     "total_revistas_distintas_al_menos": (
-        "cota inferior de revistas o congresos distintos en OpenAlex cuando la muestra "
-        "almacenada alcanza el límite de 200 grupos"
+        "cota inferior de revistas o congresos distintos en OpenAlex (cada consulta agrupada "
+        "almacena como máximo 200 grupos principales tras filtrar nombres vacíos o duplicados)"
     ),
     "total_revistas_truncado": (
-        "indica que la lista de revistas de OpenAlex llegó al límite de 200 grupos y puede "
-        "haber más revistas distintas sin mostrar"
+        "indica que la muestra de revistas de OpenAlex proviene de una consulta acotada a 200 "
+        "grupos y puede haber más revistas distintas sin incluir"
     ),
     "primer_anio": "primer año registrado con publicación en esa revista o congreso",
     "ultimo_anio": "último año registrado con publicación en esa revista o congreso",
