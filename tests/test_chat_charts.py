@@ -117,11 +117,20 @@ def test_explicit_chart_target_wins_over_automatic_annual_chart(tables: dict) ->
     for ask in (
         "Dame la producción anual y grafica el ranking de publicaciones",
         "Dame la producción anual y grafica el ranking de publicaciones desde el año 2024",
+        "Dame la producción anual y grafica el ranking histórico de publicaciones",
     ):
         spec = charts.build_chart(ask, {"query_catalog", "rank_people"}, [annual, ranking])
         assert spec is not None
         assert spec.kind is ChartKind.BAR
         assert spec.title.startswith("Ranking por ")
+
+    annual_spec = charts.build_chart(
+        "Grafica la producción anual y dime el ranking de publicaciones",
+        {"query_catalog", "rank_people"},
+        [annual, ranking],
+    )
+    assert annual_spec is not None
+    assert annual_spec.kind is ChartKind.LINE
 
 
 def test_single_year_catalog_chart_preserves_both_article_and_conference_series() -> None:

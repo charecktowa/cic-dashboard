@@ -24,6 +24,7 @@ OPENALEX_WORKS_LABEL = "Trabajos en OpenAlex"
 PUBLICATIONS_LABEL = "Publicaciones"
 SHARED_WORKS_LABEL = "Trabajos compartidos"
 SHARED_THESES_LABEL = "Tesis compartidas"
+ANNUAL_VIEW = "produccion_anual"
 DECLINE_HINTS = (
     "bajan",
     "baja",
@@ -40,6 +41,7 @@ DECLINE_HINTS = (
     "reduc",
 )
 ANNUAL_TARGET_HINTS = (
+    "produccion anual",
     "anual",
     "por ano",
     "por anio",
@@ -48,9 +50,16 @@ ANNUAL_TARGET_HINTS = (
     "evolucion",
     "a lo largo del tiempo",
     "serie anual",
-    "historico",
-    "historica",
 )
+PAYLOAD_TARGET_HINTS: dict[str, tuple[str, ...]] = {
+    ANNUAL_VIEW: ANNUAL_TARGET_HINTS,
+    "ranking": ("ranking", "top", "quien tiene mas", "quienes tienen mas"),
+    "revistas": ("revista", "revistas", "congreso", "congresos"),
+    "compare_labs": ("compara", "comparacion", "laboratorios", "vs"),
+    "personas": ("snii", "nivel", "niveles", "integrantes"),
+    "topic_trends": ("temas", "tendencias", "crecen", "bajan", "frecuentes"),
+    "collaborations": ("colabora", "colaboracion", "colaboraciones", "parejas", "vinculos"),
+}
 PREVIOUS_PERIOD_HINTS = ("anterior", "antes", "previo", "previa", "pasado", "pasada")
 MAX_GAP_FILL_SPAN = 100
 
@@ -117,11 +126,45 @@ def _first_annual_chart(
     payloads: Sequence[Mapping[str, Any]], message: str, *, explicit: bool
 ) -> ChartSpec | None:
     for payload in payloads:
-        if payload.get("vista") == "produccion_anual":
+        if payload.get("vista") == ANNUAL_VIEW:
             spec = _chart_produccion_anual(payload, message, explicit=explicit)
             if spec is not None:
                 return spec
     return None
+
+
+def _payload_kind(payload: Mapping[str, Any]) -> str | None:
+    vista = payload.get("vista")
+    if vista in {ANNUAL_VIEW, "revistas", "personas", "resumen_cic"}:
+        return str(vista)
+    if "ranking" in payload:
+        return "ranking"
+    if "laboratorios" in payload:
+        return "compare_labs"
+    if "crecen" in payload:
+        return "topic_trends"
+    if any(
+        key in payload
+        for key in (
+            "colaboradores",
+            "parejas",
+            "totales_por_laboratorio",
+            "laboratorios_vinculados",
+            "laboratorios_que_mas_comparten",
+        )
+    ):
+        return "collaborations"
+    return None
+
+
+def _target_priority(payload: Mapping[str, Any], clause: str, index: int) -> tuple[int, int, int]:
+    """Ranks payloads by earliest explicit mention in the chart clause, then non-annual first."""
+    kind = _payload_kind(payload)
+    hints = PAYLOAD_TARGET_HINTS.get(kind or "", ())
+    positions = [pos for hint in hints if (pos := clause.find(hint)) >= 0]
+    if positions:
+        return (0, min(positions), index)
+    return (2 if kind == ANNUAL_VIEW else 1, 0, index)
 
 
 def build_chart(
@@ -138,21 +181,22 @@ def build_chart(
     if not payloads:
         return None
     clause = _chart_clause(message)
-    requested = bool(clause)
-    if not requested:
+    if not clause:
         return _first_annual_chart(payloads, message, explicit=False)
     if used == {"search_works"}:
         return None
-    if (
-        any(hint in clause for hint in ANNUAL_TARGET_HINTS)
-        and (annual := _first_annual_chart(payloads, message, explicit=True)) is not None
-    ):
-        return annual
-    for payload in payloads:
-        spec = _chart_from_payload(payload, message)
+    ordered = sorted(
+        enumerate(payloads), key=lambda pair: _target_priority(pair[1], clause, pair[0])
+    )
+    for _index, payload in ordered:
+        spec = (
+            _chart_produccion_anual(payload, message, explicit=True)
+            if payload.get("vista") == ANNUAL_VIEW
+            else _chart_from_payload(payload, message)
+        )
         if spec is not None:
             return spec
-    return _first_annual_chart(payloads, message, explicit=True)
+    return None
 
 
 def _chart_from_payload(payload: Mapping[str, Any], message: str) -> ChartSpec | None:
