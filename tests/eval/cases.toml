@@ -961,3 +961,108 @@ history = [
 ]
 expect = ["pass"]
 tools = ["list_works"]
+
+# --- Curated catalog views (query_catalog) ---------------------------------------------------
+[[case]]
+id = "catalog-lab-members-cyber"
+ask = "¿Quiénes conforman el laboratorio de Ciberseguridad?"
+expect = ["pass"]
+tools = ["query_catalog"]
+finds = ["Eleazar Aguirre Anaya", "Gina Gallegos García"]
+
+[[case]]
+id = "catalog-lab-members-mse"
+ask = "¿Quiénes integran el laboratorio de Microtecnología y Sistemas Embebidos?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-snii-level3"
+ask = "¿Quiénes en el CIC tienen SNII Nivel III?"
+expect = ["pass"]
+tools = ["query_catalog"]
+finds = ["Alexander Gelbukh", "Grigori Sidorov"]
+
+[[case]]
+id = "catalog-snii-by-level"
+ask = "¿Cuántas personas del CIC hay en cada nivel del SNII?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-snii-in-lab"
+ask = "¿Quiénes del laboratorio de Ciberseguridad están en el SNII?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-cic-totals"
+ask = "¿Cuántas tesis, proyectos y laboratorios tiene el CIC en total?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-english-share"
+ask = "¿Qué porcentaje de artículos y tesis del CIC están en inglés?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-lab-topics"
+ask = "¿Qué temas caracterizan al laboratorio de Simulación y Modelado?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-threshold-theses"
+ask = "¿Quiénes en el CIC han dirigido al menos 30 tesis?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-yearly-cic"
+ask = "¿Cómo ha evolucionado la producción anual del CIC desde 2018?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-yearly-lab-chart"
+ask = "Grafica la producción anual del laboratorio de Robótica y Mecatrónica desde 2018"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-yearly-person-openalex"
+ask = "¿Cómo ha evolucionado la producción de Grigori Sidorov por año en OpenAlex?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-venues-cic"
+ask = "¿En qué revistas o congresos publica más el CIC?"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "catalog-venues-lab-chart"
+ask = "Muéstrame una gráfica de las revistas donde más publica el laboratorio de Procesamiento de Lenguaje Natural"
+expect = ["pass"]
+tools = ["query_catalog"]
+
+[[case]]
+id = "chart-ranking-theses"
+ask = "Grafica las 5 personas que han dirigido más tesis de doctorado"
+expect = ["pass"]
+tools = ["rank_people"]
+
+[[case]]
+id = "chart-compare-labs"
+ask = "Haz una gráfica comparando Ciberseguridad con Robótica y Mecatrónica"
+expect = ["pass"]
+tools = ["compare_labs"]
+
+[[case]]
+id = "chart-snii-levels"
+ask = "Grafica cuántas personas del CIC hay en cada nivel del SNII"
+expect = ["pass"]
+tools = ["query_catalog"]

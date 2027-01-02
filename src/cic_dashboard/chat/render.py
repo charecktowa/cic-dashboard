@@ -14,10 +14,18 @@ import re
 from collections.abc import Mapping, Sequence, Set
 from typing import Any
 
+from cic_dashboard import text
+from cic_dashboard.chat.tools import METRIC_LABELS, OPENALEX_METRICS
+from cic_dashboard.snapshot.views import SNII_LEVEL_ORDER
+
 # Trailing year appended by `search/recommend.py` to `otros_trabajos` entries.
 YEAR_SUFFIX = re.compile(r" \((\d{4})\)$")
 MAX_INTRO_WORDS = 20
 OPENALEX_WORD = re.compile(r"\bopenalex\b", re.IGNORECASE)
+CITATION_WORDS = frozenset({"cita", "citas", "citado", "citados"})
+# Complete people listings above this size are grouped by SNII level or lab for readability
+# while still showing every matching person without cutting anyone off.
+GROUP_PEOPLE_ABOVE = 15
 
 # Exact Spanish definite article + lowercase work kind for each catalog source prefix.
 WORK_KIND_LABELS: dict[str, str] = {
@@ -401,3 +409,396 @@ def _work_kind_label(kind: str) -> str:
     if kind.lower().startswith("tesis "):
         return f"la {kind.lower()}"
     return "el trabajo"
+
+
+# --- Deterministic complete people listings (query_catalog vista=personas) -------------------
+
+
+def render_people_list(
+    used: Set[str], payloads: Sequence[Mapping[str, Any]], *, message: str = ""
+) -> dict[str, Any] | None:
+    """Renders a single `query_catalog(vista='personas')` result directly without an LLM call.
+
+    Handles:
+    - Complete filtered person listings (`integrantes`), showing every match without truncation.
+    - Grouped counts (`grupos`) for `snii_nivel` or filtered `laboratorio` breakdowns, citing
+      every group row accurately.
+
+    Unfiltered full-CIC dumps stay with the answer model so defense-in-depth can still refuse
+    unsupported filters (such as personal traits sent past the gate).
+    """
+    if used != {"query_catalog"} or len(payloads) != 1:
+        return None
+    payload = payloads[0]
+    if payload.get("vista") == "produccion_anual":
+        return _render_yearly_series(payload, message=message)
+    if payload.get("vista") != "personas":
+        return None
+    if "grupos" in payload:
+        return _render_people_groups(payload)
+    if "integrantes" not in payload:
+        return None
+    # An unfiltered roster dump may be a fallback on an unsupported filter (e.g. a personal trait
+    # sent past the gate); let the answer model inspect the question instead of blindly listing all.
+    if not any(
+        payload.get(key) is not None
+        for key in ("laboratorio", "snii_nivel_filtrado", "filtro_metrica")
+    ):
+        return None
+    raw_members = payload["integrantes"]
+    if not isinstance(raw_members, list) or not raw_members:
+        return None
+    members = _parse_member_rows(raw_members)
+    if members is None:
+        return None
+
+    show_value = isinstance(payload.get("filtro_metrica"), str)
+    lead = _people_list_lead(payload, len(members))
+    groups = _group_members(members, payload)
+    if groups is None:
+        mentions = [_format_member(row, show_value=show_value) for row in members]
+        sources = [row["n"] for row in members]
+        return {
+            "sin_resultados": False,
+            "bloques": [{"texto": f"{lead}: {join_spanish(mentions)}.", "fuentes": sources}],
+        }
+
+    blocks: list[dict[str, Any]] = []
+    for index, (heading, group_rows) in enumerate(groups):
+        mentions = [_format_member(row, show_value=show_value) for row in group_rows]
+        sources = [row["n"] for row in group_rows]
+        piece = f"{heading}: {join_spanish(mentions)}."
+        texto = f"{lead}. {piece}" if index == 0 else piece
+        blocks.append({"texto": texto, "fuentes": sources})
+    return {"sin_resultados": False, "bloques": blocks}
+
+
+def _parse_member_rows(raw_members: Sequence[Any]) -> list[Mapping[str, Any]] | None:
+    """Validates numbered member rows from `query_catalog`, returning None if malformed."""
+    parsed: list[Mapping[str, Any]] = []
+    seen: set[int] = set()
+    for row in raw_members:
+        if not isinstance(row, Mapping):
+            return None
+        row_n = row.get("n")
+        name = row.get("nombre")
+        if type(row_n) is not int or row_n in seen:
+            return None
+        if not isinstance(name, str) or not name.strip():
+            return None
+        seen.add(row_n)
+        parsed.append(row)
+    return parsed
+
+
+def _format_member(row: Mapping[str, Any], *, show_value: bool) -> str:
+    """Formats one person row as `"Nombre [n]"` or `"Nombre (valor) [n]"`."""
+    name = str(row["nombre"]).strip()
+    row_n = row["n"]
+    if show_value and isinstance(row.get("valor"), int):
+        return f"{name} ({row['valor']}) [{row_n}]"
+    return f"{name} [{row_n}]"
+
+
+def _snii_cut_suffix(payload: Mapping[str, Any]) -> str:
+    cut = payload.get("snii_corte")
+    return f" ({cut.strip()})" if isinstance(cut, str) and cut.strip() else ""
+
+
+def _people_count_label(count: int) -> str:
+    return "1 persona" if count == 1 else f"{count} personas"
+
+
+def _threshold_clause(payload: Mapping[str, Any], *, include_missing: bool) -> list[str]:
+    """Formats the optional minimum-metric clause (and OpenAlex coverage note when requested)."""
+    metric_key = payload.get("filtro_metrica")
+    min_val = payload.get("valor_minimo")
+    if not (isinstance(metric_key, str) and metric_key in METRIC_LABELS and type(min_val) is int):
+        return []
+    clause = (
+        f"con índice h de al menos {min_val} en OpenAlex"
+        if metric_key == "openalex_h_index"
+        else f"con al menos {min_val} {METRIC_LABELS[metric_key]}"
+    )
+    parts = [clause]
+    sin_dato = payload.get("sin_dato")
+    if (
+        include_missing
+        and metric_key in OPENALEX_METRICS
+        and type(sin_dato) is int
+        and sin_dato > 0
+    ):
+        missing_noun = _people_count_label(sin_dato)
+        parts.append(f"(sin perfil vinculado en OpenAlex para {missing_noun})")
+    return parts
+
+
+def _people_list_lead(payload: Mapping[str, Any], total: int) -> str:
+    """Builds a concise, gender-neutral Spanish lead sentence using only payload values."""
+    lab = payload.get("laboratorio")
+    snii_filter = payload.get("snii_nivel_filtrado")
+    metric_key = payload.get("filtro_metrica")
+    count_noun = _people_count_label(total)
+    cut_text = _snii_cut_suffix(payload)
+
+    if isinstance(lab, str) and lab.strip():
+        parts = _lab_lead_parts(lab.strip(), count_noun, total, snii_filter, cut_text, metric_key)
+    elif isinstance(snii_filter, str) and snii_filter:
+        suffix = "con nivel registrado" if snii_filter == "cualquiera" else f"en {snii_filter}"
+        parts = [f"En el padrón del SNII consultado{cut_text} hay {count_noun} del CIC", suffix]
+    else:
+        parts = [f"En el catálogo del CIC hay {count_noun}"]
+        if not metric_key:
+            parts.append("con laboratorio registrado")
+
+    parts.extend(_threshold_clause(payload, include_missing=True))
+    return " ".join(parts)
+
+
+def _lab_lead_parts(
+    lab: str, count_noun: str, total: int, snii_filter: Any, cut_text: str, metric_key: Any
+) -> list[str]:
+    parts = [f"En el laboratorio {lab} hay {count_noun}"]
+    if snii_filter == "cualquiera":
+        parts.append(f"con nivel registrado en el SNII{cut_text}")
+    elif isinstance(snii_filter, str) and snii_filter:
+        parts.append(f"en {snii_filter} del SNII{cut_text}")
+    elif not metric_key:
+        verb = "registrada" if total == 1 else "registradas"
+        parts.append(f"{verb} en el catálogo del CIC")
+    return parts
+
+
+def _group_members(
+    members: Sequence[Mapping[str, Any]], payload: Mapping[str, Any]
+) -> list[tuple[str, list[Mapping[str, Any]]]] | None:
+    """Groups large people listings (> GROUP_PEOPLE_ABOVE) by SNII level or lab for readability."""
+    if len(members) <= GROUP_PEOPLE_ABOVE:
+        return None
+    if payload.get("snii_nivel_filtrado") == "cualquiera" and all(
+        isinstance(row.get("snii_nivel"), str) and row["snii_nivel"] for row in members
+    ):
+        buckets: dict[str, list[Mapping[str, Any]]] = {}
+        for row in members:
+            buckets.setdefault(str(row["snii_nivel"]), []).append(row)
+        ordered = [lvl for lvl in SNII_LEVEL_ORDER if lvl in buckets]
+        extras = sorted(set(buckets) - set(SNII_LEVEL_ORDER))
+        return [(lvl, buckets[lvl]) for lvl in ordered + extras]
+    if payload.get("laboratorio") is None and all(
+        isinstance(row.get("laboratorio"), str) and row["laboratorio"] for row in members
+    ):
+        buckets = {}
+        for row in members:
+            buckets.setdefault(str(row["laboratorio"]), []).append(row)
+        return [(lab_name, buckets[lab_name]) for lab_name in sorted(buckets)]
+    return None
+
+
+def _render_people_groups(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Renders grouped `query_catalog(vista='personas')` counts with every group row cited."""
+    axis = payload.get("agrupar_por")
+    if axis == "laboratorio" and not any(
+        payload.get(key) is not None for key in ("snii_nivel_filtrado", "filtro_metrica")
+    ):
+        return None
+    if axis not in {"snii_nivel", "laboratorio"}:
+        return None
+    raw_groups = payload.get("grupos")
+    if not isinstance(raw_groups, list) or not raw_groups:
+        return None
+
+    items: list[str] = []
+    sources: list[int] = []
+    seen: set[int] = set()
+    for row in raw_groups:
+        if not isinstance(row, Mapping):
+            return None
+        row_n = row.get("n")
+        label = row.get(axis)
+        count = row.get("personas_en_grupo")
+        if (
+            type(row_n) is not int
+            or row_n in seen
+            or not isinstance(label, str)
+            or not label.strip()
+            or type(count) is not int
+        ):
+            return None
+        seen.add(row_n)
+        sources.append(row_n)
+        items.append(f"{label.strip()} ({count}) [{row_n}]")
+
+    lead = _groups_lead(payload, axis)
+    return {
+        "sin_resultados": False,
+        "bloques": [{"texto": f"{lead}: {join_spanish(items)}.", "fuentes": sources}],
+    }
+
+
+def _snii_groups_lead(payload: Mapping[str, Any], cut_text: str) -> str:
+    lab = payload.get("laboratorio")
+    base_scope = (
+        f"del laboratorio {lab.strip()}" if isinstance(lab, str) and lab.strip() else "del CIC"
+    )
+    scope = " ".join([base_scope, *_threshold_clause(payload, include_missing=False)])
+    considered = payload.get("personas_consideradas")
+    registered = payload.get("snii_registrados")
+    missing = payload.get("sin_dato")
+    if type(considered) is int and type(registered) is int and type(missing) is int and missing > 0:
+        return (
+            f"En el padrón del SNII consultado{cut_text}, de {considered} personas {scope} "
+            f"hay {registered} con nivel registrado y {missing} sin dato en el padrón"
+        )
+    if type(registered) is int:
+        return (
+            f"En el padrón del SNII consultado{cut_text} hay {registered} personas {scope} "
+            "con nivel registrado"
+        )
+    return f"Distribución por nivel del SNII{cut_text} {scope}"
+
+
+def _groups_lead(payload: Mapping[str, Any], axis: str) -> str:
+    """Builds a gender-neutral Spanish lead for grouped `personas` counts."""
+    cut_text = _snii_cut_suffix(payload)
+    if axis == "snii_nivel":
+        return _snii_groups_lead(payload, cut_text)
+
+    total = payload.get("total_coincidencias")
+    count_noun = _people_count_label(total) if type(total) is int else f"{total} personas"
+    snii_filter = payload.get("snii_nivel_filtrado")
+    parts = [f"En el catálogo del CIC hay {count_noun} por laboratorio"]
+    if snii_filter == "cualquiera":
+        parts.append(f"con nivel registrado en el SNII{cut_text}")
+    elif isinstance(snii_filter, str) and snii_filter:
+        parts.append(f"en {snii_filter} del SNII{cut_text}")
+    parts.extend(_threshold_clause(payload, include_missing=False))
+    return " ".join(parts)
+
+
+def _openalex_yearly_sentences(
+    payload: Mapping[str, Any],
+    *,
+    subject: str,
+    span: str,
+    peak: Mapping[str, Any],
+    last: Mapping[str, Any],
+    is_partial: bool,
+    by_citations: bool,
+) -> list[str] | None:
+    works = payload.get("total_trabajos_periodo")
+    cites = payload.get("total_citas_periodo")
+    if type(works) is not int or type(cites) is not int:
+        return None
+    if by_citations:
+        peak_val = peak.get("openalex_citas")
+        last_val = last.get("openalex_citas")
+        unit = "citas"
+    else:
+        peak_val = payload.get("valor_pico")
+        last_val = last.get("openalex_trabajos")
+        unit = "trabajos"
+    if type(peak_val) is not int:
+        return None
+    sentences = [
+        f"En OpenAlex, {subject} registra {works} trabajos y {cites} citas {span}, "
+        f"con un máximo de {peak_val} {unit} en {peak['anio']} [{peak['n']}]."
+    ]
+    if is_partial and type(last_val) is int:
+        sentences.append(
+            f"Los datos de {last['anio']} ({last_val} {unit}) [{last['n']}] son parciales."
+        )
+    return sentences
+
+
+def _yearly_sentences(
+    payload: Mapping[str, Any],
+    *,
+    subject: str,
+    span: str,
+    peak: Mapping[str, Any],
+    last: Mapping[str, Any],
+    by_citations: bool = False,
+) -> list[str] | None:
+    """Formats the summary + optional partial-year sentence for catalog or OpenAlex series."""
+    partial = payload.get("ultimo_anio_parcial")
+    is_partial = type(partial) is int and last["anio"] >= partial
+
+    if payload.get("fuente") == "OpenAlex":
+        return _openalex_yearly_sentences(
+            payload,
+            subject=subject,
+            span=span,
+            peak=peak,
+            last=last,
+            is_partial=is_partial,
+            by_citations=by_citations,
+        )
+
+    peak_val = payload.get("valor_pico")
+    total = payload.get("total_periodo")
+    articles = payload.get("total_articulos_periodo")
+    conferences = payload.get("total_congresos_periodo")
+    if not all(type(v) is int for v in (total, articles, conferences, peak_val)):
+        return None
+    opening = (
+        f"En el catálogo del CIC se registran {total} publicaciones {span}"
+        if subject == "el CIC"
+        else f"En el catálogo del CIC, {subject} registra {total} publicaciones {span}"
+    )
+    sentences = [
+        f"{opening} ({articles} artículos y {conferences} trabajos de congreso), con un "
+        f"máximo de {peak_val} en {peak['anio']} [{peak['n']}]."
+    ]
+    if is_partial and type(last.get("publicaciones")) is int:
+        sentences.append(
+            f"Los datos de {last['anio']} ({last['publicaciones']}) [{last['n']}] son parciales."
+        )
+    return sentences
+
+
+def _render_yearly_series(
+    payload: Mapping[str, Any], *, message: str = ""
+) -> dict[str, Any] | None:
+    """Renders a concise deterministic summary of `query_catalog(vista='produccion_anual')`.
+
+    Cites the first, peak, and latest year rows so every number is backed by `fuentes` and the
+    interactive Plotly line chart carries the full year-by-year detail below.
+    """
+    rows = payload.get("serie_anual")
+    if not isinstance(rows, list) or not rows:
+        return None
+    if not all(
+        isinstance(r, Mapping) and type(r.get("n")) is int and type(r.get("anio")) is int
+        for r in rows
+    ):
+        return None
+
+    first, last = rows[0], rows[-1]
+    by_citations = payload.get("fuente") == "OpenAlex" and bool(
+        set(text.words(message)) & CITATION_WORDS
+    )
+    if by_citations:
+        if not all(type(r.get("openalex_citas")) is int for r in rows):
+            return None
+        peak = max(rows, key=lambda r: (int(r["openalex_citas"]), int(r["anio"])))
+    else:
+        peak = next((r for r in rows if r["anio"] == payload.get("anio_pico")), last)
+    cited = list(dict.fromkeys([int(first["n"]), int(peak["n"]), int(last["n"])]))
+    span = (
+        f"en {first['anio']} [{first['n']}]"
+        if len(rows) == 1
+        else f"entre {first['anio']} [{first['n']}] y {last['anio']} [{last['n']}]"
+    )
+    if isinstance(payload.get("persona_consultada"), str):
+        subject = str(payload["persona_consultada"]).strip()
+    elif isinstance(payload.get("laboratorio_consultado"), str):
+        subject = f"el laboratorio {str(payload['laboratorio_consultado']).strip()}"
+    else:
+        subject = "el CIC"
+
+    sentences = _yearly_sentences(
+        payload, subject=subject, span=span, peak=peak, last=last, by_citations=by_citations
+    )
+    if sentences is None:
+        return None
+    return {"sin_resultados": False, "bloques": [{"texto": " ".join(sentences), "fuentes": cited}]}

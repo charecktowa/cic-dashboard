@@ -1166,3 +1166,72 @@ def test_lab_search_row_with_resumen_cercano_triggers_abstract_offer() -> None:
     ]
     found = agent.notes(run, rows=rows, paragraphs=paragraphs)
     assert found == (responses.SEARCH_NOTE, responses.abstract_offer_note([]))
+
+
+def test_query_catalog_lab_members_renders_deterministically_without_answer_model(
+    roster: list[str], tables: dict[str, pl.DataFrame], tmp_path: Path
+) -> None:
+    client = Client(
+        decision(),
+        [step(("query_catalog", {"vista": "personas", "lab": "robótica"}))],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quiénes conforman el laboratorio de robótica?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools"]
+    expected = (
+        tables["people"]
+        .filter(pl.col("lab") == "Robótica y Mecatrónica")
+        .sort("person")["person"]
+        .to_list()
+    )
+    assert [s.person for s in turn.sources] == expected
+    assert turn.notes == ()
+
+
+def test_query_catalog_snii_listing_adds_snii_note(roster: list[str], tmp_path: Path) -> None:
+    client = Client(
+        decision(),
+        [step(("query_catalog", {"vista": "personas", "snii_nivel": "Nivel II"}))],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Quiénes tienen SNII Nivel II?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools"]
+    assert [s.person for s in turn.sources] == ["Persona 1"]
+    assert turn.notes == (responses.SNII_NOTE,)
+
+
+def test_query_catalog_grouped_snii_renders_deterministically_and_labels_footnotes(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(
+        decision(),
+        [step(("query_catalog", {"vista": "personas", "agrupar_por": "snii_nivel"}))],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "¿Cuántas personas hay en cada nivel del SNII?")
+    assert turn.outcome is Outcome.ANSWERED
+    assert client.calls == ["decide", "tools"]
+    assert [(s.n, s.label) for s in turn.sources] == [
+        (1, "Emérito"),
+        (2, "Nivel II"),
+        (3, "Nivel I"),
+    ]
+    assert turn.notes == (responses.SNII_NOTE,)
+    assert turn.chart is None
+
+
+def test_chart_request_attaches_declarative_chart_spec_to_turn(
+    roster: list[str], tmp_path: Path
+) -> None:
+    client = Client(
+        decision(),
+        [step(("query_catalog", {"vista": "personas", "agrupar_por": "snii_nivel"}))],
+    )
+    chat, _ = service(client, roster, tmp_path)
+    turn = chat.turn("s1", "v1", [], "Grafica cuántas personas hay en cada nivel del SNII")
+    assert turn.outcome is Outcome.ANSWERED
+    assert turn.chart is not None
+    assert turn.chart.categories == ("Emérito", "Nivel II", "Nivel I")
+    assert turn.chart.series[0].values == (1, 1, 1)

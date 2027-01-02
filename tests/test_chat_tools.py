@@ -68,7 +68,7 @@ def run(chat: ChatTools, tool: str, /, **arguments: Any) -> dict[str, Any]:
     return chat.run(tool, arguments).payload
 
 
-def test_the_model_sees_eight_strict_tools() -> None:
+def test_the_model_sees_nine_strict_tools() -> None:
     definitions = tools.definitions()
     assert [d["function"]["name"] for d in definitions] == [
         "search_works",
@@ -79,6 +79,7 @@ def test_the_model_sees_eight_strict_tools() -> None:
         "list_works",
         "collaborations",
         "work_abstract",
+        "query_catalog",
     ]
     assert all(d["function"]["parameters"]["additionalProperties"] is False for d in definitions)
 
@@ -102,6 +103,23 @@ CALLS = [
     ("list_works", {"kind": "proyectos"}),
     ("list_works", {"kind": "tesis", "person": "Persona 1"}),
     ("list_works", {"kind": "openalex", "person": "Persona 1"}),
+    ("query_catalog", {"vista": "personas", "lab": "robótica"}),
+    ("query_catalog", {"vista": "personas", "snii_nivel": "cualquiera"}),
+    ("query_catalog", {"vista": "personas", "snii_nivel": "Nivel II"}),
+    ("query_catalog", {"vista": "personas", "agrupar_por": "snii_nivel"}),
+    ("query_catalog", {"vista": "personas", "agrupar_por": "laboratorio"}),
+    (
+        "query_catalog",
+        {"vista": "personas", "metrica_min": "openalex_citas", "valor_min": 100},
+    ),
+    ("query_catalog", {"vista": "resumen_cic"}),
+    ("query_catalog", {"vista": "resumen_cic", "lab": "robótica"}),
+    ("query_catalog", {"vista": "produccion_anual"}),
+    ("query_catalog", {"vista": "produccion_anual", "lab": "robótica", "anio_desde": YEAR - 5}),
+    ("query_catalog", {"vista": "produccion_anual", "person": "Persona 1", "fuente": "openalex"}),
+    ("query_catalog", {"vista": "revistas"}),
+    ("query_catalog", {"vista": "revistas", "lab": "robótica"}),
+    ("query_catalog", {"vista": "revistas", "person": "Persona 1", "fuente": "openalex"}),
 ]
 
 
@@ -829,3 +847,213 @@ def test_search_works_attaches_resumen_cercano_for_matched_article_only(
     # Lab hits also receive resumen_cercano when a linked author has an abstract.
     lab_rows = output.payload["laboratorios_afines"]
     assert "Control predictivo" in lab_rows[0]["resumen_cercano"]
+
+
+def test_query_catalog_personas_lists_every_lab_member_without_externals(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    expected = tables["people"].filter(pl.col("lab") == ROBOTICS).sort("person")["person"].to_list()
+    payload = run(chat, "query_catalog", vista="personas", lab="robótica")
+    assert payload["laboratorio"] == ROBOTICS
+    assert payload["total_coincidencias"] == len(expected)
+    assert [row["nombre"] for row in payload["integrantes"]] == expected
+
+    everyone = run(chat, "query_catalog", vista="personas")
+    staff = tables["people"].filter(pl.col("lab").is_not_null())["person"].to_list()
+    assert everyone["total_coincidencias"] == len(staff)
+    assert all(row["laboratorio"] is not None for row in everyone["integrantes"])
+
+
+def test_query_catalog_personas_filters_and_groups_snii_honestly(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    all_snii = run(chat, "query_catalog", vista="personas", snii_nivel="cualquiera")
+    assert all_snii["fuente"] == "padrón del SNII"
+    assert all_snii["snii_corte"] == "2.º semestre de 2025"
+    assert [row["nombre"] for row in all_snii["integrantes"]] == [
+        "Persona 1",
+        "Persona 2",
+        "Persona 4",
+    ]
+
+    level_two = run(chat, "query_catalog", vista="personas", snii_nivel="Nivel II")
+    assert [row["nombre"] for row in level_two["integrantes"]] == ["Persona 1"]
+
+    # Accent-, case-, and numeral-insensitive normalization for SNII levels.
+    emeritus = run(chat, "query_catalog", vista="personas", snii_nivel="emerito")
+    assert emeritus["snii_nivel_filtrado"] == "Emérito"
+    assert [row["nombre"] for row in emeritus["integrantes"]] == ["Persona 4"]
+    level_two_arabic = run(chat, "query_catalog", vista="personas", snii_nivel="Nivel 2")
+    assert level_two_arabic["snii_nivel_filtrado"] == "Nivel II"
+    assert [row["nombre"] for row in level_two_arabic["integrantes"]] == ["Persona 1"]
+
+    grouped = run(chat, "query_catalog", vista="personas", agrupar_por="snii_nivel")
+    staff_count = tables["people"].filter(pl.col("lab").is_not_null()).height
+    assert grouped["personas_consideradas"] == staff_count
+    assert grouped["snii_registrados"] == 3
+    assert grouped["sin_dato"] == staff_count - 3
+    assert [(g["snii_nivel"], g["personas_en_grupo"]) for g in grouped["grupos"]] == [
+        ("Emérito", 1),
+        ("Nivel II", 1),
+        ("Nivel I", 1),
+    ]
+
+    by_lab = run(
+        chat, "query_catalog", vista="personas", snii_nivel="cualquiera", agrupar_por="laboratorio"
+    )
+    assert by_lab["total_coincidencias"] == 3
+    assert sum(g["personas_en_grupo"] for g in by_lab["grupos"]) == 3
+
+
+def test_query_catalog_personas_threshold_tracks_openalex_coverage(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    staff_count = tables["people"].filter(pl.col("lab").is_not_null()).height
+    payload = run(
+        chat, "query_catalog", vista="personas", metrica_min="openalex_citas", valor_min=500
+    )
+    assert payload["fuente"] == "OpenAlex"
+    assert (payload["personas_consideradas"], payload["con_dato"], payload["sin_dato"]) == (
+        staff_count,
+        1,
+        staff_count - 1,
+    )
+    assert [(r["nombre"], r["valor"]) for r in payload["integrantes"]] == [("Persona 1", 900)]
+
+
+def test_query_catalog_resumen_cic_returns_deduplicated_totals_and_lab_signature(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    cic = run(chat, "query_catalog", vista="resumen_cic")
+    assert cic["snii_registrados"] == 3
+    measures = {row["medida"]: row["valor"] for row in cic["totales"]}
+    # Never emits the gendered "Personas investigadoras" label from totals.parquet.
+    assert "Personas investigadoras" not in measures
+    assert measures["personas adscritas al CIC"] == (
+        tables["people"].filter(pl.col("lab").is_not_null()).height
+    )
+    assert measures["laboratorios del CIC"] == tables["lab_stats"].height
+    assert cic["idiomas"]
+
+    lab_summary = run(chat, "query_catalog", vista="resumen_cic", lab="robótica")
+    assert lab_summary["laboratorio"] == ROBOTICS
+    assert lab_summary["resumen_laboratorio"][0]["laboratorio"] == ROBOTICS
+    assert isinstance(lab_summary["temas_distintivos"], list)
+
+
+@pytest.mark.parametrize(
+    "bad_args",
+    [
+        {"vista": "resumen_cic", "snii_nivel": "Nivel I"},
+        {"vista": "resumen_cic", "agrupar_por": "laboratorio"},
+        {"vista": "personas", "metrica_min": "tesis_dirigidas"},
+        {"vista": "personas", "valor_min": 5},
+        {"vista": "personas", "lab": "robótica", "agrupar_por": "laboratorio"},
+        {"vista": "personas", "snii_nivel": "Nivel I", "agrupar_por": "snii_nivel"},
+        {"vista": "personas", "person": "Persona 1"},
+        {"vista": "produccion_anual", "lab": "robótica", "person": "Persona 1"},
+        {"vista": "produccion_anual", "fuente": "openalex"},
+        {"vista": "produccion_anual", "anio_desde": YEAR, "anio_hasta": YEAR - 2},
+        {"vista": "revistas", "lab": "robótica", "person": "Persona 1"},
+        {"vista": "revistas", "anio_desde": YEAR - 2},
+    ],
+)
+def test_query_catalog_rejects_incompatible_arguments(
+    chat: ChatTools, bad_args: dict[str, Any]
+) -> None:
+    assert "error" in chat.run("query_catalog", bad_args).payload
+
+
+def test_query_catalog_produccion_anual_uses_deduplicated_cic_and_supports_openalex(
+    chat: ChatTools, tables: dict[str, pl.DataFrame]
+) -> None:
+    cic = run(chat, "query_catalog", vista="produccion_anual")
+    expected_total = int(tables["outputs_by_year"].filter(pl.col("lab").is_null())["outputs"].sum())
+    assert cic["fuente"] == "catálogo del CIC"
+    assert cic["total_periodo"] == expected_total
+    assert cic["total_articulos_periodo"] + cic["total_congresos_periodo"] == expected_total
+    assert [r["anio"] for r in cic["serie_anual"]] == sorted(r["anio"] for r in cic["serie_anual"])
+    assert cic["ultimo_anio_parcial"] == YEAR
+
+    scoped = run(
+        chat,
+        "query_catalog",
+        vista="produccion_anual",
+        lab="robótica",
+        anio_desde=YEAR - 3,
+        anio_hasta=YEAR - 1,
+    )
+    assert scoped["laboratorio_consultado"] == ROBOTICS
+    assert all(YEAR - 3 <= r["anio"] <= YEAR - 1 for r in scoped["serie_anual"])
+    assert "ultimo_anio_parcial" not in scoped
+
+    oa = run(chat, "query_catalog", vista="produccion_anual", person="Persona 1", fuente="openalex")
+    assert oa["fuente"] == "OpenAlex"
+    assert oa["persona_consultada"] == "Persona 1"
+    assert oa["total_trabajos_periodo"] == 9
+    assert oa["total_citas_periodo"] == 150
+
+
+def test_query_catalog_revistas_returns_catalog_and_openalex_top_venues(
+    chat: ChatTools,
+) -> None:
+    cic = run(chat, "query_catalog", vista="revistas")
+    assert cic["fuente"] == "catálogo del CIC"
+    assert cic["total_revistas_distintas"] >= len(cic["revistas"]) > 0
+    totals = [r["publicaciones"] for r in cic["revistas"]]
+    assert totals == sorted(totals, reverse=True)
+
+    oa = run(chat, "query_catalog", vista="revistas", person="Persona 1", fuente="openalex")
+    assert oa["fuente"] == "OpenAlex"
+    assert [(r["revista"], r["openalex_trabajos"]) for r in oa["revistas"]] == [
+        ("IEEE Access", 9),
+        ("arXiv", 4),
+    ]
+
+
+def test_query_catalog_revistas_handles_null_years_and_openalex_200_cap(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cic_dashboard.snapshot import views
+
+    undated = pl.DataFrame(
+        {
+            "lab": pl.Series([None], dtype=pl.String),
+            "venue": ["Undated Journal"],
+            "kind": ["Artículo"],
+            "outputs": [99],
+            "first": pl.Series([None], dtype=pl.Int64),
+            "last": pl.Series([None], dtype=pl.Int64),
+        }
+    )
+    orig_load = views.load
+    monkeypatch.setattr(
+        views,
+        "load",
+        lambda name: undated if name == "venues" else orig_load(name),
+    )
+    cic = run(chat, "query_catalog", vista="revistas")
+    top = cic["revistas"][0]
+    assert top["revista"] == "Undated Journal"
+    assert top["primer_anio"] is None
+    assert top["ultimo_anio"] is None
+
+    # Even when grouping duplicate display names shrinks a 200-group OpenAlex page below 200 rows,
+    # OpenAlex venue counts stay reported as a lower bound rather than an exact total.
+    capped_with_dups = pl.DataFrame(
+        {
+            "lab": pl.Series([None] * 198, dtype=pl.String),
+            "venue": [f"Venue {i}" for i in range(197)] + ["Venue 0"],
+            "works": [200 - i for i in range(198)],
+        }
+    )
+    orig_load_opt = views.load_optional
+    monkeypatch.setattr(
+        views,
+        "load_optional",
+        lambda name: capped_with_dups if name == "openalex_cic_venues" else orig_load_opt(name),
+    )
+    oa = run(chat, "query_catalog", vista="revistas", fuente="openalex")
+    assert oa["total_revistas_distintas_al_menos"] == 197
+    assert oa["total_revistas_truncado"] is True
+    assert "total_revistas_distintas" not in oa

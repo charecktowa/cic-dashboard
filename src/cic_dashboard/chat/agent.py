@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
-from cic_dashboard.chat import checks, dictionary, policy, render, responses, tools
+from cic_dashboard.chat import charts, checks, dictionary, policy, render, responses, tools
 from cic_dashboard.chat.limits import STORE_ERRORS, ChatLimit, ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord, logged_arguments
 from cic_dashboard.llm import prices
@@ -58,7 +58,9 @@ TOOL_INSTRUCTIONS = (
     "listas. No uses palabras con género para hablar de personas "
     "(investigador, asesor, profesor, director), aunque la pregunta las use; di «personas», "
     "«quien asesora» o «quien investiga». No nombres tus "
-    "herramientas ni sus campos."
+    "herramientas ni sus campos. Cuando pidan graficar rankings, laboratorios, producción anual, "
+    "revistas, grupos o tendencias, llama la herramienta correspondiente: la interfaz dibujará la "
+    "gráfica automáticamente."
 )
 
 # The wording tested on 2026-12-10 (evals/chat-2026-12/disc_answers.py), plus the JSON shape
@@ -114,7 +116,10 @@ ambiente de un laboratorio. Describe solo la producción registrada.
 no cuentes las filas mostradas ni numeres listas con cifras.
 - Si hay varios candidatos para un nombre, pregunta a cuál se refiere citando sus filas, y no \
 digas nada más de esas personas.
-- Si piden una gráfica, di que aquí no puedes dibujarla y da los datos con palabras.
+- Si piden una gráfica y los RESULTADOS contienen cifras graficables (rankings, laboratorios, \
+producción anual, revistas, grupos o tendencias), la interfaz la dibujará automáticamente debajo: \
+no digas que no puedes dibujarla y resume brevemente los datos. Solo di que no puedes graficarla \
+cuando los RESULTADOS no tengan cifras comparables (por ejemplo, una búsqueda por tema).
 - Si los RESULTADOS no responden la pregunta, devuelve "bloques": [] y "sin_resultados": true.
 - Máximo {ANSWER_WORDS} palabras en total.
 Responde solo con un objeto JSON: \
@@ -164,6 +169,8 @@ class Turn:
     reason: str | None = None
     # A fixed text shown first, before the paragraphs or the fixed text (responses.BY_SEX).
     preface: str | None = None
+    # Declarative chart spec rendered in the UI with Plotly, built only from verified tool rows.
+    chart: charts.ChartSpec | None = None
 
 
 class ChatClient(policy.Decider, Protocol):
@@ -430,7 +437,9 @@ class ChatService:
             return Turn(Outcome.NO_RESULTS, fixed=fixed)
         if _only_empty_abstracts(run, rows):
             return Turn(Outcome.NO_RESULTS, fixed=responses.NO_ABSTRACT)
-        return self._answer_from_rows(record, spend, conversation, rows, run, on_stage=on_stage)
+        return self._answer_from_rows(
+            record, spend, conversation, rows, run, message=message, on_stage=on_stage
+        )
 
     def _answer_from_rows(
         self,
@@ -440,19 +449,24 @@ class ChatService:
         rows: Mapping[int, Mapping[str, Any]],
         run: ToolRun,
         *,
+        message: str = "",
         on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
-        """Builds a checked answer from tool rows via candidate render, select-render, or prose."""
-        candidates = None if run.failures else render.render_candidates(run.payloads)
-        if candidates is not None:
-            return self.checked(record, candidates, rows, run)
+        """Builds a checked answer via deterministic render, select-render, or prose."""
+        if not run.failures:
+            candidates = render.render_candidates(run.payloads)
+            if candidates is not None:
+                return self.checked(record, candidates, rows, run, message=message)
+            people_list = render.render_people_list(run.used, run.payloads, message=message)
+            if people_list is not None:
+                return self.checked(record, people_list, rows, run, message=message, max_words=None)
         answer_messages = [*conversation, results_message(run)]
         notify(on_stage, Stage.ANSWERING)
         if render.is_semantic_search(run.used, run.payloads):
             answer = self.generate_search_answer(record, spend, answer_messages, rows)
         else:
             answer = self.generate_answer(record, spend, answer_messages, rows)
-        return self.checked(record, answer, rows, run)
+        return self.checked(record, answer, rows, run, message=message)
 
     def draft_answer(self, spend: Spend, messages: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """Calls the answer model once, records its spend, and normalizes the JSON keys."""
@@ -583,7 +597,7 @@ class ChatService:
                 next_row=earlier.next_row,
             )
         )
-        catalog = {*self.roster(), *tools.METRICS}
+        catalog = {*self.roster(), *tools.telemetry_catalog_values()}
         keys = tools.argument_names()
         with prices.collect_usage() as search_usages:
             try:
@@ -617,8 +631,11 @@ class ChatService:
         answer: dict[str, Any],
         rows: Mapping[int, Mapping[str, Any]],
         run: ToolRun,
+        *,
+        message: str = "",
+        max_words: int | None = checks.MAX_ANSWER_WORDS,
     ) -> Turn:
-        problems = checks.check(answer, rows, self.roster())
+        problems = checks.check(answer, rows, self.roster(), max_words=max_words)
         if problems:
             record.failed_checks = sorted({p.rule for p in problems})
             return Turn(Outcome.UNRELIABLE, fixed=responses.UNRELIABLE)
@@ -636,6 +653,7 @@ class ChatService:
             ),
             sources=tuple(source(n, rows[n], roster) for n in cited),
             notes=notes(run, rows=rows, paragraphs=parsed.paragraphs),
+            chart=charts.build_chart(message, run.used, run.payloads),
         )
 
     def ms_since(self, start: float) -> int:
@@ -728,11 +746,23 @@ def source(n: int, row: Mapping[str, Any], roster: set[str]) -> Source:
     """A cited row's footnote: whom or what it is about."""
     doi = row.get("doi") if isinstance(row.get("doi"), str) else None
     # A work is named by its title, before the lab it belongs to.
-    for key in ("nombre", "otra_persona", "titulo", "laboratorio", "termino"):
+    for key in (
+        "nombre",
+        "otra_persona",
+        "titulo",
+        "revista",
+        "laboratorio",
+        "termino",
+        "snii_nivel",
+        "medida",
+        "tipo",
+    ):
         value = row.get(key)
         if isinstance(value, str) and value:
             person = value if key in {"nombre", "otra_persona"} and value in roster else None
             return Source(n, value, person, doi or None)
+    if type(row.get("anio")) is int:
+        return Source(n, str(row["anio"]), None, doi or None)
     return Source(n, f"Resultado {n}")
 
 
@@ -775,6 +805,24 @@ def _cited_abstract_offer(
     return responses.abstract_offer_note(people_with_abstract) if any_abstract else None
 
 
+def _ranking_note(run: ToolRun) -> str | None:
+    """Builds the ranking coverage note if `rank_people` actually returned a metric."""
+    metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
+    if not metrics:
+        return None
+    sources = {
+        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC" for m in metrics
+    }
+    return responses.ranking_note(sources)
+
+
+def _uses_snii_catalog(run: ToolRun) -> bool:
+    """True when a `query_catalog` payload filtered or grouped by SNII level."""
+    return "query_catalog" in run.used and any(
+        "snii_nivel_filtrado" in p or p.get("agrupar_por") == "snii_nivel" for p in run.payloads
+    )
+
+
 def notes(
     run: ToolRun,
     *,
@@ -791,16 +839,8 @@ def notes(
             offer = _cited_abstract_offer(rows, paragraphs)
             if offer is not None:
                 found.append(offer)
-    if "rank_people" in run.used:
-        metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
-        # None when the tool asked which lab was meant instead of ranking.
-        if metrics:
-            found.append(
-                responses.ranking_note(
-                    {
-                        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC"
-                        for m in metrics
-                    }
-                )
-            )
+    if "rank_people" in run.used and (ranking := _ranking_note(run)) is not None:
+        found.append(ranking)
+    if _uses_snii_catalog(run):
+        found.append(responses.SNII_NOTE)
     return tuple(found)

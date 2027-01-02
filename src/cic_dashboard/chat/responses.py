@@ -106,6 +106,11 @@ SEARCH_NOTE = (
     "Son los trabajos del catálogo que más se parecen a tu búsqueda, no todos los que hay; "
     "alguno puede tratar de otro tema."
 )
+# Under answers filtered or grouped by SNII roster membership.
+SNII_NOTE = (
+    "Según el padrón público del SNII consultado; quien no aparece aquí puede pertenecer al "
+    "SNII con otro nombre o una actualización pendiente."
+)
 
 
 def data_dates(consulted: datetime.date, snii_cut: str | None) -> str:
