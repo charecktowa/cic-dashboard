@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping, Sequence, Set
 from typing import Any
 
+from cic_dashboard import text
 from cic_dashboard.chat.tools import METRIC_LABELS, OPENALEX_METRICS
 from cic_dashboard.snapshot.views import SNII_LEVEL_ORDER
 
@@ -21,6 +22,7 @@ from cic_dashboard.snapshot.views import SNII_LEVEL_ORDER
 YEAR_SUFFIX = re.compile(r" \((\d{4})\)$")
 MAX_INTRO_WORDS = 20
 OPENALEX_WORD = re.compile(r"\bopenalex\b", re.IGNORECASE)
+CITATION_WORDS = frozenset({"cita", "citas", "citado", "citados"})
 # Complete people listings above this size are grouped by SNII level or lab for readability
 # while still showing every matching person without cutting anyone off.
 GROUP_PEOPLE_ABOVE = 15
@@ -413,7 +415,7 @@ def _work_kind_label(kind: str) -> str:
 
 
 def render_people_list(
-    used: Set[str], payloads: Sequence[Mapping[str, Any]]
+    used: Set[str], payloads: Sequence[Mapping[str, Any]], *, message: str = ""
 ) -> dict[str, Any] | None:
     """Renders a single `query_catalog(vista='personas')` result directly without an LLM call.
 
@@ -429,7 +431,7 @@ def render_people_list(
         return None
     payload = payloads[0]
     if payload.get("vista") == "produccion_anual":
-        return _render_yearly_series(payload)
+        return _render_yearly_series(payload, message=message)
     if payload.get("vista") != "personas":
         return None
     if "grupos" in payload:
@@ -635,7 +637,10 @@ def _render_people_groups(payload: Mapping[str, Any]) -> dict[str, Any] | None:
 
 def _snii_groups_lead(payload: Mapping[str, Any], cut_text: str) -> str:
     lab = payload.get("laboratorio")
-    scope = f"del laboratorio {lab.strip()}" if isinstance(lab, str) and lab.strip() else "del CIC"
+    base_scope = (
+        f"del laboratorio {lab.strip()}" if isinstance(lab, str) and lab.strip() else "del CIC"
+    )
+    scope = " ".join([base_scope, *_threshold_clause(payload, include_missing=False)])
     considered = payload.get("personas_consideradas")
     registered = payload.get("snii_registrados")
     missing = payload.get("sin_dato")
@@ -670,6 +675,41 @@ def _groups_lead(payload: Mapping[str, Any], axis: str) -> str:
     return " ".join(parts)
 
 
+def _openalex_yearly_sentences(
+    payload: Mapping[str, Any],
+    *,
+    subject: str,
+    span: str,
+    peak: Mapping[str, Any],
+    last: Mapping[str, Any],
+    is_partial: bool,
+    by_citations: bool,
+) -> list[str] | None:
+    works = payload.get("total_trabajos_periodo")
+    cites = payload.get("total_citas_periodo")
+    if type(works) is not int or type(cites) is not int:
+        return None
+    if by_citations:
+        peak_val = peak.get("openalex_citas")
+        last_val = last.get("openalex_citas")
+        unit = "citas"
+    else:
+        peak_val = payload.get("valor_pico")
+        last_val = last.get("openalex_trabajos")
+        unit = "trabajos"
+    if type(peak_val) is not int:
+        return None
+    sentences = [
+        f"En OpenAlex, {subject} registra {works} trabajos y {cites} citas {span}, "
+        f"con un máximo de {peak_val} {unit} en {peak['anio']} [{peak['n']}]."
+    ]
+    if is_partial and type(last_val) is int:
+        sentences.append(
+            f"Los datos de {last['anio']} ({last_val} {unit}) [{last['n']}] son parciales."
+        )
+    return sentences
+
+
 def _yearly_sentences(
     payload: Mapping[str, Any],
     *,
@@ -677,28 +717,24 @@ def _yearly_sentences(
     span: str,
     peak: Mapping[str, Any],
     last: Mapping[str, Any],
+    by_citations: bool = False,
 ) -> list[str] | None:
     """Formats the summary + optional partial-year sentence for catalog or OpenAlex series."""
-    peak_val = payload.get("valor_pico")
     partial = payload.get("ultimo_anio_parcial")
     is_partial = type(partial) is int and last["anio"] >= partial
 
     if payload.get("fuente") == "OpenAlex":
-        works = payload.get("total_trabajos_periodo")
-        cites = payload.get("total_citas_periodo")
-        if type(works) is not int or type(cites) is not int or type(peak_val) is not int:
-            return None
-        sentences = [
-            f"En OpenAlex, {subject} registra {works} trabajos y {cites} citas {span}, "
-            f"con un máximo de {peak_val} trabajos en {peak['anio']} [{peak['n']}]."
-        ]
-        if is_partial and type(last.get("openalex_trabajos")) is int:
-            sentences.append(
-                f"Los datos de {last['anio']} ({last['openalex_trabajos']} trabajos) "
-                f"[{last['n']}] son parciales."
-            )
-        return sentences
+        return _openalex_yearly_sentences(
+            payload,
+            subject=subject,
+            span=span,
+            peak=peak,
+            last=last,
+            is_partial=is_partial,
+            by_citations=by_citations,
+        )
 
+    peak_val = payload.get("valor_pico")
     total = payload.get("total_periodo")
     articles = payload.get("total_articulos_periodo")
     conferences = payload.get("total_congresos_periodo")
@@ -720,7 +756,9 @@ def _yearly_sentences(
     return sentences
 
 
-def _render_yearly_series(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+def _render_yearly_series(
+    payload: Mapping[str, Any], *, message: str = ""
+) -> dict[str, Any] | None:
     """Renders a concise deterministic summary of `query_catalog(vista='produccion_anual')`.
 
     Cites the first, peak, and latest year rows so every number is backed by `fuentes` and the
@@ -736,7 +774,15 @@ def _render_yearly_series(payload: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
 
     first, last = rows[0], rows[-1]
-    peak = next((r for r in rows if r["anio"] == payload.get("anio_pico")), last)
+    by_citations = payload.get("fuente") == "OpenAlex" and bool(
+        set(text.words(message)) & CITATION_WORDS
+    )
+    if by_citations:
+        if not all(type(r.get("openalex_citas")) is int for r in rows):
+            return None
+        peak = max(rows, key=lambda r: (int(r["openalex_citas"]), int(r["anio"])))
+    else:
+        peak = next((r for r in rows if r["anio"] == payload.get("anio_pico")), last)
     cited = list(dict.fromkeys([int(first["n"]), int(peak["n"]), int(last["n"])]))
     span = (
         f"en {first['anio']} [{first['n']}]"
@@ -750,7 +796,9 @@ def _render_yearly_series(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     else:
         subject = "el CIC"
 
-    sentences = _yearly_sentences(payload, subject=subject, span=span, peak=peak, last=last)
+    sentences = _yearly_sentences(
+        payload, subject=subject, span=span, peak=peak, last=last, by_citations=by_citations
+    )
     if sentences is None:
         return None
     return {"sin_resultados": False, "bloques": [{"texto": " ".join(sentences), "fuentes": cited}]}

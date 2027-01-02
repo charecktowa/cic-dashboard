@@ -154,6 +154,7 @@ PERSON_OR_LAB_ERROR = "Usa person o lab, no los dos."
 SCOPE_ALL_CIC = "todo el CIC"
 SCOPE_THAT_LAB = "ese laboratorio"
 SCOPE_THAT_PERSON = "esa persona"
+OPENALEX_VENUE_PAGE_CAP = 200
 
 # list_works: what it lists, and the order each kind allows.
 WORK_KINDS = [
@@ -1412,7 +1413,11 @@ def _query_revistas(*, lab: str | None, person: str | None, fuente: str) -> Payl
         frame = views.catalog_venues_view(lab=where, person=who)
 
     payload = _catalog_scope_fields(who, where, vista="revistas", fuente=fuente)
-    payload["total_revistas_distintas"] = frame.height
+    if fuente == "openalex" and frame.height >= OPENALEX_VENUE_PAGE_CAP:
+        payload["total_revistas_distintas_al_menos"] = frame.height
+        payload["total_revistas_truncado"] = True
+    else:
+        payload["total_revistas_distintas"] = frame.height
 
     top = frame.head(SHOWN_VENUES)
     if fuente == "openalex":
@@ -1427,8 +1432,8 @@ def _query_revistas(*, lab: str | None, person: str | None, fuente: str) -> Payl
                 "articulos": int(r["articles"]),
                 "congresos": int(r["conferences"]),
                 "publicaciones": int(r["outputs"]),
-                "primer_anio": int(r["first"]),
-                "ultimo_anio": int(r["last"]),
+                "primer_anio": int(r["first"]) if r["first"] is not None else None,
+                "ultimo_anio": int(r["last"]) if r["last"] is not None else None,
             }
             for r in top.iter_rows(named=True)
         ]
@@ -1665,13 +1670,22 @@ def most_linked_labs() -> list[Payload]:
 
 
 def lab_links(lab: str) -> Payload:
-    """What `lab` shares with each other lab, by kind of link."""
+    """What `lab` shares with each other lab, by kind of link and complete lab totals."""
     shared = lab_link_rows(lab)
+    totals = (
+        shared.group_by("other")
+        .agg(total=pl.col("items").sum().cast(pl.Int64))
+        .sort(["total", "other"], descending=[True, False])
+    )
     return {
         "laboratorio": lab,
         "laboratorios_vinculados": [
             {"laboratorio": other, "tipo_vinculo": link, "trabajos_compartidos": items}
             for other, link, items in shared.head(SHOWN_LAB_LINKS).iter_rows()
+        ],
+        "totales_por_laboratorio": [
+            {"laboratorio": other, "trabajos_compartidos": int(total)}
+            for other, total in totals.iter_rows()
         ],
     }
 

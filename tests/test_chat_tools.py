@@ -1009,3 +1009,49 @@ def test_query_catalog_revistas_returns_catalog_and_openalex_top_venues(
         ("IEEE Access", 9),
         ("arXiv", 4),
     ]
+
+
+def test_query_catalog_revistas_handles_null_years_and_openalex_200_cap(
+    chat: ChatTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cic_dashboard.snapshot import views
+
+    undated = pl.DataFrame(
+        {
+            "lab": pl.Series([None], dtype=pl.String),
+            "venue": ["Undated Journal"],
+            "kind": ["Artículo"],
+            "outputs": [99],
+            "first": pl.Series([None], dtype=pl.Int64),
+            "last": pl.Series([None], dtype=pl.Int64),
+        }
+    )
+    orig_load = views.load
+    monkeypatch.setattr(
+        views,
+        "load",
+        lambda name: undated if name == "venues" else orig_load(name),
+    )
+    cic = run(chat, "query_catalog", vista="revistas")
+    top = cic["revistas"][0]
+    assert top["revista"] == "Undated Journal"
+    assert top["primer_anio"] is None
+    assert top["ultimo_anio"] is None
+
+    capped = pl.DataFrame(
+        {
+            "lab": pl.Series([None] * 200, dtype=pl.String),
+            "venue": [f"Venue {i}" for i in range(200)],
+            "works": [200 - i for i in range(200)],
+        }
+    )
+    orig_load_opt = views.load_optional
+    monkeypatch.setattr(
+        views,
+        "load_optional",
+        lambda name: capped if name == "openalex_cic_venues" else orig_load_opt(name),
+    )
+    oa = run(chat, "query_catalog", vista="revistas", fuente="openalex")
+    assert oa["total_revistas_distintas_al_menos"] == 200
+    assert oa["total_revistas_truncado"] is True
+    assert "total_revistas_distintas" not in oa

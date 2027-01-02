@@ -639,3 +639,50 @@ def test_render_yearly_series_cites_span_and_peak_and_passes_checks() -> None:
     assert "máximo de 34 en 2024 [2]" in rendered["bloques"][0]["texto"]
     assert "Los datos de 2025 (10) [3] son parciales." in rendered["bloques"][0]["texto"]
     assert checks.check(rendered, checks.numbered_rows([payload]), ROSTER) == []
+
+
+def test_render_yearly_series_reports_citation_peak_when_asked() -> None:
+    payload = {
+        "vista": "produccion_anual",
+        "alcance": "esa persona",
+        "fuente": "OpenAlex",
+        "persona_consultada": "Alexander Gelbukh",
+        "total_trabajos_periodo": 11,
+        "total_citas_periodo": 101,
+        "anio_pico": 2023,
+        "valor_pico": 10,
+        "serie_anual": [
+            {"n": 1, "anio": 2023, "openalex_trabajos": 10, "openalex_citas": 1},
+            {"n": 2, "anio": 2024, "openalex_trabajos": 1, "openalex_citas": 100},
+        ],
+    }
+    rendered = render.render_people_list(
+        {"query_catalog"},
+        [payload],
+        message="¿En qué año recibió más citas Alexander Gelbukh en OpenAlex?",
+    )
+    assert rendered is not None
+    assert "máximo de 100 citas en 2024 [2]" in rendered["bloques"][0]["texto"]
+    assert checks.check(rendered, checks.numbered_rows([payload]), ROSTER) == []
+
+
+def test_render_snii_groups_includes_metric_threshold_clause() -> None:
+    payload = {
+        "vista": "personas",
+        "fuente": "OpenAlex",
+        "agrupar_por": "snii_nivel",
+        "snii_corte": "1.º semestre de 2026",
+        "filtro_metrica": "openalex_citas",
+        "valor_minimo": 500,
+        "personas_consideradas": 5,
+        "snii_registrados": 4,
+        "sin_dato": 1,
+        "grupos": [
+            {"n": 1, "snii_nivel": "Nivel III", "personas_en_grupo": 3},
+            {"n": 2, "snii_nivel": "Nivel I", "personas_en_grupo": 1},
+        ],
+    }
+    rendered = render.render_people_list({"query_catalog"}, [payload])
+    assert rendered is not None
+    assert "con al menos 500 citas en OpenAlex" in rendered["bloques"][0]["texto"]
+    assert checks.check(rendered, checks.numbered_rows([payload]), ROSTER) == []

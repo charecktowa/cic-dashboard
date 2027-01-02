@@ -194,6 +194,10 @@ FIELDS: dict[str, str] = {
     ),
     "parejas": "las parejas de personas que comparten más tesis en el CIC",
     "laboratorios_vinculados": "laboratorios con los que comparte trabajo, de más a menos",
+    "totales_por_laboratorio": (
+        "suma completa de trabajos compartidos con cada otro laboratorio antes de recortar "
+        "la lista por tipo de vínculo"
+    ),
     "tipo_vinculo": (
         "qué comparten: «Artículos y congresos», «Proyectos» o «Codirección de tesis» (una "
         "persona de un laboratorio codirige una tesis del otro)"
@@ -306,6 +310,14 @@ FIELDS: dict[str, str] = {
     "revistas": "revistas, congresos o series editoriales con más publicaciones, de más a menos",
     "total_revistas_distintas": (
         "cantidad total de revistas o congresos distintos con al menos una publicación"
+    ),
+    "total_revistas_distintas_al_menos": (
+        "cota inferior de revistas o congresos distintos en OpenAlex cuando la muestra "
+        "almacenada alcanza el límite de 200 grupos"
+    ),
+    "total_revistas_truncado": (
+        "indica que la lista de revistas de OpenAlex llegó al límite de 200 grupos y puede "
+        "haber más revistas distintas sin mostrar"
     ),
     "primer_anio": "primer año registrado con publicación en esa revista o congreso",
     "ultimo_anio": "último año registrado con publicación en esa revista o congreso",

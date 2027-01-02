@@ -21,7 +21,9 @@ CHART_REQUEST = re.compile(
 )
 
 OPENALEX_WORKS_LABEL = "Trabajos en OpenAlex"
+PUBLICATIONS_LABEL = "Publicaciones"
 SHARED_WORKS_LABEL = "Trabajos compartidos"
+SHARED_THESES_LABEL = "Tesis compartidas"
 DECLINE_HINTS = (
     "bajan",
     "baja",
@@ -37,14 +39,31 @@ DECLINE_HINTS = (
     "reduj",
     "reduc",
 )
+ANNUAL_TARGET_HINTS = (
+    "anual",
+    "anio",
+    "ano",
+    "anos",
+    "anios",
+    "evolucion",
+    "tiempo",
+    "serie",
+    "historico",
+    "historica",
+    "tendencia",
+)
+PREVIOUS_PERIOD_HINTS = ("anterior", "antes", "previo", "previa", "pasado", "pasada")
 MAX_GAP_FILL_SPAN = 100
 
 # Keywords mapping a visitor's question to one specific metric in `compare_labs`.
 LAB_METRIC_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("tesis_doctorado", ("doctorado", "doctorales")),
+    (
+        "tesis_doctorado",
+        ("tesis de doctorado", "tesis doctorado", "tesis doctorales", "doctorado", "doctorales"),
+    ),
     ("tesis", ("tesis",)),
-    ("publicaciones_recientes", ("recientes", "ultimos cinco")),
-    ("publicaciones_por_persona", ("por persona", "promedio")),
+    ("publicaciones_recientes", ("publicaciones recientes", "recientes", "ultimos cinco")),
+    ("publicaciones_por_persona", ("publicaciones por persona", "por persona", "promedio")),
     ("publicaciones", ("publicaciones", "productos", "articulos")),
     ("proyectos", ("proyectos",)),
     ("snii_registrados", ("snii",)),
@@ -87,6 +106,25 @@ def wants_chart(message: str) -> bool:
     return bool(CHART_REQUEST.search(message))
 
 
+def _chart_clause(message: str) -> str:
+    """Normalized text starting at the explicit chart request verb, or empty string."""
+    match = CHART_REQUEST.search(message)
+    if match is None:
+        return ""
+    return " ".join(text.words(message[match.start() :]))
+
+
+def _first_annual_chart(
+    payloads: Sequence[Mapping[str, Any]], message: str, *, explicit: bool
+) -> ChartSpec | None:
+    for payload in payloads:
+        if payload.get("vista") == "produccion_anual":
+            spec = _chart_produccion_anual(payload, message, explicit=explicit)
+            if spec is not None:
+                return spec
+    return None
+
+
 def build_chart(
     message: str, used: Set[str], payloads: Sequence[Mapping[str, Any]]
 ) -> ChartSpec | None:
@@ -100,21 +138,22 @@ def build_chart(
     """
     if not payloads:
         return None
-    requested = wants_chart(message)
-    for payload in payloads:
-        if payload.get("vista") == "produccion_anual":
-            spec = _chart_produccion_anual(payload, message, explicit=requested)
-            if spec is not None:
-                return spec
+    clause = _chart_clause(message)
+    requested = bool(clause)
     if not requested:
-        return None
+        return _first_annual_chart(payloads, message, explicit=False)
     if used == {"search_works"}:
         return None
+    if (
+        any(hint in clause for hint in ANNUAL_TARGET_HINTS)
+        and (annual := _first_annual_chart(payloads, message, explicit=True)) is not None
+    ):
+        return annual
     for payload in payloads:
         spec = _chart_from_payload(payload, message)
         if spec is not None:
             return spec
-    return None
+    return _first_annual_chart(payloads, message, explicit=True)
 
 
 def _chart_from_payload(payload: Mapping[str, Any], message: str) -> ChartSpec | None:
@@ -134,7 +173,13 @@ def _chart_from_payload(payload: Mapping[str, Any], message: str) -> ChartSpec |
         return _chart_topic_trends(payload, message)
     if any(
         key in payload
-        for key in ("colaboradores", "laboratorios_vinculados", "laboratorios_que_mas_comparten")
+        for key in (
+            "colaboradores",
+            "parejas",
+            "totales_por_laboratorio",
+            "laboratorios_vinculados",
+            "laboratorios_que_mas_comparten",
+        )
     ):
         return _chart_collaborations(payload)
     return None
@@ -159,6 +204,28 @@ def _filled_years(rows: Sequence[Mapping[str, Any]]) -> tuple[int, ...]:
     return tuple(present)
 
 
+def _chart_openalex_yearly(
+    by_year: Mapping[int, Mapping[str, Any]],
+    years: tuple[int, ...],
+    scope: str,
+    message: str,
+) -> ChartSpec:
+    is_series = len(years) >= 2
+    by_citations = bool(set(text.words(message)) & {"cita", "citas", "citado", "citados"})
+    field = "openalex_citas" if by_citations else "openalex_trabajos"
+    label = "Citas en OpenAlex" if by_citations else OPENALEX_WORKS_LABEL
+    values = tuple(int(by_year[y][field]) if y in by_year else 0 for y in years)
+    return ChartSpec(
+        kind=ChartKind.LINE if is_series else ChartKind.BAR,
+        title=f"{label} por año · {scope}",
+        x_label="Año" if is_series else label,
+        y_label=label if is_series else "Año",
+        categories=years,
+        series=(ChartSeries(label, values),),
+        color_mode="openalex",
+    )
+
+
 def _chart_produccion_anual(
     payload: Mapping[str, Any], message: str, *, explicit: bool
 ) -> ChartSpec | None:
@@ -170,33 +237,18 @@ def _chart_produccion_anual(
 
     by_year = {int(r["anio"]): r for r in rows}
     years = _filled_years(rows)
-    kind = ChartKind.LINE if len(years) >= 2 else ChartKind.BAR
     scope = _scope_title(payload)
-
     if payload.get("fuente") == "OpenAlex":
-        ask_words = set(text.words(message))
-        by_citations = bool(ask_words & {"cita", "citas", "citado", "citados"})
-        field = "openalex_citas" if by_citations else "openalex_trabajos"
-        label = "Citas en OpenAlex" if by_citations else OPENALEX_WORKS_LABEL
-        title = f"{label} por año · {scope}"
-        values = tuple(int(by_year[y][field]) if y in by_year else 0 for y in years)
-        return ChartSpec(
-            kind=kind,
-            title=title,
-            x_label="Año",
-            y_label=label,
-            categories=years,
-            series=(ChartSeries(label, values),),
-            color_mode="openalex",
-        )
+        return _chart_openalex_yearly(by_year, years, scope, message)
 
+    is_series = len(years) >= 2
     articles = tuple(int(by_year[y]["articulos"]) if y in by_year else 0 for y in years)
     conferences = tuple(int(by_year[y]["congresos"]) if y in by_year else 0 for y in years)
     return ChartSpec(
-        kind=kind,
+        kind=ChartKind.LINE if is_series else ChartKind.STACKED_BAR,
         title=f"Publicaciones por año · {scope}",
-        x_label="Año",
-        y_label="Publicaciones",
+        x_label="Año" if is_series else PUBLICATIONS_LABEL,
+        y_label=PUBLICATIONS_LABEL if is_series else "",
         categories=years,
         series=(ChartSeries("Artículo", articles), ChartSeries("Congreso", conferences)),
         color_mode="kind",
@@ -224,7 +276,7 @@ def _chart_revistas(payload: Mapping[str, Any]) -> ChartSpec | None:
     return ChartSpec(
         kind=ChartKind.STACKED_BAR,
         title=f"Principales revistas y congresos · {scope}",
-        x_label="Publicaciones",
+        x_label=PUBLICATIONS_LABEL,
         y_label="",
         categories=venues,
         series=(
@@ -331,12 +383,24 @@ def _chart_ranking(payload: Mapping[str, Any]) -> ChartSpec | None:
     )
 
 
-def _requested_lab_metric(message: str) -> str | None:
-    plain = " ".join(text.words(message))
+def _match_lab_metric(haystack: str) -> str | None:
+    best: tuple[int, int, str] | None = None
     for key, hints in LAB_METRIC_HINTS:
-        if any(hint in plain for hint in hints):
-            return key
-    return None
+        for hint in hints:
+            pos = haystack.find(hint)
+            if pos < 0:
+                continue
+            candidate = (pos, -len(hint), key)
+            if best is None or candidate < best:
+                best = candidate
+    return best[2] if best is not None else None
+
+
+def _requested_lab_metric(message: str) -> str | None:
+    clause = _chart_clause(message)
+    if clause and (found := _match_lab_metric(clause)) is not None:
+        return found
+    return _match_lab_metric(" ".join(text.words(message)))
 
 
 def _chart_compare_labs(payload: Mapping[str, Any], message: str) -> ChartSpec | None:
@@ -357,7 +421,11 @@ def _chart_compare_labs(payload: Mapping[str, Any], message: str) -> ChartSpec |
             series=(ChartSeries(label, tuple(r.get(picked) or 0 for r in ordered)),),
             color_mode="lab",
         )
-    metrics = (("tesis", "Tesis"), ("publicaciones", "Publicaciones"), ("proyectos", "Proyectos"))
+    metrics = (
+        ("tesis", "Tesis"),
+        ("publicaciones", PUBLICATIONS_LABEL),
+        ("proyectos", "Proyectos"),
+    )
     return ChartSpec(
         kind=ChartKind.GROUPED_BAR,
         title="Comparación de laboratorios",
@@ -377,7 +445,14 @@ def _chart_topic_trends(payload: Mapping[str, Any], message: str) -> ChartSpec |
     if any(w in plain for w in DECLINE_HINTS):
         rows, heading = payload.get("bajan"), "Temas que más bajan"
     elif any(w in plain for w in ("frecuentes", "repiten", "comunes")):
-        rows, heading = payload.get("mas_frecuentes_reciente"), "Temas más frecuentes"
+        if any(w in plain for w in PREVIOUS_PERIOD_HINTS) and payload.get(
+            "mas_frecuentes_anterior"
+        ):
+            rows = payload.get("mas_frecuentes_anterior")
+            heading = "Temas más frecuentes (periodo anterior)"
+        else:
+            rows = payload.get("mas_frecuentes_reciente")
+            heading = "Temas más frecuentes"
     else:
         rows, heading = payload.get("crecen"), "Temas que más crecen"
     if not isinstance(rows, list) or not rows:
@@ -397,37 +472,67 @@ def _chart_topic_trends(payload: Mapping[str, Any], message: str) -> ChartSpec |
     )
 
 
+def _chart_lab_collaborations(payload: Mapping[str, Any]) -> ChartSpec | None:
+    totals = payload.get("totales_por_laboratorio")
+    if isinstance(totals, list) and totals:
+        return ChartSpec(
+            kind=ChartKind.BAR,
+            title=f"Colaboraciones con otros laboratorios · {payload.get('laboratorio', '')}",
+            x_label=SHARED_WORKS_LABEL,
+            y_label="",
+            categories=tuple(str(r["laboratorio"]) for r in totals),
+            series=(
+                ChartSeries(
+                    SHARED_WORKS_LABEL, tuple(int(r["trabajos_compartidos"]) for r in totals)
+                ),
+            ),
+            color_mode="lab",
+        )
+    links = payload.get("laboratorios_vinculados")
+    if isinstance(links, list) and links:
+        labels = tuple(f"{r['laboratorio']} ({r['tipo_vinculo']})" for r in links)
+        return ChartSpec(
+            kind=ChartKind.BAR,
+            title=f"Principales vínculos con otros laboratorios · {payload.get('laboratorio', '')}",
+            x_label=SHARED_WORKS_LABEL,
+            y_label="",
+            categories=labels,
+            series=(
+                ChartSeries(
+                    SHARED_WORKS_LABEL, tuple(int(r["trabajos_compartidos"]) for r in links)
+                ),
+            ),
+        )
+    return None
+
+
 def _chart_collaborations(payload: Mapping[str, Any]) -> ChartSpec | None:
     if isinstance(payload.get("colaboradores"), list) and payload["colaboradores"]:
         rows = payload["colaboradores"]
         return ChartSpec(
             kind=ChartKind.BAR,
             title=f"Colaboraciones en tesis · {payload.get('nombre', '')}",
-            x_label="Tesis compartidas",
+            x_label=SHARED_THESES_LABEL,
             y_label="",
             categories=tuple(str(r["otra_persona"]) for r in rows),
             series=(
-                ChartSeries("Tesis compartidas", tuple(int(r["tesis_compartidas"]) for r in rows)),
+                ChartSeries(SHARED_THESES_LABEL, tuple(int(r["tesis_compartidas"]) for r in rows)),
             ),
         )
-    if (
-        isinstance(payload.get("laboratorios_vinculados"), list)
-        and payload["laboratorios_vinculados"]
-    ):
-        totals: dict[str, int] = {}
-        for row in payload["laboratorios_vinculados"]:
-            lab = str(row["laboratorio"])
-            totals[lab] = totals.get(lab, 0) + int(row["trabajos_compartidos"])
-        ordered = sorted(totals.items(), key=lambda pair: (-pair[1], pair[0]))
+    if isinstance(payload.get("parejas"), list) and payload["parejas"]:
+        rows = payload["parejas"]
         return ChartSpec(
             kind=ChartKind.BAR,
-            title=f"Colaboraciones con otros laboratorios · {payload.get('laboratorio', '')}",
-            x_label=SHARED_WORKS_LABEL,
+            title="Parejas con más tesis compartidas",
+            x_label=SHARED_THESES_LABEL,
             y_label="",
-            categories=tuple(lab for lab, _ in ordered),
-            series=(ChartSeries(SHARED_WORKS_LABEL, tuple(val for _, val in ordered)),),
-            color_mode="lab",
+            categories=tuple(f"{r['nombre']} · {r['otra_persona']}" for r in rows),
+            series=(
+                ChartSeries(SHARED_THESES_LABEL, tuple(int(r["tesis_compartidas"]) for r in rows)),
+            ),
         )
+    if (lab_spec := _chart_lab_collaborations(payload)) is not None:
+        return lab_spec
     if (
         isinstance(payload.get("laboratorios_que_mas_comparten"), list)
         and payload["laboratorios_que_mas_comparten"]

@@ -457,7 +457,7 @@ class ChatService:
             candidates = render.render_candidates(run.payloads)
             if candidates is not None:
                 return self.checked(record, candidates, rows, run, message=message)
-            people_list = render.render_people_list(run.used, run.payloads)
+            people_list = render.render_people_list(run.used, run.payloads, message=message)
             if people_list is not None:
                 return self.checked(record, people_list, rows, run, message=message, max_words=None)
         answer_messages = [*conversation, results_message(run)]
