@@ -15,7 +15,7 @@ from urllib.parse import quote
 import streamlit as st
 
 from cic_dashboard.chat import policy, responses
-from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
+from cic_dashboard.chat.agent import ChatService, Outcome, Source, Stage, Turn
 from cic_dashboard.chat.checks import Paragraph, cited_in
 from cic_dashboard.chat.limits import (
     MAX_MESSAGE_CHARS,
@@ -30,6 +30,7 @@ from cic_dashboard.config import chat_db_path
 from cic_dashboard.llm.dashscope import DashScopeClient, MissingKeyError
 from cic_dashboard.search.service import Results
 from cic_dashboard.snapshot.store import load
+from cic_dashboard.ui.charts import show_chat_chart
 from cic_dashboard.ui.markdown import doi_link, md_escape
 from cic_dashboard.ui.search import search, visitor
 from cic_dashboard.ui.widgets import footer
@@ -40,11 +41,13 @@ NOTICE = (
     "guardamos esa pregunta y su respuesta para revisarlas. Las respuestas se basan en el "
     "catálogo del CIC y pueden tener errores."
 )
+# About topics, not rankings of people or labs: they set the tone of what the chat is for. Each
+# one is in tests/eval/cases.toml, since a fair question can be blocked by the gate.
 EXAMPLES = [
     "¿Quién trabaja en visión por computadora?",
-    "¿Quién ha dirigido más tesis de doctorado?",
+    "¿Qué laboratorios tienen trabajos sobre salud?",
     "¿Qué temas están creciendo en el CIC?",
-    "¿Qué laboratorio colabora más con otros?",
+    "¿Quién asesora tesis sobre drones?",
 ]
 # Answers the visitor can report: the ones a model wrote. Fixed texts are ours.
 REPORTABLE = {Outcome.ANSWERED, Outcome.REPLIED}
@@ -162,6 +165,7 @@ def asked(exchange: Exchange) -> str:
 
 
 def ask(question: str) -> None:
+    """Runs one chat turn with live stage progress and appends the exchange to session state."""
     chat = conversation()
     exchanges: list[Exchange] = chat["exchanges"]
     number = len(exchanges) + 1
@@ -170,10 +174,17 @@ def ask(question: str) -> None:
     except MissingKeyError:
         turn = Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
     else:
-        with st.spinner("Buscando en el catálogo del CIC…"):
+        with st.status(str(Stage.CHECKING), state="running") as status:
             turn = chat_service.turn(
-                chat["id"], visitor(), history(exchanges), question, number=number, tab=tab()
+                chat["id"],
+                visitor(),
+                history(exchanges),
+                question,
+                number=number,
+                tab=tab(),
+                on_stage=lambda label: status.update(label=label),
             )
+            status.update(label="Listo", state="complete", expanded=False)
     exchanges.append(Exchange(number, question, turn))
 
 
@@ -233,13 +244,15 @@ def shown_text(turn: Turn) -> str:
     if turn.fixed is not None:
         return "\n\n".join([*lines, turn.fixed])
     lines += [with_citations(p) for p in turn.paragraphs]
+    if turn.chart is not None:
+        lines.append(f"[Gráfica: {turn.chart.title}]")
     if turn.sources:
         lines.append("Fuentes: " + " · ".join(f"[{s.n}] {s.label}" for s in turn.sources))
     lines.extend(turn.notes)
     return "\n\n".join(lines)
 
 
-def draw_turn(turn: Turn) -> None:
+def draw_turn(turn: Turn, *, key_prefix: str = "turn") -> None:
     if turn.preface is not None:
         st.markdown(turn.preface)
     if turn.fixed is not None:
@@ -247,6 +260,8 @@ def draw_turn(turn: Turn) -> None:
         return
     for paragraph in turn.paragraphs:
         st.markdown(cited(paragraph))
+    if turn.chart is not None:
+        show_chat_chart(turn.chart, key=f"{key_prefix}-chart")
     if turn.sources:
         st.caption("Fuentes: " + " · ".join(source_line(s) for s in turn.sources))
     for note in turn.notes:
@@ -258,7 +273,7 @@ def draw_exchange(session: str, exchange: Exchange) -> None:
         # What the visitor wrote is shown as text, never as Markdown.
         st.text(exchange.question)
     with st.chat_message("assistant"):
-        draw_turn(exchange.turn)
+        draw_turn(exchange.turn, key_prefix=f"chat-{session}-{exchange.number}")
         if exchange.turn.outcome not in RATED:
             return
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):

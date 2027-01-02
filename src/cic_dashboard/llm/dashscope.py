@@ -241,15 +241,20 @@ class DashScopeClient:
             raise failure(path, "DashScope returned an unexpected answer")
         return reply
 
-    def embed_texts(
+    def embed_texts_with_usage(
         self, texts: Sequence[str], *, text_type: TextType = "document"
-    ) -> list[list[float]]:
-        """Returns one vector per text, validating the size and DashScope's answer."""
+    ) -> tuple[list[list[float]], Usage]:
+        """Returns one vector per text and the call's reported token usage.
+
+        Checks that MODEL is priced before calling the API and attaches usage to any
+        EmbeddingError raised when validating a billed response.
+        """
         if not texts:
-            return []
+            return [], Usage(model=MODEL, input_tokens=0)
         check_texts(texts, limit=MAX_BATCH_SIZE, what="texts")
         if text_type not in ("query", "document"):
             raise ValueError("text_type must be 'query' or 'document'")
+        price_of(MODEL)
         parameters: dict[str, Any] = {"text_type": text_type, "dimension": DIMENSION}
         if text_type == "query":
             parameters["instruct"] = QUERY_INSTRUCTION
@@ -261,19 +266,45 @@ class DashScopeClient:
             )
         except ApiError as error:
             raise EmbeddingError(str(error)) from None
-        return parse_embeddings(reply, len(texts))
+        usage = parse_total_usage(
+            MODEL,
+            reply,
+            fallback_tokens=estimate_tokens(
+                texts, extra_chars=len(QUERY_INSTRUCTION) if text_type == "query" else 0
+            ),
+        )
+        vectors = billed(usage, lambda: parse_embeddings(reply, len(texts)))
+        return vectors, usage
+
+    def embed_texts(
+        self, texts: Sequence[str], *, text_type: TextType = "document"
+    ) -> list[list[float]]:
+        """Returns one vector per text, validating the size and DashScope's answer."""
+        return self.embed_texts_with_usage(texts, text_type=text_type)[0]
+
+    def embed_query_with_usage(self, query: str) -> tuple[list[float], Usage]:
+        """Embeds a user query with the retrieval instruction and returns its token usage."""
+        check_query(query)
+        vectors, usage = self.embed_texts_with_usage([query], text_type="query")
+        return vectors[0], usage
 
     def embed_query(self, query: str) -> list[float]:
         """Embeds a user query with the retrieval instruction."""
-        check_query(query)
-        return self.embed_texts([query], text_type="query")[0]
+        return self.embed_query_with_usage(query)[0]
 
-    def rerank_titles(self, query: str, titles: Sequence[str]) -> list[tuple[int, float]]:
-        """Ranks candidate titles and returns their original indices and relevance."""
+    def rerank_titles_with_usage(
+        self, query: str, titles: Sequence[str]
+    ) -> tuple[list[tuple[int, float]], Usage]:
+        """Ranks candidate titles and returns their indices, relevance, and token usage.
+
+        Checks that RERANK_MODEL is priced before calling the API and attaches usage to any
+        RerankError raised when validating a billed response.
+        """
         check_query(query)
         if not titles:
-            return []
+            return [], Usage(model=RERANK_MODEL, input_tokens=0)
         check_texts(titles, limit=MAX_RERANK_DOCUMENTS, what="titles")
+        price_of(RERANK_MODEL)
         try:
             reply = self.post(
                 "services/rerank/text-rerank/text-rerank",
@@ -285,7 +316,19 @@ class DashScopeClient:
             )
         except ApiError as error:
             raise RerankError(str(error)) from None
-        return parse_ranking(reply, len(titles))
+        usage = parse_total_usage(
+            RERANK_MODEL,
+            reply,
+            fallback_tokens=estimate_tokens(
+                titles, extra_chars=len(titles) * (len(query) + len(RERANK_INSTRUCTION))
+            ),
+        )
+        ranked = billed(usage, lambda: parse_ranking(reply, len(titles)))
+        return ranked, usage
+
+    def rerank_titles(self, query: str, titles: Sequence[str]) -> list[tuple[int, float]]:
+        """Ranks candidate titles and returns their original indices and relevance."""
+        return self.rerank_titles_with_usage(query, titles)[0]
 
     def chat_json(self, instructions: str, prompt: str) -> dict[str, Any]:
         """A JSON answer from CHAT_MODEL, without reasoning and at a low temperature.
@@ -458,6 +501,35 @@ def is_probability(value: object) -> TypeIs[int | float]:
 def is_count(value: object) -> TypeIs[int]:
     """A token count: a non-negative int."""
     return type(value) is int and value >= 0
+
+
+# Conservative fallback when DashScope omits usage on a billed embedding/rerank call:
+# ~3 chars/token never undercounts English/Spanish text so paid calls are never billed as $0.
+ESTIMATED_CHARS_PER_TOKEN = 3
+
+
+def estimate_tokens(texts: Sequence[str], *, extra_chars: int = 0) -> int:
+    """Conservative token estimate from character counts when an API reply omits usage."""
+    total_chars = sum(len(item) for item in texts) + extra_chars
+    return max(1, (total_chars + ESTIMATED_CHARS_PER_TOKEN - 1) // ESTIMATED_CHARS_PER_TOKEN)
+
+
+def parse_total_usage(model: str, reply: Mapping[str, Any], *, fallback_tokens: int = 0) -> Usage:
+    """Reads `usage.total_tokens` from an embedding or rerank reply.
+
+    DashScope returns `{"usage": {"total_tokens": N}}` for both text-embedding and text-rerank.
+    If usage is missing or malformed on an otherwise valid reply, logs a warning and falls back
+    to `fallback_tokens` (a conservative estimate from the caller) so billed calls are never
+    silently treated as free.
+    """
+    reported = reply.get("usage")
+    tokens = reported.get("total_tokens") if isinstance(reported, Mapping) else None
+    if is_count(tokens):
+        return Usage(model=model, input_tokens=tokens)
+    log.warning(
+        "%s: missing or invalid usage.total_tokens; estimating %d tokens", model, fallback_tokens
+    )
+    return Usage(model=model, input_tokens=fallback_tokens)
 
 
 def parse_decision(reply: dict[str, Any], questions: Mapping[str, Any]) -> Decision:

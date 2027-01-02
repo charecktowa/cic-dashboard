@@ -15,9 +15,10 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
-from cic_dashboard.chat import checks, dictionary, policy, responses, tools
+from cic_dashboard.chat import charts, checks, dictionary, policy, render, responses, tools
 from cic_dashboard.chat.limits import STORE_ERRORS, ChatLimit, ChatLimiter, MonthlyBudget, Slots
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord, logged_arguments
+from cic_dashboard.llm import prices
 from cic_dashboard.llm.dashscope import (
     DashScopeError,
     Decision,
@@ -26,6 +27,7 @@ from cic_dashboard.llm.dashscope import (
     ToolStep,
 )
 from cic_dashboard.llm.prices import Usage, cost
+from cic_dashboard.snapshot import abstracts
 from cic_dashboard.snapshot.store import snapshot_date
 
 TOOLS_MODEL = "qwen3.7-flash"
@@ -44,7 +46,9 @@ TOOL_INSTRUCTIONS = (
     "Computación). Respondes en español. Para cualquier dato sobre personas, laboratorios, "
     "tesis, proyectos o publicaciones del CIC debes usar las herramientas; nunca inventes "
     "nombres ni cifras. Si preguntan si hay o existen estudios, tesis o trabajos sobre algo, "
-    "búscalo siempre. Puedes llamar hasta tres herramientas a la vez. Si preguntan de dónde "
+    "búscalo siempre. Si preguntan de qué trata un artículo mencionado, qué métodos usa o piden "
+    "su resumen, consulta el resumen de ese trabajo. Puedes llamar hasta tres herramientas a la "
+    "vez. Si preguntan de dónde "
     "salen tus datos: del catálogo público de investigación del CIC, del padrón del SNII y de "
     "OpenAlex. No sabes nada de la conducta de nadie ni del ambiente de los laboratorios: si lo "
     "preguntan, dilo. Para saludos, "
@@ -54,7 +58,9 @@ TOOL_INSTRUCTIONS = (
     "listas. No uses palabras con género para hablar de personas "
     "(investigador, asesor, profesor, director), aunque la pregunta las use; di «personas», "
     "«quien asesora» o «quien investiga». No nombres tus "
-    "herramientas ni sus campos."
+    "herramientas ni sus campos. Cuando pidan graficar rankings, laboratorios, producción anual, "
+    "revistas, grupos o tendencias, llama la herramienta correspondiente: la interfaz dibujará la "
+    "gráfica automáticamente."
 )
 
 # The wording tested on 2026-12-10 (evals/chat-2026-12/disc_answers.py), plus the JSON shape
@@ -87,6 +93,9 @@ de uno de sus trabajos copiado tal cual, con el tipo antes de las comillas: "Nom
 laboratorio X, tiene la tesis «Título»". Con una o dos personas puedes dar dos títulos de cada \
 una. No resumas a qué se dedica ni describas sus trabajos con otras palabras. Máximo cuatro \
 personas; deja fuera a quien no tenga un título del tema.
+- Cuando una fila traiga "resumen" (de una consulta de detalle de artículo), resume en español \
+de qué trata el trabajo, sus métodos o enfoque usando solo ese resumen y citando su fila; si \
+"resumen" es null, dilo y limita tu respuesta a los campos disponibles (título, revista o temas).
 - No escribas si hay o no hay trabajos de un tema, ni «no encontré»: empieza con la primera \
 persona. La página aclara debajo que son los más parecidos a la búsqueda.
 - Si la pregunta pide un tipo de trabajo (tesis, proyectos, publicaciones), da los de ese tipo.
@@ -107,7 +116,10 @@ ambiente de un laboratorio. Describe solo la producción registrada.
 no cuentes las filas mostradas ni numeres listas con cifras.
 - Si hay varios candidatos para un nombre, pregunta a cuál se refiere citando sus filas, y no \
 digas nada más de esas personas.
-- Si piden una gráfica, di que aquí no puedes dibujarla y da los datos con palabras.
+- Si piden una gráfica y los RESULTADOS contienen cifras graficables (rankings, laboratorios, \
+producción anual, revistas, grupos o tendencias), la interfaz la dibujará automáticamente debajo: \
+no digas que no puedes dibujarla y resume brevemente los datos. Solo di que no puedes graficarla \
+cuando los RESULTADOS no tengan cifras comparables (por ejemplo, una búsqueda por tema).
 - Si los RESULTADOS no responden la pregunta, devuelve "bloques": [] y "sin_resultados": true.
 - Máximo {ANSWER_WORDS} palabras en total.
 Responde solo con un objeto JSON: \
@@ -124,6 +136,14 @@ class Outcome(StrEnum):
     LIMITED = "limited"
     UNAVAILABLE = "unavailable"
     UNRELIABLE = "unreliable"
+
+
+class Stage(StrEnum):
+    """Human-readable Spanish progress labels emitted during a chat turn."""
+
+    CHECKING = "Revisando la pregunta…"
+    TOOLS = "Buscando en el catálogo del CIC…"
+    ANSWERING = "Redactando la respuesta…"
 
 
 @dataclass(frozen=True)
@@ -149,6 +169,8 @@ class Turn:
     reason: str | None = None
     # A fixed text shown first, before the paragraphs or the fixed text (responses.BY_SEX).
     preface: str | None = None
+    # Declarative chart spec rendered in the UI with Plotly, built only from verified tool rows.
+    chart: charts.ChartSpec | None = None
 
 
 class ChatClient(policy.Decider, Protocol):
@@ -241,6 +263,7 @@ class ChatService:
         *,
         number: int | None = None,
         tab: str | None = None,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         """Answers `message` after `history` (alternating user/assistant turns).
 
@@ -248,6 +271,7 @@ class ChatService:
         per-conversation limit; by default, one more than the questions in `history`. The
         page passes it because its history leaves out the exchanges that ended in a fixed
         text, and those still count. `tab` is the visitor's browser tab, for its own limit.
+        `on_stage`, if provided, receives a Spanish progress label before each stage.
         """
         if number is None:
             number = sum(1 for t in history if t["role"] == "user") + 1
@@ -255,7 +279,9 @@ class ChatService:
         start = self.clock()
         spend = Spend()
         try:
-            result = self.limited_turn(record, spend, visitor, history, message, tab)
+            result = self.limited_turn(
+                record, spend, visitor, history, message, tab, on_stage=on_stage
+            )
         except Exception as error:
             # A bug must not show a trace to a visitor, nor lose what the turn spent.
             log.exception("chat turn failed")
@@ -286,6 +312,8 @@ class ChatService:
         history: Sequence[Mapping[str, str]],
         message: str,
         tab: str | None,
+        *,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         limit = self.limiter.allow(visitor, message=message, earlier_turns=record.turn - 1, tab=tab)
         if limit is not None:
@@ -298,7 +326,7 @@ class ChatService:
             # Checked with the slot held: the turns this one waited for may have spent the rest.
             if not self.budget.allows():
                 return limited(ChatLimit.BUDGET)
-            return self.gated_turn(record, spend, history, message)
+            return self.gated_turn(record, spend, history, message, on_stage=on_stage)
 
     def gated_turn(
         self,
@@ -306,8 +334,11 @@ class ChatService:
         spend: Spend,
         history: Sequence[Mapping[str, str]],
         message: str,
+        *,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         start = self.clock()
+        notify(on_stage, Stage.CHECKING)
         try:
             verdict = policy.gate(self.client, history, message)
         except DashScopeError as error:
@@ -333,11 +364,15 @@ class ChatService:
             return Turn(Outcome.REPLIED, fixed=fixed, reason="data_dates")
         try:
             if not verdict.by_sex:
-                return self.answered_turn(record, spend, history, message, verdict)
+                return self.answered_turn(
+                    record, spend, history, message, verdict, on_stage=on_stage
+                )
             # "¿Qué profesoras trabajan en IA?": the models see "¿Qué personas…?", and the
             # visitor reads first why the answer is not filtered, also over "No encontré…",
             # which could read as "no women". A failed answer needs no reason.
-            turn = self.answered_turn(record, spend, history, policy.neutral(message), verdict)
+            turn = self.answered_turn(
+                record, spend, history, policy.neutral(message), verdict, on_stage=on_stage
+            )
             if turn.outcome is Outcome.UNRELIABLE:
                 return turn
             return replace(turn, preface=responses.BY_SEX)
@@ -354,6 +389,8 @@ class ChatService:
         history: Sequence[Mapping[str, str]],
         message: str,
         verdict: policy.Verdict,
+        *,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         conversation = [*recent(history), {"role": "user", "content": message}]
         start = self.clock()
@@ -372,7 +409,8 @@ class ChatService:
         if not calls:
             record.tools_ms = self.ms_since(start)
             return self.reply(record, step.text)
-        run = self.run_tools(calls)
+        notify(on_stage, Stage.TOOLS)
+        run = self.run_tools(spend, calls)
         if run.failures:
             # Bad arguments go back to the tool model once, with what was wrong. Only the
             # failed calls are redone: at most MAX_TOOL_CALLS calls return data in a turn.
@@ -383,7 +421,7 @@ class ChatService:
             )
             again = retry.calls[: len(run.failures)]
             if again:
-                retried = self.run_tools(again, run)
+                retried = self.run_tools(spend, again, run)
                 retried.failures += unresolved(run.failures, retried.succeeded)
                 run = retried
         record.tools = run.calls
@@ -395,10 +433,40 @@ class ChatService:
             record.error = "tools"
             return Turn(Outcome.UNAVAILABLE, fixed=responses.UNAVAILABLE)
         if not rows:
-            return Turn(Outcome.NO_RESULTS, fixed=responses.NO_RESULTS)
+            fixed = responses.NO_ABSTRACT if "work_abstract" in run.used else responses.NO_RESULTS
+            return Turn(Outcome.NO_RESULTS, fixed=fixed)
+        if _only_empty_abstracts(run, rows):
+            return Turn(Outcome.NO_RESULTS, fixed=responses.NO_ABSTRACT)
+        return self._answer_from_rows(
+            record, spend, conversation, rows, run, message=message, on_stage=on_stage
+        )
+
+    def _answer_from_rows(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        conversation: Sequence[Mapping[str, str]],
+        rows: Mapping[int, Mapping[str, Any]],
+        run: ToolRun,
+        *,
+        message: str = "",
+        on_stage: Callable[[str], None] | None = None,
+    ) -> Turn:
+        """Builds a checked answer via deterministic render, select-render, or prose."""
+        if not run.failures:
+            candidates = render.render_candidates(run.payloads)
+            if candidates is not None:
+                return self.checked(record, candidates, rows, run, message=message)
+            people_list = render.render_people_list(run.used, run.payloads, message=message)
+            if people_list is not None:
+                return self.checked(record, people_list, rows, run, message=message, max_words=None)
         answer_messages = [*conversation, results_message(run)]
-        answer = self.generate_answer(record, spend, answer_messages, rows)
-        return self.checked(record, answer, rows, run)
+        notify(on_stage, Stage.ANSWERING)
+        if render.is_semantic_search(run.used, run.payloads):
+            answer = self.generate_search_answer(record, spend, answer_messages, rows)
+        else:
+            answer = self.generate_answer(record, spend, answer_messages, rows)
+        return self.checked(record, answer, rows, run, message=message)
 
     def draft_answer(self, spend: Spend, messages: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """Calls the answer model once, records its spend, and normalizes the JSON keys."""
@@ -413,6 +481,32 @@ class ChatService:
         # of blocks, with nothing else wrong. No blocks means nothing fits.
         return {"sin_resultados": not answer.get("bloques"), **answer}
 
+    def draft_search_selection(
+        self, spend: Spend, messages: Sequence[Mapping[str, Any]]
+    ) -> dict[str, Any]:
+        """Calls the answer model for a compact semantic-search selection and records its spend."""
+        selection, usage = self.client.chat_structured(
+            ANSWER_MODEL,
+            render.SEARCH_SELECT_INSTRUCTIONS,
+            messages,
+            list_key="seleccion",
+        )
+        spend.add(usage)
+        return selection
+
+    def _draft_and_repair(
+        self,
+        spend: Spend,
+        messages: Sequence[Mapping[str, Any]],
+        rows: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Drafts a full prose answer and retries once if deterministic checks find a problem."""
+        answer = self.draft_answer(spend, messages)
+        problems = checks.check(answer, rows, self.roster())
+        if problems:
+            answer = self.draft_answer(spend, [*messages, repair_message(answer, problems)])
+        return answer
+
     def generate_answer(
         self,
         record: TurnRecord,
@@ -423,10 +517,42 @@ class ChatService:
         """Drafts an answer and retries once if deterministic checks find a fixable problem."""
         start = self.clock()
         try:
-            answer = self.draft_answer(spend, messages)
-            problems = checks.check(answer, rows, self.roster())
-            if problems:
-                answer = self.draft_answer(spend, [*messages, repair_message(answer, problems)])
+            return self._draft_and_repair(spend, messages, rows)
+        finally:
+            record.answer_ms = self.ms_since(start)
+
+    def generate_search_answer(
+        self,
+        record: TurnRecord,
+        spend: Spend,
+        messages: Sequence[Mapping[str, Any]],
+        rows: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Selects relevant semantic search works via compact JSON and renders them verbatim.
+
+        Falls back once to the standard prose answer flow if the selection JSON is invalid or
+        its rendered blocks fail deterministic checks.
+        """
+        start = self.clock()
+        try:
+            try:
+                selection = self.draft_search_selection(spend, messages)
+            except DashScopeError as error:
+                if error.usage is None:
+                    raise
+                spend.add(error.usage)
+                log.warning("search selection unreadable (%s); falling back to full answer", error)
+                return self._draft_and_repair(spend, messages, rows)
+            try:
+                answer = render.render_search_selection(selection, rows)
+                intro = render.parse_intro(selection.get("intro", ""))
+            except render.SelectionError as error:
+                log.warning("search selection invalid (%s); falling back to full answer", error)
+                return self._draft_and_repair(spend, messages, rows)
+            roster = self.roster()
+            if (intro and checks.check_reply(intro, roster)) or checks.check(answer, rows, roster):
+                log.warning("rendered search selection failed checks; falling back to full answer")
+                return self._draft_and_repair(spend, messages, rows)
             return answer
         finally:
             record.answer_ms = self.ms_since(start)
@@ -448,9 +574,19 @@ class ChatService:
         spend.add(step.usage)
         return step
 
-    def run_tools(self, calls: Sequence[ToolCall], earlier: ToolRun | None = None) -> ToolRun:
+    def run_tools(
+        self,
+        spend: Spend,
+        calls: Sequence[ToolCall],
+        earlier: ToolRun | None = None,
+    ) -> ToolRun:
         """Runs the calls, numbering rows after `earlier`'s; a failed call's error is kept
-        for the retry and its payload dropped."""
+        for the retry and its payload dropped.
+
+        Collects any paid backend usage reported during tool execution (such as query
+        embeddings and title reranking on cache misses) and adds it to `spend`, even if a
+        later step fails.
+        """
         run = (
             ToolRun()
             if earlier is None
@@ -461,19 +597,24 @@ class ChatService:
                 next_row=earlier.next_row,
             )
         )
-        catalog = {*self.roster(), *tools.METRICS}
+        catalog = {*self.roster(), *tools.telemetry_catalog_values()}
         keys = tools.argument_names()
-        for call in calls:
-            output = self.tools.run(call.name, call.arguments, first_row=run.next_row)
-            arguments = logged_arguments(call.arguments, catalog, keys.get(call.name, ()))
-            run.calls.append({"name": call.name, "arguments": arguments})
-            if "error" in output.payload:
-                run.failures.append((call.name, str(output.payload["error"])))
-                continue
-            run.succeeded.append(call.name)
-            run.payloads.append(output.payload)
-            run.used.add(call.name)
-            run.next_row = output.next_row
+        with prices.collect_usage() as search_usages:
+            try:
+                for call in calls:
+                    output = self.tools.run(call.name, call.arguments, first_row=run.next_row)
+                    arguments = logged_arguments(call.arguments, catalog, keys.get(call.name, ()))
+                    run.calls.append({"name": call.name, "arguments": arguments})
+                    if "error" in output.payload:
+                        run.failures.append((call.name, str(output.payload["error"])))
+                        continue
+                    run.succeeded.append(call.name)
+                    run.payloads.append(output.payload)
+                    run.used.add(call.name)
+                    run.next_row = output.next_row
+            finally:
+                for usage in search_usages:
+                    spend.add(usage)
         return run
 
     def reply(self, record: TurnRecord, text: str) -> Turn:
@@ -490,8 +631,11 @@ class ChatService:
         answer: dict[str, Any],
         rows: Mapping[int, Mapping[str, Any]],
         run: ToolRun,
+        *,
+        message: str = "",
+        max_words: int | None = checks.MAX_ANSWER_WORDS,
     ) -> Turn:
-        problems = checks.check(answer, rows, self.roster())
+        problems = checks.check(answer, rows, self.roster(), max_words=max_words)
         if problems:
             record.failed_checks = sorted({p.rule for p in problems})
             return Turn(Outcome.UNRELIABLE, fixed=responses.UNRELIABLE)
@@ -508,11 +652,22 @@ class ChatService:
                 replace(p, text=checks.with_catalog_labs(p.text, labs)) for p in parsed.paragraphs
             ),
             sources=tuple(source(n, rows[n], roster) for n in cited),
-            notes=notes(run),
+            notes=notes(run, rows=rows, paragraphs=parsed.paragraphs),
+            chart=charts.build_chart(message, run.used, run.payloads),
         )
 
     def ms_since(self, start: float) -> int:
         return round((self.clock() - start) * 1000)
+
+
+def notify(on_stage: Callable[[str], None] | None, stage: Stage) -> None:
+    """Emits the current turn stage label to `on_stage`, isolating any UI observer errors."""
+    if on_stage is None:
+        return
+    try:
+        on_stage(str(stage))
+    except Exception:
+        log.debug("chat stage callback failed", exc_info=True)
 
 
 def limited(limit: ChatLimit) -> Turn:
@@ -591,31 +746,101 @@ def source(n: int, row: Mapping[str, Any], roster: set[str]) -> Source:
     """A cited row's footnote: whom or what it is about."""
     doi = row.get("doi") if isinstance(row.get("doi"), str) else None
     # A work is named by its title, before the lab it belongs to.
-    for key in ("nombre", "otra_persona", "titulo", "laboratorio", "termino"):
+    for key in (
+        "nombre",
+        "otra_persona",
+        "titulo",
+        "revista",
+        "laboratorio",
+        "termino",
+        "snii_nivel",
+        "medida",
+        "tipo",
+    ):
         value = row.get(key)
         if isinstance(value, str) and value:
             person = value if key in {"nombre", "otra_persona"} and value in roster else None
             return Source(n, value, person, doi or None)
+    if type(row.get("anio")) is int:
+        return Source(n, str(row["anio"]), None, doi or None)
     return Source(n, f"Resultado {n}")
 
 
-def notes(run: ToolRun) -> tuple[str, ...]:
+def _only_empty_abstracts(run: ToolRun, rows: Mapping[int, Mapping[str, Any]]) -> bool:
+    """Whether `work_abstract` ran alone and none of its matched rows carries an abstract."""
+    return run.used == {"work_abstract"} and all(
+        row.get("resumen") is None for row in rows.values()
+    )
+
+
+def _shown_with_abstract(row: Mapping[str, Any], shown_text: str) -> bool:
+    """Whether `row` has an OpenAlex snippet AND its closest work was actually shown in text."""
+    if not (isinstance(row.get("resumen_cercano"), str) and row["resumen_cercano"].strip()):
+        return False
+    closest = row.get("trabajo_mas_cercano")
+    if isinstance(closest, Mapping):
+        closest = closest.get("tipo_y_titulo")
+    if not isinstance(closest, str) or not closest.strip():
+        return False
+    _, title, _ = abstracts.parse_work_label(closest)
+    title_norm = abstracts.title_key(title)
+    return bool(title_norm) and title_norm in abstracts.title_key(shown_text)
+
+
+def _cited_abstract_offer(
+    rows: Mapping[int, Mapping[str, Any]], paragraphs: Sequence[checks.Paragraph]
+) -> str | None:
+    """Returns a follow-up offer when at least one shown publication has `resumen_cercano`."""
+    people_with_abstract: list[str] = []
+    any_abstract = False
+    for paragraph in paragraphs:
+        for row_n in paragraph.sources:
+            row = rows.get(row_n)
+            if not isinstance(row, Mapping) or not _shown_with_abstract(row, paragraph.text):
+                continue
+            any_abstract = True
+            person = row.get("nombre")
+            if isinstance(person, str) and person.strip():
+                people_with_abstract.append(person.strip())
+    return responses.abstract_offer_note(people_with_abstract) if any_abstract else None
+
+
+def _ranking_note(run: ToolRun) -> str | None:
+    """Builds the ranking coverage note if `rank_people` actually returned a metric."""
+    metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
+    if not metrics:
+        return None
+    sources = {
+        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC" for m in metrics
+    }
+    return responses.ranking_note(sources)
+
+
+def _uses_snii_catalog(run: ToolRun) -> bool:
+    """True when a `query_catalog` payload filtered or grouped by SNII level."""
+    return "query_catalog" in run.used and any(
+        "snii_nivel_filtrado" in p or p.get("agrupar_por") == "snii_nivel" for p in run.payloads
+    )
+
+
+def notes(
+    run: ToolRun,
+    *,
+    rows: Mapping[int, Mapping[str, Any]] | None = None,
+    paragraphs: Sequence[checks.Paragraph] = (),
+) -> tuple[str, ...]:
     """What a search shows, and what a ranking counts and where.
     Fixed texts: left to say whether there are works on a topic, the model wrote «no encontré
     trabajos sobre misoginia» above three of them (2026-12-24)."""
     found = []
     if "search_works" in run.used:
         found.append(responses.SEARCH_NOTE)
-    if "rank_people" in run.used:
-        metrics = {p["metrica"] for p in run.payloads if "metrica" in p}
-        # None when the tool asked which lab was meant instead of ranking.
-        if metrics:
-            found.append(
-                responses.ranking_note(
-                    {
-                        "OpenAlex" if m in tools.OPENALEX_METRICS else "el catálogo del CIC"
-                        for m in metrics
-                    }
-                )
-            )
+        if rows and paragraphs and "work_abstract" not in run.used:
+            offer = _cited_abstract_offer(rows, paragraphs)
+            if offer is not None:
+                found.append(offer)
+    if "rank_people" in run.used and (ranking := _ranking_note(run)) is not None:
+        found.append(ranking)
+    if _uses_snii_catalog(run):
+        found.append(responses.SNII_NOTE)
     return tuple(found)

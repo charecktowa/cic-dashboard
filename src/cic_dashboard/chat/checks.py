@@ -75,6 +75,8 @@ OPENALEX_DATA_KEYS = frozenset(
         "openalex_h_index",
         "openalex_vinculados",
         "openalex_citas_suma",
+        "resumen",
+        "temas_openalex",
     }
 )
 
@@ -281,7 +283,11 @@ MAX_REPLY_WORDS = 120
 
 
 def check(
-    answer: Mapping[str, Any], rows: Mapping[int, Mapping[str, Any]], roster: Sequence[str]
+    answer: Mapping[str, Any],
+    rows: Mapping[int, Mapping[str, Any]],
+    roster: Sequence[str],
+    *,
+    max_words: int | None = MAX_ANSWER_WORDS,
 ) -> list[Problem]:
     """Every rule the answer breaks; an empty list means it may be shown."""
     try:
@@ -292,8 +298,9 @@ def check(
     problems: list[Problem] = []
     for paragraph in parsed.paragraphs:
         problems += check_paragraph(paragraph, rows, names)
-    words = sum(len(CITATION.sub(" ", p.text).split()) for p in parsed.paragraphs)
-    problems += length_problems(words, MAX_ANSWER_WORDS)
+    if max_words is not None:
+        words = sum(len(CITATION.sub(" ", p.text).split()) for p in parsed.paragraphs)
+        problems += length_problems(words, max_words)
     return problems
 
 

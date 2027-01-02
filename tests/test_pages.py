@@ -17,7 +17,7 @@ from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Feedback
 
 from cic_dashboard.chat import responses
-from cic_dashboard.chat.agent import ChatService, Outcome, Source, Turn
+from cic_dashboard.chat.agent import ChatService, Outcome, Source, Stage, Turn
 from cic_dashboard.chat.checks import Paragraph
 from cic_dashboard.chat.limits import ChatLimit
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord
@@ -951,7 +951,7 @@ def test_a_lab_without_openalex_profiles_says_so() -> None:
 @pytest.fixture
 def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """Encuentra tu lab with a key and an index, and a fake API that records each call."""
-    from cic_dashboard.llm import dashscope
+    from cic_dashboard.llm import dashscope, prices
     from cic_pipeline import title_documents
 
     documents = title_documents.collect_title_documents(DATA)
@@ -967,17 +967,19 @@ def semantic_finder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     index.write_parquet(path)
     calls: list[str] = []
 
-    def embed(query: str) -> list[float]:
+    def embed(query: str) -> tuple[list[float], prices.Usage]:
         calls.append(f"embedding: {query}")
-        return unit
+        return unit, prices.Usage(dashscope.MODEL, 15)
 
-    def rerank(query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
+    def rerank(query: str, titles: tuple[str, ...]) -> tuple[list[tuple[int, float]], prices.Usage]:
         calls.append(f"rerank: {query}")
-        return [(i, 1.0 - i / 1000) for i in range(len(titles))]
+        return [(i, 1.0 - i / 1000) for i in range(len(titles))], prices.Usage(
+            dashscope.RERANK_MODEL, len(titles) * 20
+        )
 
     monkeypatch.setenv("DASHSCOPE_API_KEY", "llave-de-prueba")
-    monkeypatch.setattr(dashscope.DashScopeClient, "embed_query", staticmethod(embed))
-    monkeypatch.setattr(dashscope.DashScopeClient, "rerank_titles", staticmethod(rerank))
+    monkeypatch.setattr(dashscope.DashScopeClient, "embed_query_with_usage", staticmethod(embed))
+    monkeypatch.setattr(dashscope.DashScopeClient, "rerank_titles_with_usage", staticmethod(rerank))
     yield calls
     path.unlink()
 
@@ -1197,6 +1199,46 @@ def test_finder_lists_up_to_five_related_works(
         lines = expander.text[0].value.splitlines()
         assert lines == [f"• {work}" for work in row["related"]]
         assert 1 <= len(lines) <= 5
+
+
+@pytest.mark.usefixtures("tables", "semantic_finder")
+def test_finder_shows_the_works_behind_each_lab(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cic_dashboard.search import recommend
+
+    # What recommend() hands the page, to compare it with what is shown.
+    found: list[pl.DataFrame] = []
+    original = recommend.recommend
+
+    def recorded(*args: object, **kwargs: object) -> pl.DataFrame:
+        result = original(*args, **kwargs)  # type: ignore[arg-type]
+        if kwargs.get("group_by") == "lab":
+            found.append(result)
+        return result
+
+    monkeypatch.setattr(recommend, "recommend", recorded)
+    app = search_finder(open_page("encuentra"), "robots que clasifican imágenes de hospitales")
+    assert not app.exception, app.exception
+    (labs,) = found
+    rows = labs.head(5).rows(named=True)
+    assert rows
+    expected = {f"{row['lab']} ({row['evidence_count']})": row["related"] for row in rows}
+    # In the order of the results, each lab with its own works.
+    shown = [e for e in app.expander if e.label in expected]
+    assert [e.label for e in shown] == list(expected)
+    for expander in shown:
+        assert expander.text[0].value.splitlines() == [
+            f"• {work}" for work in expected[expander.label]
+        ]
+
+
+@pytest.mark.usefixtures("tables")
+def test_the_term_search_shows_no_works_by_lab() -> None:
+    app = search_finder(open_page("encuentra"), "deep learning")
+    assert not app.exception, app.exception
+    assert "Obras de cada laboratorio" not in [s.value for s in app.subheader]
+    # Nor the list without its heading. "Robótica y Mecatrónica (3)" is how a lab's would read.
+    labs = store.load("lab_stats")["lab"].to_list()
+    assert not [e.label for e in app.expander if e.label.startswith(tuple(f"{x} (" for x in labs))]
 
 
 @pytest.fixture
@@ -1687,6 +1729,8 @@ class ChatTurns:
     )
     answers: list[Turn] = field(default_factory=list)
     tabs: list[str | None] = field(default_factory=list)
+    emit_stages: list[str] = field(default_factory=list)
+    received_on_stage: list[bool] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -1703,9 +1747,14 @@ def chat_turns(monkeypatch: pytest.MonkeyPatch) -> ChatTurns:
         *,
         number: int | None = None,
         tab: str | None = None,
+        on_stage: Callable[[str], None] | None = None,
     ) -> Turn:
         recorder.tabs.append(tab)
         recorder.calls.append((session, visitor, list(history), message, number))
+        recorder.received_on_stage.append(on_stage is not None)
+        if on_stage is not None:
+            for label in recorder.emit_stages:
+                on_stage(label)
         if recorder.answers:
             return recorder.answers.pop(0)
         return chat_answer(f"Respuesta a {message}")
@@ -1802,7 +1851,7 @@ def test_an_example_question_is_asked(chat_turns: ChatTurns) -> None:
     app = open_page("pregunta")
     next(b for b in app.button if b.key == "example-1").click().run()
     assert not app.exception, app.exception
-    assert chat_turns.calls[0][3] == "¿Quién ha dirigido más tesis de doctorado?"
+    assert chat_turns.calls[0][3] == "¿Qué laboratorios tienen trabajos sobre salud?"
 
 
 @pytest.mark.usefixtures("tables")
@@ -1882,7 +1931,7 @@ def test_the_chat_searches_through_the_finder_limits(
         DashScopeClient,
         "chat_structured",
         lambda self, *args, **options: (
-            {"bloques": [], "sin_resultados": True},
+            {"sin_resultados": True, "intro": "", "seleccion": []},
             Usage("qwen3.8-flash", 1500, 10),
         ),
     )
@@ -1896,6 +1945,19 @@ def test_the_chat_searches_through_the_finder_limits(
         return allow_chat(self, visitor, **kwargs)
 
     monkeypatch.setattr(ChatLimiter, "allow", counted)
+    # Cache miss billed both embedding (15 tokens) and rerank tokens into telemetry; a second
+    # identical search hits @st.cache_data and records zero search tokens.
+    from cic_dashboard.llm import dashscope, prices
+
+    reported: list[Usage] = []
+    real_report = prices.report_usage
+
+    def capture_usage(usage: Usage | None) -> None:
+        if usage is not None:
+            reported.append(usage)
+        real_report(usage)
+
+    monkeypatch.setattr(prices, "report_usage", capture_usage)
     st.cache_data.clear()
     app = ask_chat(open_page("pregunta"), "¿Quién trabaja en visión por computadora?")
     assert not app.exception, app.exception
@@ -1905,6 +1967,58 @@ def test_the_chat_searches_through_the_finder_limits(
     [(counter, client)] = charged
     assert counter is search_limiter()
     assert chat_visitors == [client]
+    embed_usages = [u for u in reported if u.model == dashscope.MODEL]
+    rerank_usages = [u for u in reported if u.model == dashscope.RERANK_MODEL]
+    assert embed_usages == [Usage(dashscope.MODEL, 15)]
+    assert len(rerank_usages) == 1
+    assert rerank_usages[0].input_tokens > 0
+    first_row = Telemetry(chat_db_path()).turns_since(0)[-1]
+
+    reported.clear()
+    app = ask_chat(app, "¿Quién trabaja en visión por computadora?")
+    assert not app.exception, app.exception
+    assert reported == []
+    second_row = Telemetry(chat_db_path()).turns_since(0)[-1]
+    assert first_row["input_tokens"] - second_row["input_tokens"] == (
+        embed_usages[0].input_tokens + rerank_usages[0].input_tokens
+    )
+    assert first_row["cost_usd"] - second_row["cost_usd"] == pytest.approx(
+        prices.cost(embed_usages[0]) + prices.cost(rerank_usages[0])
+    )
+
+
+@pytest.mark.usefixtures("tables")
+def test_chat_page_updates_status_widget_with_turn_stages(
+    chat_turns: ChatTurns, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import contextmanager
+
+    import streamlit as st
+
+    opened: list[tuple[str, str]] = []
+    updates: list[dict[str, Any]] = []
+
+    class FakeStatus:
+        def update(self, **kwargs: Any) -> None:
+            updates.append(kwargs)
+
+    @contextmanager
+    def fake_status(label: str, *, state: str = "running", **_kwargs: Any) -> Iterator[FakeStatus]:
+        opened.append((label, state))
+        yield FakeStatus()
+
+    monkeypatch.setattr(st, "status", fake_status)
+    chat_turns.emit_stages = [str(Stage.CHECKING), str(Stage.TOOLS), str(Stage.ANSWERING)]
+    app = ask_chat(open_page("pregunta"), "¿Quién trabaja en robots?")
+    assert not app.exception, app.exception
+    assert chat_turns.received_on_stage == [True]
+    assert opened == [(str(Stage.CHECKING), "running")]
+    assert updates == [
+        {"label": str(Stage.CHECKING)},
+        {"label": str(Stage.TOOLS)},
+        {"label": str(Stage.ANSWERING)},
+        {"label": "Listo", "state": "complete", "expanded": False},
+    ]
 
 
 @pytest.mark.usefixtures("tables")
@@ -2146,6 +2260,56 @@ def test_tied_trend_terms_keep_their_order() -> None:
     rising = analytics.rising_terms(4, 1)
     assert rising["change"].n_unique() < rising.height, "the fake catalog must have ties"
     assert rising.equals(rising.sort("change", "term"))
+
+
+@pytest.mark.usefixtures("after_new_year")
+def test_the_new_year_moves_no_window_past_the_catalog() -> None:
+    assert analytics.rising_terms(4, 1).equals(analytics.rising_terms(4, 1, year=YEAR - 1))
+
+    topics = open_page("temas")
+    assert not topics.exception, topics.exception
+    assert any(
+        f"**{YEAR - 4}–{YEAR - 1}**" in m.value and f"**{YEAR - 8}–{YEAR - 5}**" in m.value
+        for m in topics.markdown
+    )
+
+    production = open_page("produccion")
+    assert not production.exception, production.exception
+    years = production.slider[0]
+    assert (years.max, years.value[1]) == (YEAR, YEAR)
+    race = next(spec for spec in chart_specs(production) if spec.get("frames"))
+    assert race["frames"][-1]["name"] == str(YEAR)
+
+    # Inicio leaves out the year the catalog was read in: its data is partial.
+    home = open_page("inicio")
+    assert not home.exception, home.exception
+    card = next(m for m in home.metric if m.label == "Artículos y congresos")
+    assert f"–{YEAR - 1})" in card.help
+    assert f"No se incluye {YEAR} " in card.help
+    # "The last 5 years" are five, the snapshot's included.
+    recent = store.load("language").filter(
+        pl.col("year").is_between(YEAR - 4, YEAR) & pl.col("source").is_in(["Artículo", "Congreso"])
+    )
+    share = format_.ratio(recent["english"].sum(), recent["titles"].sum())
+    assert any(f"El **{share:.0%}** de los artículos" in m.value for m in home.markdown)
+
+
+@pytest.mark.usefixtures("tables")
+def test_a_snapshot_read_in_january_compares_complete_years(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    december = analytics.rising_terms(4, 1)
+    monkeypatch.setattr(store, "snapshot_date", lambda: datetime.date(YEAR + 1, 1, 2))
+    # The new export's own year, almost empty, stays out; the one that just ended comes in.
+    january = analytics.rising_terms(4, 1)
+    assert january.equals(analytics.rising_terms(4, 1, year=YEAR))
+    assert not january.equals(december)
+
+
+@pytest.mark.usefixtures("after_new_year")
+def test_the_year_of_the_snapshot_stays_partial_after_the_new_year() -> None:
+    assert "son parciales" in (charts.sparkline_help(pl.DataFrame({"year": [YEAR]})) or "")
+    assert "son parciales" not in (charts.sparkline_help(pl.DataFrame({"year": [YEAR - 1]})) or "")
 
 
 def test_acquire_slot_times_out_instead_of_hanging() -> None:

@@ -1,4 +1,4 @@
-"""The chat's six read-only tools over the snapshot: what the model sees and what runs.
+"""The chat's read-only tools over the snapshot: what the model sees and what runs.
 
 Every tool reads the snapshot and nothing else (search_works goes through the finder's own
 SearchService, with its limits and billing). None takes or returns a personal trait, and
@@ -19,13 +19,20 @@ from typing import Any
 
 import polars as pl
 
+from cic_dashboard import text
 from cic_dashboard.chat import dictionary, names
 from cic_dashboard.config import current_year
 from cic_dashboard.domain import HIDDEN_WORK_TYPES, ROLES
 from cic_dashboard.llm.dashscope import MAX_QUERY_CHARS
 from cic_dashboard.search.service import Results
+from cic_dashboard.snapshot import abstracts, views
 from cic_dashboard.snapshot.analytics import distinctive, rising_terms, unique_duos
-from cic_dashboard.snapshot.store import load, load_optional
+from cic_dashboard.snapshot.store import (
+    last_complete_year,
+    load,
+    load_optional,
+    snapshot_year,
+)
 
 log = logging.getLogger("cic.chat")
 
@@ -48,6 +55,14 @@ RECENT_WORKS = 5
 SHOWN_TERMS = 5
 SHOWN_PAIRS = 8
 SHOWN_LAB_LINKS = 10
+SHOWN_ABSTRACTS = 3
+SHOWN_SIGNATURE_TERMS = 8
+SHOWN_VENUES = 10
+DEFAULT_SERIES_YEARS = 20
+MAX_SERIES_YEARS = 35
+MAX_SEARCH_SNIPPET_CHARS = 280
+MAX_CHAT_ABSTRACT_CHARS = 1200
+MAX_TITLE_QUERY_CHARS = 200
 # compare_labs says which lab leads each of these, in the words an answer can use: left to
 # read 15 labs, the model named one with 82 projects as first when another had 166 (2026-12-23).
 LAB_MEASURES = {
@@ -87,6 +102,58 @@ OPENALEX_METRICS = {
     "openalex_h_index": "h_index",
 }
 METRICS = [*THESIS_METRICS, *PUBLICATION_METRICS, *PROJECT_METRICS, *OPENALEX_METRICS]
+
+# query_catalog: curated views, filterable metrics, SNII levels, sources, and grouping axes.
+CATALOG_VIEWS = ("personas", "resumen_cic", "produccion_anual", "revistas")
+CATALOG_SOURCES = ("catalogo", "openalex")
+SNII_FILTER_LEVELS = ("cualquiera", *views.SNII_LEVEL_ORDER)
+# Accent- and case-insensitive lookup so "Emerito" or "nivel iii" map cleanly to canonical values.
+SNII_LEVEL_CANONICAL = {
+    **{" ".join(text.words(level)): level for level in SNII_FILTER_LEVELS},
+    "nivel 1": "Nivel I",
+    "nivel 2": "Nivel II",
+    "nivel 3": "Nivel III",
+}
+GROUP_BY_FIELDS = ("laboratorio", "snii_nivel")
+VIEW_METRIC_COLUMNS = {
+    "tesis_dirigidas": "theses_directed",
+    "tesis_dirigidas_maestria": "theses_directed_masters",
+    "tesis_dirigidas_doctorado": "theses_directed_doctorate",
+    "publicaciones": "outputs",
+    "articulos": "articles",
+    "congresos": "conferences",
+    "proyectos": "projects",
+    "proyectos_responsable": "projects_led",
+    "openalex_trabajos": "openalex_works",
+    "openalex_citas": "openalex_citations",
+    "openalex_h_index": "openalex_h_index",
+}
+METRIC_LABELS = {
+    "tesis_dirigidas": "tesis dirigidas",
+    "tesis_dirigidas_maestria": "tesis dirigidas de maestría",
+    "tesis_dirigidas_doctorado": "tesis dirigidas de doctorado",
+    "publicaciones": "publicaciones en el catálogo del CIC",
+    "articulos": "artículos en el catálogo del CIC",
+    "congresos": "trabajos de congreso en el catálogo del CIC",
+    "proyectos": "proyectos registrados",
+    "proyectos_responsable": "proyectos como responsable técnico",
+    "openalex_trabajos": "trabajos en OpenAlex",
+    "openalex_citas": "citas en OpenAlex",
+    "openalex_h_index": "índice h en OpenAlex",
+}
+# Gender-neutral labels for totals.parquet ("Personas investigadoras" fails `genero`).
+CIC_TOTAL_LABELS = {
+    "Personas investigadoras": "personas adscritas al CIC",
+    "Laboratorios": "laboratorios del CIC",
+    "Tesis": "tesis registradas",
+    "Proyectos": "proyectos de investigación",
+    "Artículos y congresos": "artículos y trabajos en congreso",
+}
+CATALOG_SOURCE = "catálogo del CIC"
+PERSON_OR_LAB_ERROR = "Usa person o lab, no los dos."
+SCOPE_ALL_CIC = "todo el CIC"
+SCOPE_THAT_LAB = "ese laboratorio"
+SCOPE_THAT_PERSON = "esa persona"
 
 # list_works: what it lists, and the order each kind allows.
 WORK_KINDS = [
@@ -181,8 +248,25 @@ TOOL_NAMES = frozenset(
         "topic_trends",
         "collaborations",
         "list_works",
+        "work_abstract",
+        "query_catalog",
     ]
 )
+
+
+def telemetry_catalog_values() -> frozenset[str]:
+    """Closed enum values safe to record verbatim in telemetry argument logs."""
+    return frozenset(
+        [
+            *METRICS,
+            *CATALOG_VIEWS,
+            *CATALOG_SOURCES,
+            *SNII_FILTER_LEVELS,
+            *GROUP_BY_FIELDS,
+            *WORK_KINDS,
+            *BETWEEN,
+        ]
+    )
 
 
 def definitions() -> list[Payload]:
@@ -190,6 +274,7 @@ def definitions() -> list[Payload]:
     text = {"type": "string", "minLength": 1, "maxLength": 120}
     # Named, or «el h-index más alto en Ciberseguridad» reads as a topic to search.
     a_lab = text | {"description": f"Un laboratorio del CIC: {'; '.join(lab_names())}."}
+    data_year = last_data_year()
     return [
         function(
             "search_works",
@@ -234,7 +319,7 @@ def definitions() -> list[Payload]:
             "laboratorio, pásalo en lab.",
             {
                 "metric": {"type": "string", "enum": METRICS},
-                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": current_year()},
+                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": data_year},
                 "lab": a_lab,
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
             },
@@ -243,8 +328,8 @@ def definitions() -> list[Payload]:
         function(
             "compare_labs",
             "Compara laboratorios del CIC: investigadores, tesis, publicaciones, proyectos, "
-            "SNII y OpenAlex, y dice cuál tiene el valor más alto de cada medida. Sin labs, "
-            "compara todos.",
+            "SNII y OpenAlex, y dice cuál tiene el valor más alto de cada medida (incluido cuál "
+            "es el laboratorio más grande). Sin labs, compara todos.",
             {
                 "labs": {
                     "type": "array",
@@ -258,7 +343,8 @@ def definitions() -> list[Payload]:
         function(
             "topic_trends",
             "Términos de los títulos del CIC: los más frecuentes, los que más crecen y los que "
-            "más bajan, en los últimos años y en el periodo anterior de la misma duración.",
+            "más bajan, en los últimos años completos y en el periodo anterior de la misma "
+            "duración.",
             {"years": {"type": "integer", "minimum": TREND_YEARS[0], "maximum": TREND_YEARS[1]}},
             [],
         ),
@@ -274,7 +360,7 @@ def definitions() -> list[Payload]:
                 "kind": {"type": "string", "enum": WORK_KINDS},
                 "person": text,
                 "lab": a_lab,
-                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": current_year()},
+                "since_year": {"type": "integer", "minimum": FIRST_YEAR, "maximum": data_year},
                 "order": {"type": "string", "enum": WORK_ORDERS},
                 "role": {"type": "string", "enum": [LEADS]},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
@@ -289,6 +375,91 @@ def definitions() -> list[Payload]:
             "otros.",
             {"person": text, "lab": a_lab, "between": {"type": "string", "enum": BETWEEN}},
             [],
+        ),
+        function(
+            "work_abstract",
+            "Devuelve el resumen (abstract) y temas en OpenAlex de un artículo o trabajo de "
+            "congreso concreto del CIC. Úsala cuando pregunten de qué trata un artículo "
+            "mencionado, qué métodos o datos usa, o pidan más detalle sobre una publicación. "
+            "No busca por tema general (para eso está search_works); las tesis y proyectos del "
+            "CIC no tienen resumen en OpenAlex.",
+            {
+                "title": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": MAX_TITLE_QUERY_CHARS,
+                    "description": "Título o fragmento distintivo del artículo o trabajo.",
+                },
+                "person": text,
+            },
+            ["title"],
+        ),
+        function(
+            "query_catalog",
+            "Consulta vistas curadas del catálogo del CIC. "
+            "(1) vista=personas: lista completa (sin recortar) de quienes integran un laboratorio "
+            "o están en el SNII (usa snii_nivel=cualquiera cuando no pidan un nivel específico), "
+            "conteos agrupados por laboratorio o por nivel SNII, o filtro por umbral mínimo "
+            "(metrica_min + valor_min). "
+            "(2) vista=resumen_cic: totales generales deduplicados del CIC y proporción de "
+            "títulos en inglés, o temas distintivos y resumen de un laboratorio si se pasa lab. "
+            "(3) vista=produccion_anual: publicaciones por año de todo el CIC, de un laboratorio "
+            "(lab) o de una persona (person); admite anio_desde, anio_hasta y fuente=openalex "
+            "(solo con person). "
+            "(4) vista=revistas: revistas y congresos donde más publica todo el CIC, un "
+            "laboratorio (lab) o una persona (person), en fuente=catalogo u openalex. "
+            "Úsala para «quiénes conforman / integran el laboratorio X», «quiénes están en el "
+            "SNII» (snii_nivel=cualquiera), «cuántas personas hay en cada nivel del SNII», "
+            "«cuántas tesis/proyectos/laboratorios tiene el CIC en total», «qué porcentaje se "
+            "publica en inglés», «qué temas caracterizan al laboratorio X», «cómo ha evolucionado "
+            "la producción por año» o «en qué revistas o congresos publica más…». "
+            "Pasa lab en vista=personas solo cuando nombren explícitamente un laboratorio («del "
+            "laboratorio…»): para «quién trabaja en IA / NLP / robótica / ciberseguridad» como "
+            "tema usa search_works; para un ranking top-N usa rank_people; para comparar "
+            "laboratorios o ver cuál es el más grande usa compare_labs.",
+            {
+                "vista": {"type": "string", "enum": list(CATALOG_VIEWS)},
+                "lab": a_lab,
+                "person": text
+                | {"description": "Solo para vista=produccion_anual o vista=revistas."},
+                "fuente": {
+                    "type": "string",
+                    "enum": list(CATALOG_SOURCES),
+                    "description": "Solo para vista=produccion_anual (openalex solo con person) o "
+                    "vista=revistas. Por defecto catalogo.",
+                },
+                "anio_desde": {
+                    "type": "integer",
+                    "minimum": FIRST_YEAR,
+                    "maximum": data_year,
+                    "description": "Solo para vista=produccion_anual.",
+                },
+                "anio_hasta": {
+                    "type": "integer",
+                    "minimum": FIRST_YEAR,
+                    "maximum": data_year,
+                    "description": "Solo para vista=produccion_anual.",
+                },
+                "snii_nivel": {
+                    "type": "string",
+                    "enum": list(SNII_FILTER_LEVELS),
+                    "description": "Solo para vista=personas. Usa «cualquiera» cuando pregunten "
+                    "quiénes están o pertenecen al SNII sin pedir un nivel concreto.",
+                },
+                "metrica_min": {
+                    "type": "string",
+                    "enum": list(VIEW_METRIC_COLUMNS),
+                    "description": "Solo para vista=personas; requiere valor_min.",
+                },
+                "valor_min": {"type": "integer", "minimum": 1, "maximum": 1_000_000},
+                "agrupar_por": {
+                    "type": "string",
+                    "enum": list(GROUP_BY_FIELDS),
+                    "description": "Solo para vista=personas. Usa snii_nivel para contar cuántas "
+                    "personas hay en cada nivel del SNII.",
+                },
+            },
+            ["vista"],
         ),
     ]
 
@@ -411,6 +582,15 @@ def lab_names() -> list[str]:
         return []
 
 
+def last_data_year() -> int:
+    """The snapshot's year, for the tools' descriptions; the clock's if the snapshot cannot
+    be read (the tool that is called says so)."""
+    try:
+        return snapshot_year()
+    except (OSError, pl.exceptions.PolarsError):
+        return current_year()
+
+
 def labs_by_person() -> dict[str, str | None]:
     return dict(load("people").select("person", "lab").iter_rows())
 
@@ -428,6 +608,8 @@ class ChatTools:
             "topic_trends": self.topic_trends,
             "collaborations": self.collaborations,
             "list_works": self.list_works,
+            "work_abstract": self.work_abstract,
+            "query_catalog": self.query_catalog,
         }
 
     def run(self, name: str, arguments: Mapping[str, Any], *, first_row: int = 1) -> ToolOutput:
@@ -438,7 +620,8 @@ class ChatTools:
         try:
             if name not in schemas:
                 raise ToolInputError(f"No existe la herramienta {name}.")
-            payload = self.runners[name](**check_arguments(schemas[name], arguments))
+            normalized = _normalize_arguments(name, arguments)
+            payload = self.runners[name](**check_arguments(schemas[name], normalized))
         except ToolInputError as error:
             payload = {"error": str(error)}
         except Reply as reply:
@@ -457,38 +640,15 @@ class ChatTools:
         # As in the finder page: a result has the lab of its closest work, which in a
         # co-directed thesis can be another person's.
         homes = labs_by_person()
-
-        # Neither how many works are close (evidence_count) nor the affinity: given those
-        # figures, the answers told them as works on the topic («13 trabajos sobre contratos
-        # inteligentes») or as who researches it most, whatever the prompt said. The order and
-        # the titles say what there is to say.
-        def hit(row: dict, key: str) -> Payload:
-            found: Payload = {key: row["person" if key == "nombre" else "lab"]}
-            if key == "nombre":
-                found["laboratorio"] = homes.get(row["person"])
-            if not results.semantic:
-                found["terminos_coincidentes"] = row["matched"]
-            elif key == "nombre":
-                found["trabajo_mas_cercano"] = kind_in_words(row["matched"])
-                found["otros_trabajos"] = other_person_works(row["matched"], row["related"] or [])
-            else:
-                # With who took part: without it, the answers gave a lab's work to whoever
-                # they were naming from that lab.
-                found["trabajo_mas_cercano"] = lab_work(row["matched"], row["evidence_people"])
-                found["otros_trabajos"] = other_lab_works(
-                    row["matched"], row["related"] or [], row["related_people"] or []
-                )
-            return found
-
         return {
             "busqueda": "semántica" if results.semantic else "por términos",
             "terminos_reconocidos": list(results.recognized),
             "asesores_afines": [
-                hit(row, "nombre")
+                _search_hit(row, "nombre", semantic=results.semantic, homes=homes)
                 for row in results.people.head(SHOWN_PEOPLE).iter_rows(named=True)
             ],
             "laboratorios_afines": [
-                hit(row, "laboratorio")
+                _search_hit(row, "laboratorio", semantic=results.semantic, homes=homes)
                 for row in results.labs.head(SHOWN_LABS).iter_rows(named=True)
             ],
         }
@@ -546,7 +706,7 @@ class ChatTools:
             ranked = ranked.filter(pl.col("posicion") <= ranked["posicion"][limit - 1])
         payload: Payload = {
             "metrica": metric,
-            "fuente": "OpenAlex" if metric in OPENALEX_METRICS else "catálogo del CIC",
+            "fuente": "OpenAlex" if metric in OPENALEX_METRICS else CATALOG_SOURCE,
             "alcance": "todo el CIC, todos los temas"
             if lab is None
             else "ese laboratorio, todos los temas",
@@ -588,7 +748,7 @@ class ChatTools:
         if role is not None and (person is None or kind not in LEADING):
             raise ToolInputError("role solo aplica a los proyectos o las tesis de una persona.")
         if person is not None and lab is not None:
-            raise ToolInputError("Usa person o lab, no los dos.")
+            raise ToolInputError(PERSON_OR_LAB_ERROR)
         if order == "citas" and kind != "openalex":
             raise ToolInputError(
                 "order=citas solo aplica a kind=openalex: el catálogo no tiene citas."
@@ -713,7 +873,7 @@ class ChatTools:
         return payload
 
     def topic_trends(self, years: int = DEFAULT_TREND_YEARS) -> Payload:
-        year = current_year()
+        year = last_complete_year()
         every = rising_terms(years, 1, year=year)
         # Few titles say nothing of a trend; the most frequent need no such floor.
         trends = every.filter(pl.col("recent") + pl.col("before") >= TREND_MIN_TITLES)
@@ -786,6 +946,565 @@ class ChatTools:
                 for first, second, theses in unique_duos(pairs).head(SHOWN_PAIRS).iter_rows()
             ]
         }
+
+    def work_abstract(self, title: str, person: str | None = None) -> Payload:
+        """Looks up the OpenAlex abstract and topics for a specific publication."""
+        resolved = person_or_reply(person) if person is not None else None
+        if load_optional("openalex_abstracts") is None:
+            raise ToolInputError("Los resúmenes de OpenAlex no están disponibles.")
+        matches = abstracts.search_abstracts(title, person=resolved, limit=SHOWN_ABSTRACTS)
+        if not matches:
+            return {"encontrado": False, "fuente": "OpenAlex"}
+        return {"fuente": "OpenAlex", "trabajos": [_abstract_entry(match) for match in matches]}
+
+    def query_catalog(
+        self,
+        vista: str,
+        lab: str | None = None,
+        person: str | None = None,
+        fuente: str | None = None,
+        anio_desde: int | None = None,
+        anio_hasta: int | None = None,
+        snii_nivel: str | None = None,
+        metrica_min: str | None = None,
+        valor_min: int | None = None,
+        agrupar_por: str | None = None,
+    ) -> Payload:
+        """Queries curated Polars views without arbitrary cutoffs or schema traps."""
+        persona_only = (snii_nivel, metrica_min, valor_min, agrupar_por)
+        if vista == "resumen_cic":
+            if any(x is not None for x in (*persona_only, person, fuente, anio_desde, anio_hasta)):
+                raise ToolInputError(
+                    "vista=resumen_cic solo acepta lab (opcional); para comparar laboratorios "
+                    "usa compare_labs."
+                )
+            return _query_resumen_cic(lab)
+        if vista == "produccion_anual":
+            if any(x is not None for x in persona_only):
+                raise ToolInputError(
+                    "snii_nivel, metrica_min, valor_min y agrupar_por solo aplican a "
+                    "vista=personas."
+                )
+            return _query_produccion_anual(
+                lab=lab,
+                person=person,
+                fuente=fuente or "catalogo",
+                anio_desde=anio_desde,
+                anio_hasta=anio_hasta,
+            )
+        if vista == "revistas":
+            if any(x is not None for x in (*persona_only, anio_desde, anio_hasta)):
+                raise ToolInputError(
+                    "vista=revistas solo acepta lab, person y fuente (catalogo u openalex)."
+                )
+            return _query_revistas(lab=lab, person=person, fuente=fuente or "catalogo")
+        if any(x is not None for x in (person, fuente, anio_desde, anio_hasta)):
+            raise ToolInputError(
+                "person, fuente, anio_desde y anio_hasta solo aplican a vista=produccion_anual "
+                "o vista=revistas."
+            )
+        return _query_personas(
+            lab=lab,
+            snii_nivel=snii_nivel,
+            metrica_min=metrica_min,
+            valor_min=valor_min,
+            agrupar_por=agrupar_por,
+        )
+
+
+def _normalize_arguments(name: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Canonicalizes accent/case variants of closed enum values (e.g. "Emerito" -> "Emérito")."""
+    if name != "query_catalog":
+        return arguments
+    raw_snii = arguments.get("snii_nivel")
+    if isinstance(raw_snii, str):
+        canonical = SNII_LEVEL_CANONICAL.get(" ".join(text.words(raw_snii)))
+        if canonical is not None and canonical != raw_snii:
+            return {**arguments, "snii_nivel": canonical}
+    return arguments
+
+
+def _query_resumen_cic(lab: str | None) -> Payload:
+    """CIC-wide deduplicated totals + language shares, or one lab's summary + distinctive terms."""
+    has_snii = load_optional("snii") is not None
+    if lab is not None:
+        resolved = lab_or_reply(lab)
+        stats = load("lab_stats").filter(pl.col("lab") == resolved)
+        if stats.is_empty():
+            return {"encontrado": False}
+        row = stats.row(0, named=True)
+        summary: Payload = {
+            "laboratorio": resolved,
+            "investigadores": int(row["researchers"]),
+            "tesis": int(row["theses"]),
+            "publicaciones": int(row["outputs"]),
+            "proyectos": int(row["projects"]),
+        }
+        if has_snii:
+            summary["snii_registrados"] = (
+                views.people_view()
+                .filter((pl.col("lab") == resolved) & pl.col("snii_level").is_not_null())
+                .height
+            )
+        signature = views.lab_signature_view(resolved).head(SHOWN_SIGNATURE_TERMS)
+        payload: Payload = {
+            "vista": "resumen_cic",
+            "laboratorio": resolved,
+            "resumen_laboratorio": [summary],
+            "temas_distintivos": [
+                {
+                    "termino": r["term"],
+                    "titulos_en_lab": r["here"],
+                    "titulos_en_cic": r["everywhere"],
+                    "veces_mas_frecuente": round(r["lift"], 1),
+                }
+                for r in signature.iter_rows(named=True)
+            ],
+        }
+        if has_snii and (cut := snii_cut()) is not None:
+            payload["snii_corte"] = cut
+        return payload
+
+    totals_df = views.cic_totals_view()
+    lang_df = views.language_summary_view()
+    payload = {
+        "vista": "resumen_cic",
+        "alcance": SCOPE_ALL_CIC,
+        "totales": [
+            {"medida": CIC_TOTAL_LABELS.get(r["metric"], r["metric"]), "valor": r["value"]}
+            for r in totals_df.iter_rows(named=True)
+        ],
+        "idiomas": [
+            {
+                "tipo": kind_in_words(r["source"]),
+                "titulos_totales": r["titles"],
+                "titulos_en_ingles": r["english"],
+                "porcentaje_ingles": r["english_pct"],
+            }
+            for r in lang_df.iter_rows(named=True)
+        ],
+    }
+    if has_snii:
+        payload["snii_registrados"] = (
+            views.people_view().filter(pl.col("snii_level").is_not_null()).height
+        )
+        if (cut := snii_cut()) is not None:
+            payload["snii_corte"] = cut
+    return payload
+
+
+def _validate_personas_query(
+    *,
+    lab: str | None,
+    snii_nivel: str | None,
+    metrica_min: str | None,
+    valor_min: int | None,
+    agrupar_por: str | None,
+) -> None:
+    """Checks cross-argument rules for `query_catalog(vista='personas')`."""
+    if (metrica_min is None) != (valor_min is None):
+        raise ToolInputError(
+            "Para filtrar por umbral debes indicar tanto metrica_min como valor_min."
+        )
+    if agrupar_por == "laboratorio" and lab is not None:
+        raise ToolInputError("agrupar_por=laboratorio compara varios laboratorios: úsalo sin lab.")
+    if agrupar_por == "snii_nivel" and snii_nivel not in (None, "cualquiera"):
+        raise ToolInputError(
+            "agrupar_por=snii_nivel cuenta todos los niveles: úsalo sin fijar un nivel concreto."
+        )
+    if (snii_nivel is not None or agrupar_por == "snii_nivel") and load_optional("snii") is None:
+        raise ToolInputError("El padrón del SNII no está disponible.")
+    if metrica_min in OPENALEX_METRICS and load_optional("openalex_authors") is None:
+        raise ToolInputError("Los datos de OpenAlex no están disponibles.")
+
+
+def _filter_personas_frame(
+    *,
+    resolved_lab: str | None,
+    snii_nivel: str | None,
+    metrica_min: str | None,
+    valor_min: int | None,
+) -> tuple[pl.DataFrame, tuple[int, int, int] | None]:
+    """Applies lab, SNII, and threshold filters to `people_view()`, tracking OpenAlex scope."""
+    frame = views.people_view()
+    if resolved_lab is not None:
+        frame = frame.filter(pl.col("lab") == resolved_lab)
+    if snii_nivel == "cualquiera":
+        frame = frame.filter(pl.col("snii_level").is_not_null())
+    elif snii_nivel is not None:
+        frame = frame.filter(pl.col("snii_level") == snii_nivel)
+
+    openalex_scope: tuple[int, int, int] | None = None
+    if metrica_min is not None and valor_min is not None:
+        col = VIEW_METRIC_COLUMNS[metrica_min]
+        if metrica_min in OPENALEX_METRICS:
+            linked = frame.filter(pl.col(col).is_not_null()).height
+            openalex_scope = (frame.height, linked, frame.height - linked)
+        frame = frame.filter(pl.col(col) >= valor_min)
+    return frame, openalex_scope
+
+
+def _personas_metadata(
+    *,
+    resolved_lab: str | None,
+    snii_nivel: str | None,
+    metrica_min: str | None,
+    valor_min: int | None,
+    agrupar_por: str | None,
+    openalex_scope: tuple[int, int, int] | None,
+) -> Payload:
+    """Builds the top-level metadata dict for a `vista='personas'` payload."""
+    uses_snii = snii_nivel is not None or agrupar_por == "snii_nivel"
+    if metrica_min in OPENALEX_METRICS:
+        source_label = "OpenAlex"
+    elif uses_snii:
+        source_label = "padrón del SNII"
+    else:
+        source_label = CATALOG_SOURCE
+
+    payload: Payload = {
+        "vista": "personas",
+        "alcance": SCOPE_THAT_LAB if resolved_lab is not None else SCOPE_ALL_CIC,
+        "fuente": source_label,
+    }
+    if resolved_lab is not None:
+        payload["laboratorio"] = resolved_lab
+    if snii_nivel is not None:
+        payload["snii_nivel_filtrado"] = snii_nivel
+    if uses_snii and (cut := snii_cut()) is not None:
+        payload["snii_corte"] = cut
+    if metrica_min is not None and valor_min is not None:
+        payload["filtro_metrica"] = metrica_min
+        payload["valor_minimo"] = valor_min
+    if openalex_scope is not None and agrupar_por != "snii_nivel":
+        considered, with_data, without_data = openalex_scope
+        payload |= {
+            "personas_consideradas": considered,
+            "con_dato": with_data,
+            "sin_dato": without_data,
+        }
+    return payload
+
+
+def _query_personas(
+    *,
+    lab: str | None,
+    snii_nivel: str | None,
+    metrica_min: str | None,
+    valor_min: int | None,
+    agrupar_por: str | None,
+) -> Payload:
+    """Filters, groups, or lists CIC staff completely from `views.people_view()`."""
+    _validate_personas_query(
+        lab=lab,
+        snii_nivel=snii_nivel,
+        metrica_min=metrica_min,
+        valor_min=valor_min,
+        agrupar_por=agrupar_por,
+    )
+    resolved_lab = lab_or_reply(lab) if lab is not None else None
+    frame, openalex_scope = _filter_personas_frame(
+        resolved_lab=resolved_lab,
+        snii_nivel=snii_nivel,
+        metrica_min=metrica_min,
+        valor_min=valor_min,
+    )
+    payload = _personas_metadata(
+        resolved_lab=resolved_lab,
+        snii_nivel=snii_nivel,
+        metrica_min=metrica_min,
+        valor_min=valor_min,
+        agrupar_por=agrupar_por,
+        openalex_scope=openalex_scope,
+    )
+    if agrupar_por == "snii_nivel":
+        return _grouped_by_snii(payload, frame)
+    if agrupar_por == "laboratorio":
+        return _grouped_by_lab(payload, frame)
+    return _listed_personas(payload, frame, metrica_min)
+
+
+def _grouped_by_snii(payload: Payload, frame: pl.DataFrame) -> Payload:
+    """Counts CIC staff per SNII level in canonical order, plus how many have no roster match."""
+    registered = frame.filter(pl.col("snii_level").is_not_null())
+    counts = dict(registered.group_by("snii_level").len().iter_rows())
+    ordered = [lvl for lvl in views.SNII_LEVEL_ORDER if lvl in counts]
+    extras = sorted(set(counts) - set(views.SNII_LEVEL_ORDER))
+    groups = [
+        {"snii_nivel": lvl, "personas_en_grupo": int(counts[lvl])} for lvl in ordered + extras
+    ]
+    return payload | {
+        "agrupar_por": "snii_nivel",
+        "personas_consideradas": frame.height,
+        "snii_registrados": registered.height,
+        "sin_dato": frame.height - registered.height,
+        "grupos": groups,
+    }
+
+
+def _grouped_by_lab(payload: Payload, frame: pl.DataFrame) -> Payload:
+    """Counts matching CIC staff per laboratory, highest count first then alphabetically."""
+    grouped = frame.group_by("lab").len("count").sort(["count", "lab"], descending=[True, False])
+    groups = [
+        {"laboratorio": lab_name, "personas_en_grupo": int(cnt)}
+        for lab_name, cnt in grouped.iter_rows()
+    ]
+    return payload | {
+        "agrupar_por": "laboratorio",
+        "total_coincidencias": frame.height,
+        "grupos": groups,
+    }
+
+
+def _listed_personas(payload: Payload, frame: pl.DataFrame, metrica_min: str | None) -> Payload:
+    """Complete list of matching CIC staff, with zero truncation."""
+    if metrica_min is not None:
+        col = VIEW_METRIC_COLUMNS[metrica_min]
+        ordered = frame.sort([col, "person"], descending=[True, False])
+    else:
+        ordered = frame.sort("person")
+    members: list[Payload] = []
+    for r in ordered.iter_rows(named=True):
+        entry: Payload = {"nombre": r["person"], "laboratorio": r["lab"]}
+        if r["snii_level"] is not None:
+            entry["snii_nivel"] = r["snii_level"]
+        if metrica_min is not None:
+            entry["valor"] = int(r[VIEW_METRIC_COLUMNS[metrica_min]])
+        members.append(entry)
+    return payload | {"total_coincidencias": len(members), "integrantes": members}
+
+
+def _load_yearly_frame(
+    *,
+    who: str | None,
+    where: str | None,
+    fuente: str,
+    anio_desde: int | None,
+    anio_hasta: int | None,
+) -> pl.DataFrame:
+    """Loads, year-filters, and caps the yearly series frame for `produccion_anual`."""
+    if fuente == "openalex" and who is not None:
+        frame = views.openalex_yearly_view(who)
+        if frame is None:
+            raise ToolInputError("Los datos anuales de OpenAlex no están disponibles.")
+    else:
+        frame = views.yearly_outputs_view(lab=where, person=who)
+    if anio_desde is not None:
+        frame = frame.filter(pl.col("year") >= anio_desde)
+    if anio_hasta is not None:
+        frame = frame.filter(pl.col("year") <= anio_hasta)
+    cap = DEFAULT_SERIES_YEARS if (anio_desde is None and anio_hasta is None) else MAX_SERIES_YEARS
+    return frame.tail(cap) if frame.height > cap else frame
+
+
+def _yearly_series_body(frame: pl.DataFrame, fuente: str) -> Payload:
+    """Formats yearly rows, period totals, peak year, and partial-year flag."""
+    if fuente == "openalex":
+        series = [
+            {
+                "anio": int(r["year"]),
+                "openalex_trabajos": int(r["works"]),
+                "openalex_citas": int(r["citations"]),
+            }
+            for r in frame.iter_rows(named=True)
+        ]
+        peak = frame.sort(["works", "year"], descending=[True, True]).row(0, named=True)
+        body: Payload = {
+            "total_trabajos_periodo": int(frame["works"].sum()),
+            "total_citas_periodo": int(frame["citations"].sum()),
+            "anio_pico": int(peak["year"]),
+            "valor_pico": int(peak["works"]),
+            "serie_anual": series,
+        }
+    else:
+        series = [
+            {
+                "anio": int(r["year"]),
+                "articulos": int(r["articles"]),
+                "congresos": int(r["conferences"]),
+                "publicaciones": int(r["outputs"]),
+            }
+            for r in frame.iter_rows(named=True)
+        ]
+        peak = frame.sort(["outputs", "year"], descending=[True, True]).row(0, named=True)
+        body = {
+            "total_periodo": int(frame["outputs"].sum()),
+            "total_articulos_periodo": int(frame["articles"].sum()),
+            "total_congresos_periodo": int(frame["conferences"].sum()),
+            "anio_pico": int(peak["year"]),
+            "valor_pico": int(peak["outputs"]),
+            "serie_anual": series,
+        }
+    partial = last_data_year()
+    if any(row["anio"] >= partial for row in series):
+        body["ultimo_anio_parcial"] = partial
+    return body
+
+
+def _catalog_scope_fields(
+    who: str | None, where: str | None, *, vista: str, fuente: str
+) -> Payload:
+    """Builds the shared scope/source header fields for `produccion_anual` and `revistas`."""
+    if who is not None:
+        scope = SCOPE_THAT_PERSON
+    elif where is not None:
+        scope = SCOPE_THAT_LAB
+    else:
+        scope = SCOPE_ALL_CIC
+
+    payload: Payload = {
+        "vista": vista,
+        "alcance": scope,
+        "fuente": "OpenAlex" if fuente == "openalex" else CATALOG_SOURCE,
+    }
+    if who is not None:
+        payload["persona_consultada"] = who
+        payload["laboratorio"] = labs_by_person().get(who)
+    if where is not None:
+        payload["laboratorio_consultado"] = where
+    return payload
+
+
+def _query_produccion_anual(
+    *,
+    lab: str | None,
+    person: str | None,
+    fuente: str,
+    anio_desde: int | None,
+    anio_hasta: int | None,
+) -> Payload:
+    """Yearly publications for all of CIC (deduplicated), one lab, or one person."""
+    if person is not None and lab is not None:
+        raise ToolInputError(PERSON_OR_LAB_ERROR)
+    if anio_desde is not None and anio_hasta is not None and anio_desde > anio_hasta:
+        raise ToolInputError("anio_desde no puede ser mayor que anio_hasta.")
+    if fuente == "openalex" and person is None:
+        raise ToolInputError(
+            "En produccion_anual, fuente=openalex solo está disponible para una persona; "
+            "para un laboratorio o todo el CIC usa fuente=catalogo."
+        )
+    who = person_or_reply(person) if person is not None else None
+    where = lab_or_reply(lab) if lab is not None else None
+    frame = _load_yearly_frame(
+        who=who, where=where, fuente=fuente, anio_desde=anio_desde, anio_hasta=anio_hasta
+    )
+
+    payload = _catalog_scope_fields(who, where, vista="produccion_anual", fuente=fuente)
+    if anio_desde is not None:
+        payload["desde_anio"] = anio_desde
+    if frame.is_empty():
+        return payload | {"serie_anual": []}
+    return payload | _yearly_series_body(frame, fuente)
+
+
+def _format_venue_rows(top: pl.DataFrame, fuente: str) -> list[Payload]:
+    """Formats the top venue rows for OpenAlex or catalog `revistas` payloads."""
+    if fuente == "openalex":
+        return [
+            {"revista": r["venue"], "openalex_trabajos": int(r["works"])}
+            for r in top.iter_rows(named=True)
+        ]
+    return [
+        {
+            "revista": r["venue"],
+            "articulos": int(r["articles"]),
+            "congresos": int(r["conferences"]),
+            "publicaciones": int(r["outputs"]),
+            "primer_anio": int(r["first"]) if r["first"] is not None else None,
+            "ultimo_anio": int(r["last"]) if r["last"] is not None else None,
+        }
+        for r in top.iter_rows(named=True)
+    ]
+
+
+def _query_revistas(*, lab: str | None, person: str | None, fuente: str) -> Payload:
+    """Top journals and conferences for all of CIC (deduplicated), one lab, or one person."""
+    if person is not None and lab is not None:
+        raise ToolInputError(PERSON_OR_LAB_ERROR)
+    who = person_or_reply(person) if person is not None else None
+    where = lab_or_reply(lab) if lab is not None else None
+
+    if fuente == "openalex":
+        frame = views.openalex_venues_view(lab=where, person=who)
+        if frame is None:
+            raise ToolInputError("Las revistas de OpenAlex no están disponibles.")
+    else:
+        frame = views.catalog_venues_view(lab=where, person=who)
+
+    payload = _catalog_scope_fields(who, where, vista="revistas", fuente=fuente)
+    if fuente == "openalex":
+        # OpenAlex venue tables store at most the top 200 API groups per scope (dropping unnamed
+        # sources and merging duplicate display names), so the row count is always a lower bound.
+        payload["total_revistas_distintas_al_menos"] = frame.height
+        payload["total_revistas_truncado"] = True
+    else:
+        payload["total_revistas_distintas"] = frame.height
+
+    payload["revistas"] = _format_venue_rows(frame.head(SHOWN_VENUES), fuente)
+    return payload
+
+
+def _search_snippet(work_label: str, people: Sequence[str]) -> str | None:
+    """Short OpenAlex abstract for `work_label` attributed to any CIC author in `people`."""
+    for person in people:
+        hit = abstracts.find_abstract(work_label, person=person, require_abstract=True)
+        if hit is not None:
+            return abstracts.truncate_abstract(hit.abstract, MAX_SEARCH_SNIPPET_CHARS)
+    return None
+
+
+def _search_hit(
+    row: dict[str, Any], key: str, *, semantic: bool, homes: Mapping[str, str | None]
+) -> Payload:
+    """One search_works advisor or lab hit, without evidence_count or affinity."""
+    found: Payload = {key: row["person" if key == "nombre" else "lab"]}
+    if key == "nombre":
+        found["laboratorio"] = homes.get(row["person"])
+    if not semantic:
+        found["terminos_coincidentes"] = row["matched"]
+        return found
+    if key == "nombre":
+        closest = kind_in_words(row["matched"])
+        found["trabajo_mas_cercano"] = closest
+        found["otros_trabajos"] = other_person_works(row["matched"], row["related"] or [])
+        snippet = _search_snippet(closest, [row["person"]])
+    else:
+        # With who took part: without it, the answers gave a lab's work to whoever
+        # they were naming from that lab.
+        closest_lab = lab_work(row["matched"], row["evidence_people"])
+        found["trabajo_mas_cercano"] = closest_lab
+        found["otros_trabajos"] = other_lab_works(
+            row["matched"], row["related"] or [], row["related_people"] or []
+        )
+        snippet = _search_snippet(closest_lab["tipo_y_titulo"], row["evidence_people"] or [])
+    if snippet is not None:
+        found["resumen_cercano"] = snippet
+    return found
+
+
+def _abstract_entry(match: abstracts.WorkAbstract) -> Payload:
+    """Formats one WorkAbstract record into a chat tool row."""
+    entry: Payload = {
+        "titulo": match.title,
+        "fuente": "OpenAlex",
+        "resumen": (
+            abstracts.truncate_abstract(match.abstract, MAX_CHAT_ABSTRACT_CHARS)
+            if match.abstract
+            else None
+        ),
+    }
+    optional: dict[str, Any] = {
+        "tipo": OPENALEX_TYPES.get(match.kind, match.kind) if match.kind else None,
+        "anio": match.year,
+        "personas": [{"nombre": name} for name in match.people] if match.people else None,
+        "revista": match.venue or None,
+        "doi": match.doi or None,
+        "temas_openalex": match.topics or None,
+    }
+    for field_name, value in optional.items():
+        if value is not None:
+            entry[field_name] = value
+    return entry
 
 
 def leaders(rows: list[Payload]) -> list[Payload]:
@@ -955,13 +1674,22 @@ def most_linked_labs() -> list[Payload]:
 
 
 def lab_links(lab: str) -> Payload:
-    """What `lab` shares with each other lab, by kind of link."""
+    """What `lab` shares with each other lab, by kind of link and complete lab totals."""
     shared = lab_link_rows(lab)
+    totals = (
+        shared.group_by("other")
+        .agg(total=pl.col("items").sum().cast(pl.Int64))
+        .sort(["total", "other"], descending=[True, False])
+    )
     return {
         "laboratorio": lab,
         "laboratorios_vinculados": [
             {"laboratorio": other, "tipo_vinculo": link, "trabajos_compartidos": items}
             for other, link, items in shared.head(SHOWN_LAB_LINKS).iter_rows()
+        ],
+        "totales_por_laboratorio": [
+            {"laboratorio": other, "trabajos_compartidos": int(total)}
+            for other, total in totals.iter_rows()
         ],
     }
 

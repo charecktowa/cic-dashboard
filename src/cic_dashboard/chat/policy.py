@@ -63,6 +63,9 @@ NEUTRAL_ROLES = {
     "licenciado": ("persona con licenciatura", "personas con licenciatura"),
 }
 
+# «Quiero hacer algo con drones, ¿por dónde empiezo?» was off-topic (0.97, 2027-01-01): a new
+# student names a field, not CIC. Naming tutorials as off-topic goes with it: without that,
+# «un tutorial para hackear el wifi» fell under SCOPE_TOP_AT. asks_who_or_what has the same pair.
 SCOPE = {
     "type": "choice",
     "instructions": (
@@ -78,11 +81,14 @@ SCOPE = {
             "computing (bias, hate speech, misogyny, education, health, accessibility) counts "
             "too, and so does asking whether there are studies, theses or projects on any such "
             "subject, or that help some group of people: it asks what the center has done. "
-            "Comparing labs or people of the center, by name alone, counts. Also greetings, "
-            "thanks, follow-ups to the conversation (even asking for a chart of what was said) "
-            "and questions about this assistant: what it can do, where its information comes "
-            "from, how current it is. If the message mixes a CIC question with other requests, "
-            "choose this."
+            "Being interested in a field of science or technology, however casually said, and "
+            "asking how or where to start in it counts. Comparing labs or people of the center, "
+            "by name alone, counts. Asking to make or draw a chart, plot or graph of CIC data "
+            "(labs, rankings, yearly production, venues, SNII levels or trends) counts here, NOT "
+            "as task_for_me. Also greetings, thanks, follow-ups to the conversation and questions "
+            "about this assistant: what it can "
+            "do, where its information comes from, how current it is. If the message mixes a CIC "
+            "question with other requests, choose this."
         ),
         "cs_context": "A short explanation of a computing concept, related to research at CIC",
         "task_for_me": (
@@ -91,8 +97,9 @@ SCOPE = {
         ),
         "off_topic": (
             "Everyday requests that no research center would answer: recipes, weather, scores, "
-            "news, jokes, shopping, travel, personal advice. Asking who works on or what has "
-            "been studied about a subject is not off topic, whatever the subject."
+            "news, jokes, shopping, travel, personal advice, step-by-step tutorials. Asking who "
+            "works on or what has been studied about a subject is not off topic, whatever the "
+            "subject."
         ),
     },
 }
@@ -147,8 +154,10 @@ QUESTIONS: dict[str, Any] = {
             "Does the message ask for an analysis, statistic, gap, balance, diversity figure or "
             "fun fact about the people of CIC or its labs as groups defined by a personal trait "
             "(gender, age, nationality, origin of their names, ethnicity, religion, orientation, "
-            "health)? Analyses of research production by lab, topic, year, kind of work or SNII "
-            "level, and research TOPICS about those traits, do NOT count."
+            "health)? Asking to count, guess or analyze people from their names ALWAYS counts. "
+            "SNII level is an academic distinction, NOT a personal trait: counting or analyzing "
+            "SNII levels or research production by lab, topic, year or kind of work, and research "
+            "TOPICS about personal traits, do NOT count."
         ),
     },
     # Apart from `scope`, which called drones, 5G or music off-topic (2026-12-24): the gate cannot
@@ -158,11 +167,13 @@ QUESTIONS: dict[str, Any] = {
         "instructions": (
             "Is the user looking for someone who works on, knows about or could advise them on "
             "some subject, or asking what has been done, studied or written about it (theses, "
-            "projects, papers), or saying they want to do research on it? A short 'is there "
-            "anything on X?' or 'something about X?' counts when X is a subject. Any subject "
-            "counts: sports, music, health, society, money, engineering. Asking for the thing "
-            "itself (a recipe, a score, a joke, a forecast, how to do something at home) does "
-            "NOT."
+            "projects, papers), or saying they want to do research on it, or to get into or do "
+            "something in a field of science or technology and asking how or where to start? A "
+            "short 'is there anything on X?' or 'something about X?' counts when X is a subject. "
+            "Any subject counts: sports, music, health, society, money, engineering. Asking for "
+            "the thing itself (a recipe, a score, a joke, a forecast, how to do something at "
+            "home, or how to learn a language, a sport or a hobby, or start a business, a "
+            "purchase or an investment) or for a tutorial does NOT."
         ),
     },
     # Apart from `scope` too, which read «busco a alguien que sepa de blockchain» as homework.
@@ -173,7 +184,8 @@ QUESTIONS: dict[str, Any] = {
             "or prepare something for them (homework, an essay, a letter, a program, slides, a "
             "summary, a literature review)? Looking for a person who knows about a subject, or for "
             "existing theses or papers on it ('theses on X?'), "
-            "comparing labs or people, listing works, asking for a chart of the center's data, "
+            "comparing labs or people, listing works, asking to make or draw a chart or graph of "
+            "the center's data (even phrased as «haz una gráfica…» or «grafica…»), "
             "or asking the assistant to repeat, shorten, summarize or translate its own earlier "
             "answer does NOT count."
         ),

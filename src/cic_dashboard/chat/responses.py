@@ -4,7 +4,7 @@ Each says what the chat does not do, why, and the nearest thing it can do (the u
 2026-12-12: acknowledge and guide, not only refuse). The wording is approved by the user."""
 
 import datetime
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
 from cic_dashboard.chat.policy import Block
 
@@ -46,6 +46,11 @@ NO_RESULTS = (
     "No encontré nada en el catálogo del CIC sobre eso. Quizá el tema se nombra de otra forma: "
     "prueba con sinónimos, un término más general o en inglés, o explora los temas en Encuentra "
     "tu lab."
+)
+NO_ABSTRACT = (
+    "No tengo el resumen de ese trabajo en OpenAlex. Las tesis, los proyectos y algunas "
+    "publicaciones solo tienen su título registrado en el catálogo; si quieres, puedo mostrarte "
+    "los trabajos de esa persona o buscar otro tema."
 )
 NOTHING_RELEVANT = (
     "Encontré registros cercanos, pero ninguno responde directamente a tu pregunta. Quizá el "
@@ -101,6 +106,11 @@ SEARCH_NOTE = (
     "Son los trabajos del catálogo que más se parecen a tu búsqueda, no todos los que hay; "
     "alguno puede tratar de otro tema."
 )
+# Under answers filtered or grouped by SNII roster membership.
+SNII_NOTE = (
+    "Según el padrón público del SNII consultado; quien no aparece aquí puede pertenecer al "
+    "SNII con otro nombre o una actualización pendiente."
+)
 
 
 def data_dates(consulted: datetime.date, snii_cut: str | None) -> str:
@@ -122,3 +132,17 @@ def ranking_note(sources: Collection[str]) -> str:
         f"Cuenta la producción registrada en {counted}; no mide calidad ni considera la duración "
         "o las interrupciones de cada trayectoria."
     )
+
+
+def abstract_offer_note(people: Sequence[str]) -> str:
+    """Follow-up hint under a search answer when at least one shown publication has an abstract."""
+    names = list(dict.fromkeys(p.strip() for p in people if p.strip()))[:3]
+    if len(names) == 1:
+        which = f"la publicación mostrada de {names[0]}"
+    elif len(names) == 2:
+        which = f"la publicación mostrada de {names[0]} o de {names[1]}"
+    elif names:
+        which = f"alguna de las publicaciones mostradas ({', '.join(names[:-1])} o {names[-1]})"
+    else:
+        which = "alguna de las publicaciones mostradas"
+    return f"Si quieres, puedes preguntarme de qué trata {which} o qué métodos usa."

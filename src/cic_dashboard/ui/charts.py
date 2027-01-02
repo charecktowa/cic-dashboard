@@ -8,8 +8,10 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
-from cic_dashboard.config import current_year
+from cic_dashboard.chat.charts import ChartKind, ChartSpec
+from cic_dashboard.snapshot.store import snapshot_year
 from cic_dashboard.ui.format import number
+from cic_dashboard.ui.markdown import md_escape
 from cic_dashboard.ui.theme import (
     CHART_COLORS,
     KIND_COLORS,
@@ -20,6 +22,7 @@ from cic_dashboard.ui.theme import (
     PURPLE,
     RED,
     UNTITLED_AXES,
+    lab_colors,
 )
 
 # Ticks on a year axis, and years visible by default: they fit on a phone.
@@ -265,11 +268,152 @@ def sparkline_help(per_year: pl.DataFrame) -> str | None:
     if span is None:
         return None
     partial = (
-        " El último año va en curso, por eso suele verse más bajo."
-        if int(number(per_year["year"].max())) >= current_year()
+        " Los datos del último año son parciales, por eso suele verse más bajo."
+        if int(number(per_year["year"].max())) >= snapshot_year()
         else ""
     )
     return (
         f"Un valor por año ({span}): pasa el cursor o toca la gráfica para ver el de cada "
         f"año. Los años sin productos cuentan como cero.{partial}"
     )
+
+
+def show_chat_chart(spec: ChartSpec, *, key: str) -> None:
+    """Renders a declarative `ChartSpec` inside a chat turn using the dashboard's Plotly theme.
+
+    The title is rendered in Streamlit above the figure (matching the rest of the dashboard) so
+    it wraps cleanly on narrow screens and never collides with Plotly's top legend.
+    """
+    if not spec.categories or not spec.series:
+        return
+    if spec.kind is ChartKind.LINE:
+        fig = _chat_line_figure(spec)
+    elif spec.kind is ChartKind.BAR:
+        fig = _chat_bar_figure(spec)
+    elif spec.kind is ChartKind.STACKED_BAR:
+        fig = _chat_stacked_bar_figure(spec)
+    else:
+        fig = _chat_grouped_bar_figure(spec)
+    st.markdown(f"**{md_escape(spec.title)}**")
+    show(fig, key=key)
+    if spec.caption:
+        st.caption(spec.caption)
+
+
+def _chat_line_figure(spec: ChartSpec):
+    rows = [
+        {"x": cat, "value": val, "series": s.name}
+        for s in spec.series
+        for cat, val in zip(spec.categories, s.values, strict=True)
+    ]
+    frame = pl.DataFrame(rows)
+    fig = px.line(
+        frame,
+        x="x",
+        y="value",
+        color="series",
+        markers=True,
+        color_discrete_map=KIND_COLORS if spec.color_mode == "kind" else None,
+        color_discrete_sequence=[PURPLE] if spec.color_mode == "openalex" else None,
+        category_orders={"series": list(KIND_COLORS)} if spec.color_mode == "kind" else None,
+        labels={"x": spec.x_label, "value": spec.y_label, "series": ""},
+    )
+    if all(type(c) is int for c in spec.categories):
+        years = [int(c) for c in spec.categories]
+        if len(years) <= 12:
+            fig.update_xaxes(tickmode="array", tickvals=years, tickangle=0, tickfont_size=11)
+        else:
+            year_axis(fig, years)
+    fig.update_layout(
+        height=310,
+        showlegend=len(spec.series) > 1,
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "xanchor": "left"},
+    )
+    return fig
+
+
+def _chat_bar_figure(spec: ChartSpec):
+    only = spec.series[0]
+    labels = [str(c) for c in spec.categories]
+    frame = pl.DataFrame({"category": labels, "value": list(only.values)})
+    order = list(reversed(labels))
+    fig = px.bar(
+        frame,
+        x="value",
+        y="category",
+        orientation="h",
+        color="category" if spec.color_mode == "lab" else None,
+        color_discrete_map=lab_colors() if spec.color_mode == "lab" else None,
+        color_discrete_sequence=[PURPLE] if spec.color_mode == "openalex" else None,
+        category_orders={"category": order},
+        labels={"value": spec.x_label, "category": spec.y_label},
+    )
+    peak = max((v for v in only.values if isinstance(v, int | float)), default=0)
+    if peak > 0:
+        fig.update_xaxes(range=[0, peak * 1.1])
+    fig.update_layout(
+        showlegend=False,
+        height=max(240, 28 * len(labels) + 100),
+    )
+    return fig
+
+
+def _chat_stacked_bar_figure(spec: ChartSpec):
+    labels = [str(c) for c in spec.categories]
+    rows = [
+        {"category": cat, "value": val, "series": s.name}
+        for s in spec.series
+        for cat, val in zip(labels, s.values, strict=True)
+    ]
+    frame = pl.DataFrame(rows)
+    order = list(reversed(labels))
+    cat_orders = (
+        {"category": order, "series": list(KIND_COLORS)}
+        if spec.color_mode == "kind"
+        else {"category": order}
+    )
+    fig = px.bar(
+        frame,
+        x="value",
+        y="category",
+        color="series",
+        orientation="h",
+        barmode="stack",
+        color_discrete_map=KIND_COLORS if spec.color_mode == "kind" else None,
+        category_orders=cat_orders,
+        labels={"value": spec.x_label, "category": spec.y_label, "series": ""},
+    )
+    totals = [sum(s.values[i] for s in spec.series) for i in range(len(labels))]
+    peak = max(totals, default=0)
+    if peak > 0:
+        fig.update_xaxes(range=[0, peak * 1.08])
+    fig.update_layout(
+        height=max(260, 28 * len(labels) + 120),
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "xanchor": "left"},
+    )
+    return fig
+
+
+def _chat_grouped_bar_figure(spec: ChartSpec):
+    labels = [str(c) for c in spec.categories]
+    rows = [
+        {"category": cat, "value": val, "series": s.name}
+        for s in spec.series
+        for cat, val in zip(labels, s.values, strict=True)
+    ]
+    frame = pl.DataFrame(rows)
+    fig = px.bar(
+        frame,
+        x="category",
+        y="value",
+        color="series",
+        barmode="group",
+        color_discrete_map=lab_colors() if spec.color_mode == "lab" else None,
+        category_orders={"category": labels},
+        labels={"category": spec.x_label, "value": spec.y_label, "series": ""},
+    )
+    fig.update_layout(
+        height=320,
+        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "xanchor": "left"},
+    )
+    return fig

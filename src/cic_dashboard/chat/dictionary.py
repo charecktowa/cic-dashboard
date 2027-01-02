@@ -121,6 +121,11 @@ FIELDS: dict[str, str] = {
         "sus trabajos más parecidos a la búsqueda, como «tipo · título (año)»; pueden tratar de "
         "otro tema: lo dice el título"
     ),
+    "resumen_cercano": (
+        "extracto breve del resumen en OpenAlex de trabajo_mas_cercano (la publicación tiene "
+        "resumen disponible si preguntan de qué trata), útil para confirmar si el trabajo "
+        "realmente trata del tema pedido; no lo copies en respuestas de búsqueda"
+    ),
     "tipo_y_titulo": "un trabajo del laboratorio, como «tipo · título (año)»",
     "personas_del_trabajo": (
         "las personas del CIC que hicieron ese trabajo, sean o no de ese laboratorio; no se lo "
@@ -167,7 +172,8 @@ FIELDS: dict[str, str] = {
         "de ellos cuenta dos veces"
     ),
     # Topic trends
-    "periodo_reciente": "años del periodo reciente, por ejemplo «2023–2026»",
+    "periodo_reciente": "años del periodo reciente, por ejemplo «2022–2025»; solo años "
+    "completos: el año en que se consultó el catálogo es parcial y no entra",
     "periodo_anterior": "años del periodo anterior, de la misma duración",
     "crecen": "términos que aparecen en una proporción mayor de títulos en el periodo reciente",
     "bajan": "términos que aparecen en una proporción menor de títulos en el periodo reciente",
@@ -188,6 +194,10 @@ FIELDS: dict[str, str] = {
     ),
     "parejas": "las parejas de personas que comparten más tesis en el CIC",
     "laboratorios_vinculados": "laboratorios con los que comparte trabajo, de más a menos",
+    "totales_por_laboratorio": (
+        "suma completa de trabajos compartidos con cada otro laboratorio antes de recortar "
+        "la lista por tipo de vínculo"
+    ),
     "tipo_vinculo": (
         "qué comparten: «Artículos y congresos», «Proyectos» o «Codirección de tesis» (una "
         "persona de un laboratorio codirige una tesis del otro)"
@@ -244,6 +254,73 @@ FIELDS: dict[str, str] = {
         "identificador DOI del trabajo; no lo escribas en el texto: la página lo enlaza en las "
         "fuentes"
     ),
+    "resumen": (
+        "resumen (abstract) del trabajo en OpenAlex, o null si no está disponible; cuando "
+        "existe, resume en español de qué trata el trabajo usando solo este texto y citando [n]"
+    ),
+    "temas_openalex": "temas generales que OpenAlex asigna a ese trabajo",
+    # Curated catalog views (query_catalog)
+    "vista": (
+        "vista curada consultada en el catálogo: «personas», «resumen_cic», "
+        "«produccion_anual» o «revistas»"
+    ),
+    "total_coincidencias": (
+        "cuántas personas del CIC cumplen los filtros pedidos; la lista incluye a todas sin "
+        "recortar a nadie"
+    ),
+    "integrantes": "lista completa de personas del CIC que cumplen la consulta",
+    "snii_nivel_filtrado": (
+        "nivel del SNII aplicado como filtro («cualquiera» significa cualquier nivel registrado "
+        "en el padrón consultado)"
+    ),
+    "filtro_metrica": "métrica sobre la que se aplicó el umbral mínimo",
+    "valor_minimo": "valor mínimo exigido en la métrica filtrada",
+    "agrupar_por": "criterio usado para agrupar y contar personas («laboratorio» o «snii_nivel»)",
+    "grupos": "conteo de personas del CIC por grupo",
+    "personas_en_grupo": "cantidad de personas del CIC en ese grupo",
+    "totales": (
+        "totales generales deduplicados de todo el CIC (cada obra cuenta una sola vez aunque "
+        "participen varios laboratorios)"
+    ),
+    "idiomas": "proporción de títulos registrados en inglés por tipo de trabajo en el catálogo",
+    "titulos_totales": "títulos de ese tipo con idioma identificado en el catálogo del CIC",
+    "titulos_en_ingles": "títulos de ese tipo escritos en inglés",
+    "porcentaje_ingles": "porcentaje de títulos de ese tipo escritos en inglés",
+    "resumen_laboratorio": "cifras generales del laboratorio consultado en el catálogo del CIC",
+    "temas_distintivos": (
+        "términos frecuentes en los títulos de ese laboratorio y poco comunes en el resto del CIC"
+    ),
+    "titulos_en_lab": "títulos de ese laboratorio que usan el término",
+    "titulos_en_cic": "títulos de todo el CIC que usan el término",
+    "veces_mas_frecuente": (
+        "cuántas veces más frecuente es el término en ese laboratorio frente al resto del CIC"
+    ),
+    "serie_anual": "producción por año en orden cronológico",
+    "total_periodo": "total de publicaciones en los años mostrados en serie_anual",
+    "total_articulos_periodo": "total de artículos en revista en los años mostrados",
+    "total_congresos_periodo": "total de trabajos en congreso en los años mostrados",
+    "total_trabajos_periodo": "total de trabajos indexados en OpenAlex en los años mostrados",
+    "total_citas_periodo": "total de citas en OpenAlex en los años mostrados",
+    "anio_pico": "año con mayor producción dentro de los años mostrados",
+    "valor_pico": "producción registrada en el año con mayor producción",
+    "ultimo_anio_parcial": (
+        "año en que se consultó el catálogo; sus datos son parciales porque el año no había "
+        "terminado"
+    ),
+    "revistas": "revistas, congresos o series editoriales con más publicaciones, de más a menos",
+    "total_revistas_distintas": (
+        "cantidad total exacta de revistas o congresos distintos en el catálogo del CIC"
+    ),
+    "total_revistas_distintas_al_menos": (
+        "cota inferior de revistas o congresos distintos en OpenAlex (cada consulta agrupada "
+        "almacena como máximo 200 grupos principales tras filtrar nombres vacíos o duplicados)"
+    ),
+    "total_revistas_truncado": (
+        "indica que la muestra de revistas de OpenAlex proviene de una consulta acotada a 200 "
+        "grupos y puede haber más revistas distintas sin incluir"
+    ),
+    "primer_anio": "primer año registrado con publicación en esa revista o congreso",
+    "ultimo_anio": "último año registrado con publicación en esa revista o congreso",
     # Errors
     "error": (
         "por qué la herramienta no pudo responder; corrige los argumentos o explícaselo a la "

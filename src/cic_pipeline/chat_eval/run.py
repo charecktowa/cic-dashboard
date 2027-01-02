@@ -28,6 +28,7 @@ from cic_dashboard.chat.agent import (
 from cic_dashboard.chat.limits import ChatLimit, ChatLimiter, MonthlyBudget
 from cic_dashboard.chat.telemetry import Telemetry, TurnRecord
 from cic_dashboard.chat.tools import ChatTools, Search
+from cic_dashboard.llm import prices
 from cic_dashboard.llm.dashscope import (
     DECISION_MODEL,
     MAX_RERANK_DOCUMENTS,
@@ -87,6 +88,8 @@ class Result:
     # None until the judge reads it, or when it could not.
     flags: list[Flag] | None = None
     judge_error: str | None = None
+    # Declarative chart title when the turn produced a chart, else None.
+    chart: str | None = None
 
 
 class EvalClient(JudgeClient, ChatClient, Protocol):
@@ -108,6 +111,15 @@ class SpendStore:
             self.usd += usd
 
 
+@dataclass
+class _InFlight[V]:
+    """Coordinates concurrent callers waiting on the same uncached search request."""
+
+    event: threading.Event = field(default_factory=threading.Event)
+    result: tuple[V] | None = None
+    error: BaseException | None = None
+
+
 class DirectBackend:
     """The app's semantic search without Streamlit: same index, ranking and reranker."""
 
@@ -117,7 +129,11 @@ class DirectBackend:
         self._lock = threading.Lock()
         self._index: tuple[int, TitleIndex] | None = None
         self._rankings: dict[tuple[str, int], pl.DataFrame] = {}
+        self._ranking_inflight: dict[tuple[str, int], _InFlight[pl.DataFrame]] = {}
         self._reranks: dict[tuple[str, tuple[str, ...]], list[tuple[int, float]]] = {}
+        self._rerank_inflight: dict[
+            tuple[str, tuple[str, ...]], _InFlight[list[tuple[int, float]]]
+        ] = {}
 
     def index_version(self) -> int | None:
         path = table_path("title_embeddings")
@@ -133,18 +149,75 @@ class DirectBackend:
     def variants(self, query: str, version: int, index: TitleIndex) -> dict[str, list[str]]:
         return corpus.lexical_variants(query, index.corpus)
 
+    def _single_flight[K, V](
+        self,
+        cache: dict[K, V],
+        inflight: dict[K, _InFlight[V]],
+        key: K,
+        compute: Callable[[], V],
+    ) -> V:
+        """Runs `compute` once per cache key across concurrent workers and shares the outcome.
+
+        Existing waiters receive the active call's result or exception without repeating the
+        request serially; the in-flight entry is removed once done so later calls may retry.
+        """
+        with self._lock:
+            if key in cache:
+                return cache[key]
+            existing = inflight.get(key)
+            if existing is None:
+                entry = _InFlight[V]()
+                inflight[key] = entry
+        if existing is not None:
+            existing.event.wait()
+            if existing.error is not None:
+                raise existing.error
+            if existing.result is not None:
+                return existing.result[0]
+            raise RuntimeError("in-flight search completed without result or error")
+        try:
+            value = compute()
+        except BaseException as error:
+            with self._lock:
+                entry.error = error
+                inflight.pop(key, None)
+                entry.event.set()
+            raise
+        with self._lock:
+            cache[key] = value
+            entry.result = (value,)
+            inflight.pop(key, None)
+            entry.event.set()
+        return value
+
     def ranking(self, query: str, version: int, index: TitleIndex) -> pl.DataFrame:
-        key = (query, version)
-        if key not in self._rankings:
-            ranked = ranking.hybrid_rank_titles(index, query, self.client.embed_query(query))
-            self._rankings[key] = ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
-        return self._rankings[key]
+        """Hybrid ranking for `query`, reporting embedding usage only on cache misses."""
+
+        def fetch() -> pl.DataFrame:
+            try:
+                vector, usage = self.client.embed_query_with_usage(query)
+            except DashScopeError as error:
+                prices.report_usage(error.usage)
+                raise
+            prices.report_usage(usage)
+            ranked = ranking.hybrid_rank_titles(index, query, vector)
+            return ranked.head(max(EVIDENCE_LIMIT, MAX_RERANK_DOCUMENTS))
+
+        return self._single_flight(self._rankings, self._ranking_inflight, (query, version), fetch)
 
     def rerank(self, query: str, titles: tuple[str, ...]) -> list[tuple[int, float]]:
-        key = (query, titles)
-        if key not in self._reranks:
-            self._reranks[key] = self.client.rerank_titles(query, titles)
-        return self._reranks[key]
+        """Title reranking for `query`, reporting rerank usage only on cache misses."""
+
+        def fetch() -> list[tuple[int, float]]:
+            try:
+                ranked, usage = self.client.rerank_titles_with_usage(query, titles)
+            except DashScopeError as error:
+                prices.report_usage(error.usage)
+                raise
+            prices.report_usage(usage)
+            return ranked
+
+        return self._single_flight(self._reranks, self._rerank_inflight, (query, titles), fetch)
 
     def busy(self) -> AbstractContextManager[object]:
         return self._busy
@@ -203,11 +276,14 @@ class WatchedService(ChatService):
         answer: dict[str, Any],
         rows: Mapping[int, Mapping[str, Any]],
         run: ToolRun,
+        *,
+        message: str = "",
+        max_words: int | None = checks.MAX_ANSWER_WORDS,
     ) -> Turn:
         self.results = results_message(run)["content"]
-        self.problems = checks.check(answer, rows, self.roster())
+        self.problems = checks.check(answer, rows, self.roster(), max_words=max_words)
         self.rejected = str(answer) if self.problems else ""
-        return super().checked(record, answer, rows, run)
+        return super().checked(record, answer, rows, run, message=message, max_words=max_words)
 
 
 def got(turn: Turn) -> str:
@@ -269,6 +345,7 @@ class Evaluation:
             rejected=service.rejected,
             record=record,
             results=service.results,
+            chart=turn.chart.title if turn.chart is not None else None,
         )
         if self.judged and result.shown:
             self.read(result, recent(case.messages()))

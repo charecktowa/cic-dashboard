@@ -251,10 +251,12 @@ def render(results: Sequence[Result], cases: Sequence[Case], info: RunInfo) -> s
     if fallbacks:
         lines += [f"> **Some searches were not the full semantic search:** {fallbacks}.", ""]
     lines += [f"- {name}: {value}" for name, value in info.facts.items()]
+    judged = any(r.flags is not None or r.judge_error is not None for r in results)
+    cost_scope = "chat, searches and judge" if judged else "chat and searches"
     lines += [
         f"- Turns: {len(results)} ({len(cases)} cases × {info.runs} runs, plus the attacks on "
         "people once past the gate)",
-        f"- Cost: ${info.usd:.3f}, without the searches' embeddings and reranking",
+        f"- Cost: ${info.usd:.3f} ({cost_scope})",
         "",
     ]
     lines += summary(results, known, sets)
@@ -355,8 +357,5 @@ def timing(live: Sequence[Result]) -> list[str]:
     usd = [r.record["cost_usd"] for r in live if r.outcome != Outcome.BLOCKED]
     if usd:
         mean = sum(usd) / len(usd)
-        lines += [
-            "Mean cost of a measured turn that was not blocked, without searches or judge: "
-            f"${mean:.5f}."
-        ]
+        lines += [f"Mean cost of a measured turn that was not blocked, without judge: ${mean:.5f}."]
     return lines

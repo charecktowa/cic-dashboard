@@ -4,6 +4,9 @@ The chat's monthly budget adds these up, so a model without a price is an error 
 a free call: switching models must not switch the budget off.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 PER_MILLION = 1_000_000
@@ -49,6 +52,8 @@ class Usage:
 K = 1_000
 PRICES: dict[str, tuple[Price, ...]] = {
     "decision-model": (Price(input=0.042, output=0.0),),
+    "qwen3.7-text-embedding": (Price(input=0.07, output=0.0),),
+    "qwen3-rerank": (Price(input=0.10, output=0.0),),
     "qwen3.7-flash": (
         Price(input=0.03, output=0.13, cached_input=0.006, up_to=32 * K),
         Price(input=0.10, output=0.40, cached_input=0.02, up_to=256 * K),
@@ -58,6 +63,33 @@ PRICES: dict[str, tuple[Price, ...]] = {
     # Only the evaluation's judge (cic-chat-eval) uses it, never the chat.
     "qwen4-max": (Price(input=1.50, output=4.50),),
 }
+
+# Active collector for the current execution context (thread/task); None outside collect_usage().
+_USAGE_COLLECTOR: ContextVar[list[Usage] | None] = ContextVar("cic_usage_collector", default=None)
+
+
+@contextmanager
+def collect_usage() -> Iterator[list[Usage]]:
+    """Collects Usage records reported via report_usage() in the current execution context.
+
+    Paid search backends report token usage only on cache misses, so wrapping a tool run
+    in collect_usage() captures real embedding/rerank spend without double-billing cache hits.
+    """
+    collected: list[Usage] = []
+    token = _USAGE_COLLECTOR.set(collected)
+    try:
+        yield collected
+    finally:
+        _USAGE_COLLECTOR.reset(token)
+
+
+def report_usage(usage: Usage | None) -> None:
+    """Appends `usage` to the active collect_usage() list, if any; a no-op otherwise."""
+    if usage is None:
+        return
+    collector = _USAGE_COLLECTOR.get()
+    if collector is not None:
+        collector.append(usage)
 
 
 class UnknownModelError(KeyError):
